@@ -105,6 +105,7 @@ RUN sed -i \
  && chmod 0755 /usr/bin/newuidmap /usr/bin/newgidmap \
  && setcap cap_setuid=ep /usr/bin/newuidmap \
  && setcap cap_setgid=ep /usr/bin/newgidmap \
+ && find / -xdev -type f -perm /6000 -print -exec chmod ug-s {} + \
  && rm -rf /var/lib/apt/lists/* \
  && printf '%s\n' 'agent:100000:65536' > /etc/subuid \
  && printf '%s\n' 'agent:100000:65536' > /etc/subgid \
@@ -124,6 +125,7 @@ COPY --chown=root:root --chmod=a=rX,u+w third_party/ /usr/share/doc/software-fac
 COPY --from=docker-rootless /usr/local/bin/dockerd /usr/local/bin/docker-proxy /usr/local/bin/docker-init /usr/local/bin/containerd-shim-runc-v2 /usr/local/bin/runc /usr/local/bin/rootlesskit /usr/local/bin/docker /usr/local/bin/
 COPY --from=docker-rootless /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/
 ADD --checksum=sha256:200203633806081a401e60aefdf68a8fa73fc7dc80aa854c52a69d47710a3488 --chmod=0755 https://raw.githubusercontent.com/moby/moby/docker-v29.10.1/contrib/dockerd-rootless.sh /usr/local/bin/dockerd-rootless.sh
+RUN ! find / -xdev -type f -perm /6000 | grep .
 ENV PATH=/opt/software-factory/agents/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     SF_STATE_DIR=/var/lib/software-factory \
     SF_WORKSPACE=/workspace \

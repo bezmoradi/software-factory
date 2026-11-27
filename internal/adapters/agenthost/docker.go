@@ -20,6 +20,7 @@ import (
 const (
 	dockerRoute         = "/v1/docker"
 	dockerVariable      = "SF_DOCKER"
+	dockerClearOnly     = "clear"
 	dockerLauncher      = "/usr/local/bin/dockerd-rootless.sh"
 	dockerShell         = "/bin/sh"
 	dockerOOMScore      = "1000"
@@ -70,6 +71,10 @@ type dockerDaemon struct {
 
 func dockerWanted(environ []string, review bool) bool {
 	return !review && envOf(environ, dockerVariable) == "1"
+}
+
+func nestedBox(environ []string, review bool) bool {
+	return dockerWanted(environ, review) || !review && envOf(environ, dockerVariable) == dockerClearOnly
 }
 
 func envOf(environ []string, name string) string {

@@ -147,34 +147,39 @@ func boxPath(box string) (string, error) {
 }
 
 func (c *Client) Create(ctx context.Context, box string, kind session.BoxKind) error {
-	return c.CreateBox(ctx, box, kind.Docker())
+	return c.CreateBox(ctx, box, ModeOf(kind))
 }
 
-func (c *Client) CreateBox(ctx context.Context, box string, docker bool) error {
+func (c *Client) CreateBox(ctx context.Context, box string, mode BoxMode) error {
 	p, err := boxPath(box)
 	if err != nil {
 		return err
 	}
-	if docker {
-		p += "/" + dockerSeg
-	}
+	p += modeSeg(mode)
 	_, err = c.do(ctx, http.MethodPut, p, maxBoxAnswer, otherFor+30*time.Second)
 	return err
 }
 
 func (c *Client) Start(ctx context.Context, box string, kind session.BoxKind) (session.BoxInfo, error) {
-	return c.StartBox(ctx, box, kind.Docker())
+	return c.StartBox(ctx, box, ModeOf(kind))
 }
 
-func (c *Client) StartBox(ctx context.Context, box string, docker bool) (session.BoxInfo, error) {
+func modeSeg(mode BoxMode) string {
+	switch mode {
+	case ModeDocker:
+		return "/" + dockerSeg
+	case ModeClear:
+		return "/" + clearSeg
+	}
+	return ""
+}
+
+func (c *Client) StartBox(ctx context.Context, box string, mode BoxMode) (session.BoxInfo, error) {
 	p, err := boxPath(box)
 	if err != nil {
 		return session.BoxInfo{}, err
 	}
-	p += "/" + actionStartSeg
-	if docker {
-		p += "/" + dockerSeg
-	}
+	p += "/" + actionStartSeg + modeSeg(mode)
 	data, err := c.do(ctx, http.MethodPost, p, maxBoxAnswer, startFor+30*time.Second)
 	if err != nil {
 		return session.BoxInfo{}, err

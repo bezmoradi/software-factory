@@ -13,13 +13,19 @@ type BoxKind int
 const (
 	BoxOrdinary BoxKind = iota
 	BoxDocker
+	BoxClear
 )
 
 func (k BoxKind) Docker() bool { return k == BoxDocker }
 
+func (k BoxKind) Nested() bool { return k == BoxDocker || k == BoxClear }
+
 func (k BoxKind) Fact() string {
-	if k.Docker() {
+	switch k {
+	case BoxDocker:
 		return "on"
+	case BoxClear:
+		return "clear"
 	}
 	return "off"
 }

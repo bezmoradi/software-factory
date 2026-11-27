@@ -47,29 +47,32 @@ func (h *Helper) logResult(ctx context.Context, action, box, recipe string, err 
 }
 
 func (h *Helper) Create(ctx context.Context, box string, kind session.BoxKind) error {
-	return h.CreateBox(ctx, box, kind.Docker())
+	return h.CreateBox(ctx, box, ModeOf(kind))
 }
 
-func (h *Helper) CreateBox(ctx context.Context, box string, docker bool) error {
+func (h *Helper) CreateBox(ctx context.Context, box string, mode BoxMode) error {
 	if err := badBox(box); err != nil {
 		return err
 	}
 	unlock := h.locks.lock(box)
 	defer unlock()
-	err := h.create(ctx, box, docker)
-	h.logResult(ctx, kindAction("create", docker), box, "", err)
+	err := h.create(ctx, box, mode)
+	h.logResult(ctx, kindAction("create", mode), box, "", err)
 	return err
 }
 
-func kindAction(action string, docker bool) string {
-	if docker {
+func kindAction(action string, mode BoxMode) string {
+	switch mode {
+	case ModeDocker:
 		return action + "_docker"
+	case ModeClear:
+		return action + "_clear"
 	}
 	return action
 }
 
-func (h *Helper) create(ctx context.Context, box string, docker bool) error {
-	if err := h.makeVolume(ctx, homePrefix, box); err != nil || !docker {
+func (h *Helper) create(ctx context.Context, box string, mode BoxMode) error {
+	if err := h.makeVolume(ctx, homePrefix, box); err != nil || !mode.nested() {
 		return err
 	}
 	return h.makeVolume(ctx, dockerPrefix, box)
@@ -92,21 +95,21 @@ func (h *Helper) makeVolume(ctx context.Context, prefix, box string) error {
 }
 
 func (h *Helper) Start(ctx context.Context, box string, kind session.BoxKind) (session.BoxInfo, error) {
-	return h.StartBox(ctx, box, kind.Docker())
+	return h.StartBox(ctx, box, ModeOf(kind))
 }
 
-func (h *Helper) StartBox(ctx context.Context, box string, docker bool) (session.BoxInfo, error) {
+func (h *Helper) StartBox(ctx context.Context, box string, mode BoxMode) (session.BoxInfo, error) {
 	if err := badBox(box); err != nil {
 		return session.BoxInfo{}, err
 	}
 	unlock := h.locks.lock(box)
 	defer unlock()
-	info, err := h.start(ctx, box, docker)
-	h.logResult(ctx, kindAction("start", docker), box, info.Recipe, err)
+	info, err := h.start(ctx, box, mode)
+	h.logResult(ctx, kindAction("start", mode), box, info.Recipe, err)
 	return info, err
 }
 
-func (h *Helper) start(ctx context.Context, box string, docker bool) (session.BoxInfo, error) {
+func (h *Helper) start(ctx context.Context, box string, mode BoxMode) (session.BoxInfo, error) {
 	found, err := h.home(ctx, box)
 	if err != nil {
 		return session.BoxInfo{}, err
@@ -114,7 +117,7 @@ func (h *Helper) start(ctx context.Context, box string, docker bool) (session.Bo
 	if !found {
 		return session.BoxInfo{}, refuse(http.StatusNotFound, ReasonUnknown, "the box helper has made no box %s; create it first", box)
 	}
-	if docker {
+	if mode.nested() {
 		if err := h.makeVolume(ctx, dockerPrefix, box); err != nil {
 			return session.BoxInfo{}, err
 		}
@@ -138,7 +141,7 @@ func (h *Helper) start(ctx context.Context, box string, docker bool) (session.Bo
 		return session.BoxInfo{}, err
 	}
 	if ci != nil && n != nil {
-		if info, ok := h.reuse(ctx, box, ci, n, vols, docker); ok {
+		if info, ok := h.reuse(ctx, box, ci, n, vols, mode); ok {
 			return info, nil
 		}
 	}
@@ -161,7 +164,7 @@ func (h *Helper) start(ctx context.Context, box string, docker bool) (session.Bo
 		return session.BoxInfo{}, err
 	}
 	defer release()
-	return h.build(ctx, box, subnet, vols, engine, egress, docker)
+	return h.build(ctx, box, subnet, vols, engine, egress, mode)
 }
 
 type plan struct {
@@ -177,10 +180,10 @@ type plan struct {
 	refused func(*Refusal, error) error
 }
 
-func (h *Helper) build(ctx context.Context, box string, subnet netip.Prefix, vols stackVolumes, engine, egress string, docker bool) (session.BoxInfo, error) {
+func (h *Helper) build(ctx context.Context, box string, subnet netip.Prefix, vols stackVolumes, engine, egress string, mode BoxMode) (session.BoxInfo, error) {
 	p := plan{
 		what: "box", name: containerName(h.rec.project, box), labels: h.rec.labels(box), subnet: subnet,
-		want: h.rec.expectedView(box, subnet, vols, docker), body: h.rec.create(box, subnet, vols, docker),
+		want: h.rec.expectedView(box, subnet, vols, mode), body: h.rec.create(box, subnet, vols, mode),
 		inspect: func(ci containerInspectJSON) recipeView { return h.rec.inspectedView(ci, box, subnet) },
 		read:    func(ctx context.Context) (*networkInspectJSON, error) { return h.boxNetwork(ctx, box) },
 		owned: func(n *networkInspectJSON) []string {
@@ -339,12 +342,12 @@ func (h *Helper) runtimeReady(ctx context.Context) error {
 	return nil
 }
 
-func (h *Helper) reuse(ctx context.Context, box string, ci *containerInspectJSON, n *networkInspectJSON, vols stackVolumes, docker bool) (session.BoxInfo, bool) {
+func (h *Helper) reuse(ctx context.Context, box string, ci *containerInspectJSON, n *networkInspectJSON, vols stackVolumes, mode BoxMode) (session.BoxInfo, bool) {
 	subnet, ok := boxSubnet(n)
 	if !ok || !ci.State.Running || ci.State.Health == nil || ci.State.Health.Status != healthHealthy || ci.Image != h.rec.image {
 		return session.BoxInfo{}, false
 	}
-	want := h.rec.expectedView(box, subnet, vols, docker)
+	want := h.rec.expectedView(box, subnet, vols, mode)
 	if len(differences(want, h.rec.inspectedView(*ci, box, subnet))) > 0 || ci.Config.Labels[LabelRecipe] != hashOf(want) {
 		return session.BoxInfo{}, false
 	}
@@ -527,9 +530,9 @@ func (h *Helper) infoOf(ci containerInspectJSON, n *networkInspectJSON, box stri
 	subnet, ok := boxSubnet(n)
 	got := h.rec.inspectedView(ci, box, subnet)
 	info.Recipe = hashOf(got)
-	docker := ci.Config.Labels[LabelDocker] == dockerOn
+	mode := modeLabel(ci.Config.Labels[LabelDocker])
 	verified := "differs"
-	if vols != nil && ok && info.Recipe == hashOf(h.rec.expectedView(box, subnet, *vols, docker)) && ci.Config.Labels[LabelRecipe] == info.Recipe && ci.Image == h.rec.image {
+	if vols != nil && ok && info.Recipe == hashOf(h.rec.expectedView(box, subnet, *vols, mode)) && ci.Config.Labels[LabelRecipe] == info.Recipe && ci.Image == h.rec.image {
 		verified = "verified"
 	} else if vols == nil {
 		verified = "unknown"
@@ -558,7 +561,7 @@ func (h *Helper) infoOf(ci containerInspectJSON, n *networkInspectJSON, box stri
 		"privileged=" + strconv.FormatBool(h0.Privileged),
 		"security-opt=" + listOrNone(shownOptions(h0.SecurityOpt)),
 		"execs=" + strconv.Itoa(len(ci.ExecIDs)),
-		"docker=" + onOff(docker),
+		"docker=" + string(mode),
 	}
 	if ci.State.Health != nil {
 		facts = append(facts, "health="+ci.State.Health.Status)
@@ -586,13 +589,6 @@ func (h *Helper) infoOf(ci containerInspectJSON, n *networkInspectJSON, box stri
 	}
 	info.Facts = facts
 	return info
-}
-
-func onOff(on bool) string {
-	if on {
-		return dockerOn
-	}
-	return dockerOff
 }
 
 func shownOptions(list []string) []string {

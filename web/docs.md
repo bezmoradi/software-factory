@@ -863,6 +863,7 @@ The engine, helper, reviewers and proxy are trusted; the sessions' containers ar
 **Docker sessions relax the container.** For a project with [Docker in sessions](#docker-in-sessions) on, each session's container gets what a rootless Docker daemon needs, and nothing else changes:
 
 - **What's relaxed:** two capabilities, `SETUID` and `SETGID`; a seccomp profile that adds user namespaces, mounts and the other calls a container runtime makes to Docker's default; an unmasked `/proc`; the device `/dev/net/tun`; and no `no-new-privileges`.
+- **What that doesn't open:** the image has no setuid or setgid program, so without `no-new-privileges` only `newuidmap` and `newgidmap` gain anything, each one file capability. The kernel's keyrings, which sessions would share, stay off as in Docker's own profile: this one answers `keyctl`, `add_key` and `request_key` with "not implemented", which the nested runtime takes as no keyrings.
 - **What stays:** no `--privileged`, no Docker socket of your computer, a read-only root, the session's own network to the proxy only, nested containers included, and the session's memory, CPU and process limits.
 - **The risk that remains:** a Linux kernel bug reachable from an unprivileged user namespace would let the agent take over the machine Docker runs on: Docker Desktop's virtual machine or, on Linux without it, your computer itself. That machine holds your git host tokens, your saved credentials and every other session. Keep Docker Desktop, or your Linux kernel, up to date.
 - **Rejected:** a privileged Docker-in-Docker and mounting your computer's Docker socket. Both give the agent root on that machine without any bug: from privileged Docker-in-Docker on Docker Desktop, a nested `--privileged` container read the virtual machine's disk and listed the volume that holds the engine's tokens.
@@ -892,9 +893,9 @@ Software Factory holds no model key. Usage goes to your own subscription or API 
   - **Nested containers have no memory or CPU limits of their own**: `--memory` is accepted and does nothing. They share the session's limit, so a runaway nested container can stop the whole session. agent-host starts the daemon with the kernel's highest out-of-memory score, 1000, so that the kernel picks it and its containers before Claude Code; that the agent keeps running then isn't checked yet.
   - No image cache is shared: each session pulls and builds on its own, into its own volume. One build of Software Factory itself left about 4 GB there.
   - Only Docker Hub. ghcr.io can't be pulled from (see [Network access](#network-access)).
-  - `no-new-privileges` is off for everything in the session, since the daemon's user mapping needs `newuidmap` and `newgidmap`, which carry file capabilities.
+  - `no-new-privileges` is off for everything in the session, since the daemon's user mapping needs `newuidmap` and `newgidmap`, which carry file capabilities. The image has no setuid or setgid program for that to reach.
   - Every Docker session maps its nested users to the same range, 100000 to 165535. Sessions share no mounts, so one can't reach another's files through it.
-  - Files a nested container writes as a user other than root belong to user IDs from 100000. Whether deleting the session, and [Remove a session's leftover files](#remove-a-sessions-leftover-files), remove them isn't checked yet.
+  - Files a nested container writes as a user other than root, such as a database's data folder in the worktree, belong to user IDs from 100000, so the agent can't delete them, and a Wake may ask you to approve because its check couldn't open such a folder. Deleting the session removes them: agent-host stops the daemon and removes, as root of the daemon's own user mapping, what's left in the session's folder. When the session's container is gone, or was woken without Docker since, a container that only removes them does it: Docker's user mapping without its daemon, so no image or nested container of the session runs again.
   - The preview reaches only the session's 10 ports.
   - Tested on Docker Desktop for macOS only. Linux and Windows aren't checked yet: on Ubuntu 24.04, its restriction on unprivileged user namespaces may keep the daemon from starting.
 - Reviewers read the whole change, not each commit; versions only in an intermediate commit are flagged.
@@ -957,12 +958,13 @@ Only when the log keeps showing `event=folders-not-removed box=<box>`. The engin
 
 1. Check `docker ps -a --filter name=software-factory-box-<box>` lists nothing.
 2. **Set `box` to exactly the 16-character id from the log. A wrong id could name every session's folder,** so each command checks it first.
-3. Run both passes (agents' user, then engine's user):
+3. Run both passes (agents' user, then engine's user), and the third only if the second still says "Permission denied", for a Docker session's files that nested containers wrote:
 
    ```bash
    box=<the 16-character id from the log line>
    [ "${#box}" -eq 16 ] && printf '%s' "$box" | grep -Eqx '[0-9a-f]{16}' && docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --user 10002:10000 -v software-factory_workspace:/workspace --entrypoint rm software-factory:local -rf -- "/workspace/s/$box"
    [ "${#box}" -eq 16 ] && printf '%s' "$box" | grep -Eqx '[0-9a-f]{16}' && docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true --user 10001:10000 -v software-factory_workspace:/workspace --entrypoint rm software-factory:local -rf -- "/workspace/s/$box" "/workspace/r/$box"
+   [ "${#box}" -eq 16 ] && printf '%s' "$box" | grep -Eqx '[0-9a-f]{16}' && docker run --rm --network none --read-only --cap-drop ALL --cap-add DAC_OVERRIDE --security-opt no-new-privileges:true --user 0:0 -v software-factory_workspace:/workspace --entrypoint rm software-factory:local -rf --one-file-system -- "/workspace/s/$box"
    ```
 
 "Permission denied" in the first pass is expected. For a release, use the image from `compose.release.yaml` (`ghcr.io/bezmoradi/software-factory@sha256:<image digest>`) in place of `software-factory:local`; for another project name, its `<project>_workspace` volume.

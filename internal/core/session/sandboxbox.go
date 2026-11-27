@@ -56,16 +56,20 @@ var dockerSeccompFact = regexp.MustCompile(`^seccomp=sha256:[0-9a-f]{64}$`)
 func boxFactsFor(kind BoxKind) []requiredFact {
 	out := make([]requiredFact, 0, len(boxFacts)+2)
 	for _, f := range boxFacts {
-		if f.key == "cap-add" && kind.Docker() {
+		if f.key == "cap-add" && kind.Nested() {
 			f = boxFact{"cap-add", "SETGID,SETUID", "the session's container wasn't given exactly the capabilities Docker needs"}
 		}
 		out = append(out, requiredFact{boxFact: f})
 	}
-	if !kind.Docker() {
+	switch kind {
+	case BoxOrdinary:
 		return append(out, requiredFact{boxFact: boxFact{"docker", "off", "the session's container is set up for Docker, which the engine didn't ask for"}})
+	case BoxClear:
+		out = append(out, requiredFact{boxFact: boxFact{"docker", "clear", "the container isn't one that only clears a Docker session's files, which the engine asked for"}})
+	default:
+		out = append(out, requiredFact{boxFact: boxFact{"docker", "on", "the session's container isn't set up for Docker, which the engine asked for"}})
 	}
 	return append(out,
-		requiredFact{boxFact: boxFact{"docker", "on", "the session's container isn't set up for Docker, which the engine asked for"}},
 		requiredFact{boxFact: boxFact{"security-opt", "seccomp=sha256:", "the session's container doesn't run under the Docker box's seccomp profile alone"}, pattern: dockerSeccompFact})
 }
 

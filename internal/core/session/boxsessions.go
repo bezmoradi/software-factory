@@ -39,12 +39,13 @@ func CloneProject(p string) (string, bool) {
 }
 
 type BoxRecord struct {
-	Box     string
-	Project string
-	Agent   string
-	Created time.Time
-	Pending bool
-	Kind    BoxKind
+	Box       string
+	Project   string
+	Agent     string
+	Created   time.Time
+	Pending   bool
+	Kind      BoxKind
+	RanDocker bool
 }
 
 type BoxStore interface {
@@ -415,18 +416,25 @@ func (d *Dispatcher) recordedKind(box string) (BoxKind, error) {
 	return BoxOrdinary, nil
 }
 
-func (d *Dispatcher) boxProject(box string) (string, bool) {
+func (d *Dispatcher) clearKind(box string) BoxKind {
 	list, err := d.loadBoxes()
 	if err != nil {
-		return "", false
+		return BoxOrdinary
 	}
-	if i := slices.IndexFunc(list, func(b BoxRecord) bool { return b.Box == box }); i >= 0 {
-		return list[i].Project, true
+	i := slices.IndexFunc(list, func(b BoxRecord) bool { return b.Box == box })
+	if i < 0 {
+		return BoxOrdinary
 	}
-	return "", false
+	if list[i].RanDocker || d.kindOf(list[i].Project).Docker() {
+		return BoxClear
+	}
+	return BoxOrdinary
 }
 
 func (d *Dispatcher) recordKind(box string, kind BoxKind) error {
+	if kind == BoxClear {
+		return nil
+	}
 	return d.changeBoxes(func(list []BoxRecord) ([]BoxRecord, error) {
 		i := slices.IndexFunc(list, func(b BoxRecord) bool { return b.Box == box })
 		if i < 0 {
@@ -436,6 +444,7 @@ func (d *Dispatcher) recordKind(box string, kind BoxKind) error {
 			return nil, errors.New("boxes.json doesn't record the session's container")
 		}
 		list[i].Kind = kind
+		list[i].RanDocker = list[i].RanDocker || kind.Docker()
 		return list, nil
 	})
 }
@@ -594,10 +603,7 @@ func (d *Dispatcher) clearGone(box string) bool {
 		d.cfg.Logger.Warn("boxes", "event", "folders-not-made", "box", box)
 		return false
 	}
-	kind := BoxOrdinary
-	if project, ok := d.boxProject(box); ok {
-		kind = d.kindOf(project)
-	}
+	kind := d.clearKind(box)
 	if err := d.cfg.Boxes.Create(ctx, box, kind); err != nil {
 		d.cfg.Logger.Warn("boxes", "event", "not-created", "box", box)
 		return false

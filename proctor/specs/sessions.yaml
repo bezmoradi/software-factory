@@ -2726,7 +2726,7 @@ scenarios:
               - { type: volume, destination: "/workspace/s/${box}", read_only: false, volume: sf-proctor_workspace, subpath: "s/${box}", source: null }
           length: { "$.container.labels": 7, "$.container.security_opt": 1 }
           matches:
-            "$.container.security_opt[0]": 'seccomp=\{"defaultAction":"SCMP_ACT_ERRNO",.+\}'
+            "$.container.security_opt[0]": 'seccomp=\{"defaultAction":"SCMP_ACT_ERRNO",.+,\{"names":\["clone","clone3","fsconfig","fsmount","fsopen","fspick","mount","mount_setattr","move_mount","open_tree","pivot_root","setdomainname","sethostname","setns","umount2","unshare"\],"action":"SCMP_ACT_ALLOW"\},\{"names":\["add_key","keyctl","request_key"\],"action":"SCMP_ACT_ERRNO","errnoRet":38\}\]\}'
           excludes:
             "$.container.security_opt": ["no-new-privileges", "unconfined"]
           any:
@@ -3100,7 +3100,7 @@ scenarios:
             "$.container.tmpfs": ["/run/sf", "/run/user/10002", "/tmp"]
           length: { "$.container.security_opt": 1 }
           matches:
-            "$.container.security_opt[0]": 'seccomp=\{"defaultAction":"SCMP_ACT_ERRNO",.+\}'
+            "$.container.security_opt[0]": 'seccomp=\{"defaultAction":"SCMP_ACT_ERRNO",.+,\{"names":\["clone","clone3","fsconfig","fsmount","fsopen","fspick","mount","mount_setattr","move_mount","open_tree","pivot_root","setdomainname","sethostname","setns","umount2","unshare"\],"action":"SCMP_ACT_ALLOW"\},\{"names":\["add_key","keyctl","request_key"\],"action":"SCMP_ACT_ERRNO","errnoRet":38\}\]\}'
           any:
             "$.container.labels": { key: dev.software-factory.docker, value: "on" }
             "$.container.mounts": { type: volume, destination: /home/agent/.local/share/docker, read_only: false, volume: "sf-proctor-docker-${box}" }
@@ -3357,7 +3357,7 @@ scenarios:
             "$.container.tmpfs": ["/run/sf", "/run/user/10002", "/tmp"]
           length: { "$.container.security_opt": 1, "$.container.labels": 7 }
           matches:
-            "$.container.security_opt[0]": 'seccomp=\{"defaultAction":"SCMP_ACT_ERRNO",.+\}'
+            "$.container.security_opt[0]": 'seccomp=\{"defaultAction":"SCMP_ACT_ERRNO",.+,\{"names":\["clone","clone3","fsconfig","fsmount","fsopen","fspick","mount","mount_setattr","move_mount","open_tree","pivot_root","setdomainname","sethostname","setns","umount2","unshare"\],"action":"SCMP_ACT_ALLOW"\},\{"names":\["add_key","keyctl","request_key"\],"action":"SCMP_ACT_ERRNO","errnoRet":38\}\]\}'
           any:
             "$.container.labels": { key: dev.software-factory.docker, value: "on" }
             "$.container.mounts": { type: volume, destination: /home/agent/.local/share/docker, read_only: false, volume: "sf-proctor-docker-${box}" }

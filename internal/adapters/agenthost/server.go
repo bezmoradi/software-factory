@@ -83,6 +83,7 @@ type Server struct {
 	outputs  map[string]*keptOutput
 	started  time.Time
 	docker   *dockerDaemon
+	nested   bool
 }
 
 type commandJSON struct {
@@ -171,6 +172,7 @@ func New(cfg Config) (*Server, error) {
 		log = quiet{}
 	}
 	s := &Server{cfg: cfg, log: log, procs: map[string]*process{}, boot: randomID(), started: time.Now(), fwd: newForwards(session.PortProxy, log)}
+	s.nested = nestedBox(cfg.Environ, cfg.Review)
 	if dockerWanted(cfg.Environ, cfg.Review) {
 		d, err := newDockerDaemon(cfg.Environ, log)
 		if err != nil {
@@ -179,6 +181,8 @@ func New(cfg Config) (*Server, error) {
 		writeDockerConfig(cfg.Environ, log)
 		s.docker = d
 		go d.supervise()
+	} else if s.nested {
+		log.Info("agent-host docker", "event", "clear-only")
 	}
 	s.prepareAccess()
 	return s, nil

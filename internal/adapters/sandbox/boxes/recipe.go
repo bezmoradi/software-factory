@@ -23,6 +23,7 @@ const (
 	LabelDocker    = "dev.software-factory.docker"
 	dockerOn       = "on"
 	dockerOff      = "off"
+	dockerClear    = "clear"
 	dockerRun      = "/run/user/10002"
 	dockerRunMount = "size=256m,mode=0700,uid=10002,gid=10000"
 	dockerTarget   = homeTarget + "/.local/share/docker"
@@ -53,6 +54,40 @@ const (
 	apparmorOff    = "unconfined"
 	volumeDriver   = "local"
 )
+
+type BoxMode string
+
+const (
+	ModeOrdinary BoxMode = dockerOff
+	ModeDocker   BoxMode = dockerOn
+	ModeClear    BoxMode = dockerClear
+)
+
+func ModeOf(kind session.BoxKind) BoxMode {
+	switch kind {
+	case session.BoxDocker:
+		return ModeDocker
+	case session.BoxClear:
+		return ModeClear
+	}
+	return ModeOrdinary
+}
+
+func modeLabel(label string) BoxMode {
+	if m := BoxMode(label); m == ModeDocker || m == ModeClear {
+		return m
+	}
+	return ModeOrdinary
+}
+
+func (m BoxMode) nested() bool { return m == ModeDocker || m == ModeClear }
+
+func (m BoxMode) daemon() string {
+	if m == ModeClear {
+		return dockerClear
+	}
+	return "1"
+}
 
 //go:embed docker-seccomp.json
 var dockerProfile []byte
@@ -139,10 +174,10 @@ func (r *recipe) labels(box string) map[string]string {
 	return map[string]string{LabelStack: r.project, LabelBox: box}
 }
 
-func (r *recipe) containerLabels(box string, docker bool) map[string]string {
+func (r *recipe) containerLabels(box string, mode BoxMode) map[string]string {
 	out := r.labels(box)
-	if docker {
-		out[LabelDocker] = dockerOn
+	if mode.nested() {
+		out[LabelDocker] = string(mode)
 	}
 	return r.blanked(out)
 }
@@ -156,14 +191,14 @@ func (r *recipe) blanked(out map[string]string) map[string]string {
 	return out
 }
 
-func (r *recipe) create(box string, subnet netip.Prefix, vols stackVolumes, docker bool) containerCreateJSON {
+func (r *recipe) create(box string, subnet netip.Prefix, vols stackVolumes, mode BoxMode) containerCreateJSON {
 	net := networkName(r.project, box)
 	c := containerCreateJSON{
 		Image:       r.image,
 		User:        boxUser,
 		Cmd:         []string{"agent-host"},
 		Env:         boxEnv(box),
-		Labels:      r.containerLabels(box, docker),
+		Labels:      r.containerLabels(box, mode),
 		Healthcheck: boxHealth(),
 		HostConfig: hostCreateJSON{
 			Init:           true,
@@ -192,15 +227,15 @@ func (r *recipe) create(box string, subnet netip.Prefix, vols stackVolumes, dock
 	if r.cfg.Live {
 		c.Entrypoint = []string{liveEntrypoint}
 	}
-	if docker {
-		r.withDocker(&c, box)
+	if mode.nested() {
+		r.withDocker(&c, box, mode)
 	}
 	c.NetworkingConfig.EndpointsConfig = map[string]endpointCreateJSON{net: {IPAMConfig: ipamAddressJSON{IPv4Address: agentOf(subnet).String()}}}
 	return c
 }
 
-func (r *recipe) withDocker(c *containerCreateJSON, box string) {
-	c.Env = append(c.Env, "SF_DOCKER=1", "DOCKER_HOST="+dockerSocket, "XDG_RUNTIME_DIR="+dockerRun)
+func (r *recipe) withDocker(c *containerCreateJSON, box string, mode BoxMode) {
+	c.Env = append(c.Env, "SF_DOCKER="+mode.daemon(), "DOCKER_HOST="+dockerSocket, "XDG_RUNTIME_DIR="+dockerRun)
 	h := &c.HostConfig
 	h.CapAdd = []string{"SETGID", "SETUID"}
 	h.SecurityOpt = []string{dockerSeccomp}
@@ -354,8 +389,8 @@ func (g generic) logOf(cfg map[string]string) map[string]string {
 	return out
 }
 
-func (r *recipe) labelsWanted(box string, docker bool) map[string]string {
-	return r.wanted(r.containerLabels(box, docker))
+func (r *recipe) labelsWanted(box string, mode BoxMode) map[string]string {
+	return r.wanted(r.containerLabels(box, mode))
 }
 
 func (r *recipe) wanted(labels map[string]string) map[string]string {
@@ -435,8 +470,8 @@ func mergeEnv(image, ours []string) []string {
 	return out
 }
 
-func (r *recipe) expectedView(box string, subnet netip.Prefix, vols stackVolumes, docker bool) recipeView {
-	return r.viewOf(r.create(box, subnet, vols, docker), r.labelsWanted(box, docker), r.genericFor(box, subnet), subnet)
+func (r *recipe) expectedView(box string, subnet netip.Prefix, vols stackVolumes, mode BoxMode) recipeView {
+	return r.viewOf(r.create(box, subnet, vols, mode), r.labelsWanted(box, mode), r.genericFor(box, subnet), subnet)
 }
 
 func (r *recipe) viewOf(c containerCreateJSON, labels map[string]string, g generic, subnet netip.Prefix) recipeView {

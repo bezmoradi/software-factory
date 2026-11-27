@@ -4298,14 +4298,29 @@
   title: "A Docker box isn't labelled as one, so the helper reports docker=off and the engine can't tell the kinds apart"
   edits:
     - file: "internal/adapters/sandbox/boxes/recipe.go"
-      find: "\t\tout[LabelDocker] = dockerOn\n"
-      replace: "\t\t_ = dockerOn\n"
+      find: "\t\tout[LabelDocker] = string(mode)\n"
+      replace: "\t\t_ = mode\n"
 - id: BOX-067
   title: "A session's Docker data volume isn't removed with the session, so its images and build cache are left behind"
   edits:
     - file: "internal/adapters/sandbox/boxes/ops.go"
       find: "\tif err := h.dropVolume(ctx, dockerPrefix, box); err != nil {\n\t\treturn recipe, err\n\t}\n"
       replace: ""
+- id: BOX-039
+  title: "A Docker box's seccomp profile allows keyctl again, so every Docker session shares the kernel's keyrings and key quota for the agent's user"
+  edits:
+    - file: "internal/adapters/sandbox/boxes/docker-seccomp.json"
+      find: "\"fspick\",\"mount\",\"mount_setattr\""
+      replace: "\"fspick\",\"keyctl\",\"mount\",\"mount_setattr\""
+    - file: "internal/adapters/sandbox/boxes/docker-seccomp.json"
+      find: ",{\"names\":[\"add_key\",\"keyctl\",\"request_key\"],\"action\":\"SCMP_ACT_ERRNO\",\"errnoRet\":38}"
+      replace: ""
+- id: BOX-040
+  title: "A Docker box's seccomp profile answers keyctl, add_key and request_key with EPERM instead of ENOSYS"
+  edits:
+    - file: "internal/adapters/sandbox/boxes/docker-seccomp.json"
+      find: "\"errnoRet\":38}"
+      replace: "\"errnoRet\":1}"
 - id: SESS-961
   title: "The box kind ignores the project's Docker setting: every session gets an ordinary box"
   edits:
