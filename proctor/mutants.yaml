@@ -1048,6 +1048,18 @@
     - file: "internal/core/shared/request.go"
       find: "return append(slices.Clone(args), RequestKey, t.id)"
       replace: "return slices.Clone(args)"
+- id: CORE-014
+  title: "Every history line that isn't a lifecycle line is shown as a warning, so an ordinary change reads like a problem"
+  edits:
+    - file: "internal/core/session/audithistory.go"
+      find: "\t\treturn \"warn\"\n\t}\n\treturn \"\"\n}\n"
+      replace: "\t\treturn \"warn\"\n\t}\n\treturn \"warn\"\n}\n"
+- id: CORE-015
+  title: "A verification run's end doesn't record how it ended, so its history line can't tell a pass from a failure"
+  edits:
+    - file: "internal/core/session/verify.go"
+      find: "\t\tby, verdict = ByEngine, r.State\n"
+      replace: "\t\tby = ByEngine\n"
 - id: SESS-001
   title: "Agent files with control characters are accepted"
   edits:
@@ -1088,8 +1100,8 @@
   title: "The reason a person types is written to the audit log without masking tokens"
   edits:
     - file: "internal/core/session/audit.go"
-      find: "e.Reason, e.PersonReason, e.Path = maskCut(boundReason(e.Reason)), maskCut(e.PersonReason), maskSecrets(e.Path)"
-      replace: "e.Reason, e.Path = maskCut(boundReason(e.Reason)), maskSecrets(e.Path)"
+      find: "e.Reason, e.PersonReason, e.Title, e.Path = maskCut(boundReason(e.Reason)), maskCut(e.PersonReason), maskCut(e.Title), maskSecrets(e.Path)"
+      replace: "e.Reason, e.Title, e.Path = maskCut(boundReason(e.Reason)), maskCut(e.Title), maskSecrets(e.Path)"
 - id: SESS-008
   title: "Away mode approves permission cards instead of denying them"
   edits:
@@ -4240,3 +4252,375 @@
     - file: "internal/adapters/sandbox/boxes/recipe.go"
       find: "Target: session.ScratchAt, VolumeOptions:"
       replace: "Target: session.ScratchAt, ReadOnly: true, VolumeOptions:"
+- id: PAGE-215
+  title: "/api/project turns Docker on for a project's sessions without the person accepting its risk"
+  edits:
+    - file: "internal/core/session/workoptions.go"
+      find: "\t\t\tif on && !p.Docker && !confirmed {"
+      replace: "\t\t\tif false {"
+- id: PAGE-216
+  title: "/api/projects shows Docker off for every project, whatever the setting"
+  edits:
+    - file: "internal/adapters/http/page/start.go"
+      find: "\t\t\tp.Docker = info.Docker\n"
+      replace: ""
+- id: PAGE-217
+  title: "/api/project takes a confirmed that isn't true or false as not confirmed, instead of refusing the request's field"
+  edits:
+    - file: "internal/adapters/http/page/workflow.go"
+      find: "\t\t\tif _, has := body[\"confirmed\"]; has && !given {"
+      replace: "\t\t\tif _ = given; false {"
+- id: BOX-062
+  title: "A Docker box gets NET_ADMIN besides SETGID and SETUID"
+  edits:
+    - file: "internal/adapters/sandbox/boxes/recipe.go"
+      find: "\th.CapAdd = []string{\"SETGID\", \"SETUID\"}"
+      replace: "\th.CapAdd = []string{\"NET_ADMIN\", \"SETGID\", \"SETUID\"}"
+- id: BOX-063
+  title: "A Docker box gets no /dev/net/tun, so the nested daemon's slirp4netns can't start"
+  edits:
+    - file: "internal/adapters/sandbox/boxes/recipe.go"
+      find: "\th.Devices = []deviceJSON{{PathOnHost: tunDevice, PathInContainer: tunDevice, CgroupPermissions: \"rwm\"}}\n"
+      replace: ""
+- id: BOX-064
+  title: "A Docker box gets no tmpfs for the nested daemon's socket and runtime files"
+  edits:
+    - file: "internal/adapters/sandbox/boxes/recipe.go"
+      find: "\th.Tmpfs[dockerRun] = dockerRunMount\n"
+      replace: ""
+- id: BOX-065
+  title: "A Docker box mounts no data volume, so the nested daemon's images and build cache land in the session's home"
+  edits:
+    - file: "internal/adapters/sandbox/boxes/recipe.go"
+      find: "\th.Mounts = append(h.Mounts, mountJSON{Type: \"volume\", Source: dockerName(r.project, box), Target: dockerTarget})\n"
+      replace: ""
+- id: BOX-066
+  title: "A Docker box isn't labelled as one, so the helper reports docker=off and the engine can't tell the kinds apart"
+  edits:
+    - file: "internal/adapters/sandbox/boxes/recipe.go"
+      find: "\t\tout[LabelDocker] = dockerOn\n"
+      replace: "\t\t_ = dockerOn\n"
+- id: BOX-067
+  title: "A session's Docker data volume isn't removed with the session, so its images and build cache are left behind"
+  edits:
+    - file: "internal/adapters/sandbox/boxes/ops.go"
+      find: "\tif err := h.dropVolume(ctx, dockerPrefix, box); err != nil {\n\t\treturn recipe, err\n\t}\n"
+      replace: ""
+- id: SESS-961
+  title: "The box kind ignores the project's Docker setting: every session gets an ordinary box"
+  edits:
+    - file: "internal/core/session/boxsessions.go"
+      find: "\tif d.cfg.Work != nil && d.cfg.Work.DockerOn(project) {"
+      replace: "\tif false {"
+- id: SESS-962
+  title: "Every session gets a Docker box, whatever its project's setting"
+  edits:
+    - file: "internal/core/session/boxsessions.go"
+      find: "\tif d.cfg.Work != nil && d.cfg.Work.DockerOn(project) {"
+      replace: "\tif true {"
+- id: SESS-963
+  title: "A wake keeps the kind of box the session last ran in instead of following the project's current Docker setting"
+  edits:
+    - file: "internal/core/session/boxsessions.go"
+      find: "\treturn d.upBox(bctx, box, d.kindOf(project))"
+      replace: "\tkind, _ := d.recordedKind(box)\n\treturn d.upBox(bctx, box, kind)"
+- id: SESS-964
+  title: "A start in a Docker box gives the agent no Docker note"
+  edits:
+    - file: "internal/core/session/ports.go"
+      find: "\td.noteDocker(r, base)\n"
+      replace: ""
+- id: SESS-965
+  title: "A wake gives the agent no Docker note and drops none, so a Docker box's wake says nothing and an ordinary box's wake keeps a note its start left"
+  edits:
+    - file: "internal/core/session/interrupted.go"
+      find: "\td.wokeDocker(r)\n"
+      replace: ""
+- id: SESS-966
+  title: "A wake into an ordinary box keeps the Docker note an earlier Docker start left, so the agent is told Docker works where it doesn't"
+  edits:
+    - file: "internal/core/session/dockerstate.go"
+      find: "\t\tw.cfg.DockerNote(r.sid, \"\")\n"
+      replace: ""
+- id: SESS-967
+  title: "/api/session-work leaves out the Docker daemon's state"
+  edits:
+    - file: "internal/adapters/http/page/sessionwork.go"
+      find: "\tanswer.Docker = dockerJSONOf(s.work.Docker(ctx, sid))\n"
+      replace: ""
+- id: SESS-968
+  title: "/api/session-work shows a Docker state for a stopped Docker session too"
+  edits:
+    - file: "internal/core/session/dockerstate.go"
+      find: "\tif !d.liveBox(box) || !d.dockerBox(box) {"
+      replace: "\tif !d.dockerBox(box) {"
+- id: SESS-969
+  title: "The sessions frame never says a session runs Docker"
+  edits:
+    - file: "internal/core/session/registry.go"
+      find: "\t\tinfo.Docker = a.Docker && a.running\n"
+      replace: ""
+- id: SESS-970
+  title: "An action may run docker, so a saved action could drive a Docker daemon from the session image"
+  edits:
+    - file: "internal/core/session/actions.go"
+      find: "\"dockerd-rootless.sh\", \"docker\","
+      replace: "\"dockerd-rootless.sh\","
+- id: SESS-971
+  title: "A refused program is looked up only by its name with any version suffix taken off, so containerd-shim-runc-v2 passes"
+  edits:
+    - file: "internal/core/session/actions.go"
+      find: "\t\tif slices.Contains(k.names, name) || slices.Contains(k.names, base) {"
+      replace: "\t\tif slices.Contains(k.names, name) {"
+- id: PAGE-218
+  title: "/api/project refuses Docker on without confirmed while Docker is already on, so the page's Save of an unchanged Docker setting is refused"
+  edits:
+    - file: "internal/core/session/workoptions.go"
+      find: "\t\t\tif on && !p.Docker && !confirmed {"
+      replace: "\t\t\tif on && !confirmed {"
+- id: PAGE-219
+  title: "/api/project answers Saved for a Docker setting that is already what was asked, instead of No change"
+  edits:
+    - file: "internal/core/session/workoptions.go"
+      find: "\t\t\tchanged = p.Docker != on\n"
+      replace: "\t\t\tchanged = true\n"
+- id: PAGE-220
+  title: "Turning Docker on or off for a project's sessions writes no audit line"
+  edits:
+    - file: "internal/core/session/workoptions.go"
+      find: "\tw.audit(e)\n\treturn true, nil\n"
+      replace: "\t_ = e\n\treturn true, nil\n"
+- id: PAGE-221
+  title: "The Docker audit line is kept to its session's branch, so no session of the project lists it"
+  edits:
+    - file: "internal/core/session/audit.go"
+      find: "AuditApproveStartup, AuditAccess, AuditDocker}, kind)"
+      replace: "AuditApproveStartup, AuditAccess}, kind)"
+- id: PAGE-222
+  title: "/api/project answers Saved without words, so the page has no message to show"
+  edits:
+    - file: "internal/adapters/http/page/workflow.go"
+      find: "\tsend(w, http.StatusOK, said.ok())\n"
+      replace: "\tsend(w, http.StatusOK, map[string]bool{\"ok\": true})\n"
+- id: PAGE-223
+  title: "/api/project answers Saved for review rounds that are already what was asked, instead of No change"
+  edits:
+    - file: "internal/core/session/work.go"
+      find: "\t\t\tchanged = cmp.Or(p.Rounds, DefaultRounds) != rounds\n"
+      replace: "\t\t\tchanged = true\n"
+- id: PAGE-224
+  title: "/api/project answers Saved for a default work type that is already what was asked, instead of No change"
+  edits:
+    - file: "internal/core/session/work.go"
+      find: "\t\t\tchanged = p.Type != kind\n"
+      replace: "\t\t\tchanged = true\n"
+- id: PAGE-225
+  title: "/api/project answers Saved for automatic Send findings that is already what was asked, instead of No change"
+  edits:
+    - file: "internal/core/session/findingsetting.go"
+      find: "\t\tchanged = p.Findings != on\n"
+      replace: "\t\tchanged = true\n"
+- id: PAGE-226
+  title: "/api/project answers Saved for a pull request comment setting that is already what was asked, instead of No change"
+  edits:
+    - file: "internal/core/session/workoptions.go"
+      find: "\t\t\tchanged = p.PRComment != on\n"
+      replace: "\t\t\tchanged = true\n"
+- id: PAGE-227
+  title: "/api/project answers Saved for push holds that are already what was asked, instead of No change"
+  edits:
+    - file: "internal/core/session/approvalaudit.go"
+      find: "\t\tchanged = p.Hold != h\n"
+      replace: "\t\tchanged = true\n"
+- id: PAGE-228
+  title: "/api/project's Saved words for review rounds and the default work type are swapped"
+  edits:
+    - file: "internal/adapters/http/page/workflow.go"
+      find: "\t\tif op == \"rounds\" {\n\t\t\tdone = saidRoundsSaved\n"
+      replace: "\t\tif op == \"type\" {\n\t\t\tdone = saidRoundsSaved\n"
+- id: PAGE-229
+  title: "/api/project answers the words for automatic Send findings on when it is turned off"
+  edits:
+    - file: "internal/adapters/http/page/workflow.go"
+      find: "onOff(on, saidFindingsOn, saidFindingsOff)"
+      replace: "onOff(true, saidFindingsOn, saidFindingsOff)"
+- id: PAGE-230
+  title: "/api/project answers the words for the pull request comment off when it is turned on"
+  edits:
+    - file: "internal/adapters/http/page/workflow.go"
+      find: "onOff(on, saidCommentOn, saidCommentOff)"
+      replace: "onOff(false, saidCommentOn, saidCommentOff)"
+- id: PAGE-231
+  title: "/api/projects shows every project's push holds off, whatever the setting"
+  edits:
+    - file: "internal/adapters/http/page/start.go"
+      find: "\t\t\tp.Hold = holdJSONOf(info.Hold)\n"
+      replace: ""
+- id: PAGE-232
+  title: "A Save that changes nothing answers No change with tone ok, so the page shows it like a save"
+  edits:
+    - file: "internal/adapters/http/page/wording.go"
+      find: "\treturn savedSaid{Message: unchanged, Tone: \"warn\"}\n"
+      replace: "\treturn savedSaid{Message: unchanged, Tone: \"ok\"}\n"
+- id: PAGE-233
+  title: "The preview relays a service worker's script request to the app, so a worker it registers goes on answering after the preview moves to another port or session"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "\tcase r.Header.Get(\"Service-Worker\") == \"script\":\n\t\tshared.For(r.Context(), s.logger).Info(\"preview\", \"event\", \"worker-refused\")\n\t\tpreviewSay(w, http.StatusForbidden, saidPreviewWorker)\n\t\treturn\n"
+      replace: ""
+- id: PAGE-234
+  title: "The preview keeps the app's own caching headers, so the browser can answer one port's request from another port's cached page"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "\t\t\tresp.Header.Set(\"Cache-Control\", \"no-store\")\n"
+      replace: ""
+- id: PAGE-235
+  title: "The preview's own refusals can be cached"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "\th.Set(\"Cache-Control\", \"no-store\")\n\th.Set(\"Content-Security-Policy\", previewSays)\n"
+      replace: "\th.Set(\"Content-Security-Policy\", previewSays)\n"
+- id: PAGE-236
+  title: "The preview takes 127.0.0.1 as its host, so it answers at an origin every session and the page share instead of refusing it with 421"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "\tbox, ok := previewBox(r.Host, public)\n\tif !ok {\n"
+      replace: "\tbox, ok := previewBox(r.Host, public)\n\tif !ok && r.Host != \"127.0.0.1:\"+strconv.Itoa(public) {\n"
+- id: PAGE-237
+  title: "The preview's cookie loses SameSite=Strict, so another site's request into the preview carries it"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "Path: \"/\", HttpOnly: true, SameSite: http.SameSiteStrictMode})"
+      replace: "Path: \"/\", HttpOnly: true, SameSite: http.SameSiteLaxMode})"
+- id: PAGE-238
+  title: "The code swap answers 303 to / again, so the tab, which arrives from the page's site, never sends the Strict cookie and the preview refuses it"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "\th.Set(\"Content-Security-Policy\", previewSays)\n\tw.WriteHeader(http.StatusOK)\n\t_, _ = io.WriteString(w, previewOpened)\n"
+      replace: "\th.Set(\"Location\", \"/\")\n\tw.WriteHeader(http.StatusSeeOther)\n"
+- id: PAGE-239
+  title: "The preview's relayed answers lose frame-ancestors, so any site can frame the session's app"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "\t\t\tresp.Header.Add(\"Content-Security-Policy\", \"frame-ancestors 'self'\")\n"
+      replace: ""
+- id: SESS-974
+  title: "The preview serves the current session's app at another session's host, so one session's origin shows another's app"
+  edits:
+    - file: "internal/core/session/preview.go"
+      find: "\tif host != box {\n\t\treturn PreviewTarget{}\n\t}\n"
+      replace: ""
+- id: SESS-975
+  title: "A preview code works at any session's host, so the cookie lands on another session's origin"
+  edits:
+    - file: "internal/core/session/preview.go"
+      find: "\tif box != p.box {\n\t\treturn \"\", false\n\t}\n"
+      replace: ""
+- id: PAGE-240
+  title: "/api/preview's read opens the preview, so viewing the Preview dialog makes a code, answers a tab and ends the preview tab already open"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "\t\toffer, err = p.Ports(sid)\n"
+      replace: "\t\toffer, err = p.Open(sid, 0)\n"
+- id: SESS-976
+  title: "A preview read ends the current cookie, so viewing the Preview dialog ends the preview tab already open"
+  edits:
+    - file: "internal/core/session/preview.go"
+      find: "\tif p.sid == sid && p.box == offer.Box {\n\t\toffer.Port = p.port\n\t}\n"
+      replace: "\tp.cookie = \"\"\n\tif p.sid == sid && p.box == offer.Box {\n\t\toffer.Port = p.port\n\t}\n"
+- id: SESS-977
+  title: "A preview read makes a new code, so an Open's code not yet swapped stops working after the Preview dialog is viewed"
+  edits:
+    - file: "internal/core/session/preview.go"
+      find: "\tif p.sid == sid && p.box == offer.Box {\n\t\toffer.Port = p.port\n\t}\n"
+      replace: "\tp.code = randomHex(32)\n\tif p.sid == sid && p.box == offer.Box {\n\t\toffer.Port = p.port\n\t}\n"
+- id: SESS-978
+  title: "A preview read always answers the first port, so the Preview dialog doesn't show the port the open preview shows"
+  edits:
+    - file: "internal/core/session/preview.go"
+      find: "\tif p.sid == sid && p.box == offer.Box {\n\t\toffer.Port = p.port\n\t}\n"
+      replace: ""
+- id: SESS-972
+  title: "Wake is offered while a stop of the session is still running, so pressing it is refused with 429 busy"
+  edits:
+    - file: "internal/core/session/sessionstate.go"
+      find: "\treturn stoppedBox(i) && !i.Acting\n"
+      replace: "\treturn stoppedBox(i)\n"
+- id: SESS-973
+  title: "The end of an action on a session isn't shown, so Wake stays off after a stop has finished"
+  edits:
+    - file: "internal/core/session/starter.go"
+      find: "\tr.busy = false\n\td.mu.Unlock()\n\td.showActing(r)\n"
+      replace: "\tr.busy = false\n\td.mu.Unlock()\n"
+- id: SESS-990
+  title: "A history line for Docker in sessions doesn't say whether it was turned on or off"
+  edits:
+    - file: "internal/core/session/audithistory.go"
+      find: "\tAuditDocker:              {ResultOn: \"Docker in sessions turned on\", ResultOff: \"Docker in sessions turned off\", \"\": \"Docker in sessions\"},\n"
+      replace: "\tAuditDocker:              {\"\": \"Docker in sessions\"},\n"
+- id: SESS-991
+  title: "The history line for turning Docker on doesn't say its high risk was accepted"
+  edits:
+    - file: "internal/core/session/audithistory.go"
+      find: "\t\t\twords = recapLower(DockerRisk().Label) + \" accepted\"\n"
+      replace: "\t\t\twords = \"\"\n"
+- id: SESS-992
+  title: "A history line other than a push or a lifecycle line doesn't say who acted"
+  edits:
+    - file: "internal/core/session/audithistory.go"
+      find: "\tline += historyBy[e.By]\n\tif detail != \"\" {\n"
+      replace: "\tif detail != \"\" {\n"
+- id: SESS-993
+  title: "A verification run's audit line leaves out its exit code"
+  edits:
+    - file: "internal/core/session/verify.go"
+      find: "\t\t\treason += \", exit code \" + strconv.Itoa(r.Code)\n"
+      replace: "\t\t\treason += \"\"\n"
+- id: SESS-994
+  title: "A verification run that couldn't run gets an exit code in its audit line, as if its command had run"
+  edits:
+    - file: "internal/core/session/verify.go"
+      find: "\t\tif r.State == RunPassed || r.State == RunFailed {\n\t\t\treason += \", exit code \""
+      replace: "\t\tif r.Ran() {\n\t\t\treason += \", exit code \""
+- id: SESS-995
+  title: "A browser check run's audit line calls it a check run"
+  edits:
+    - file: "internal/core/session/verify.go"
+      find: "\tif r.Kind == VerifyBrowser {\n\t\twhat = \"the browser check run\"\n\t}\n"
+      replace: ""
+- id: SESS-996
+  title: "A verification run's end is audited as by whoever started it, not by the engine"
+  edits:
+    - file: "internal/core/session/verify.go"
+      find: "\tby, verdict := r.By, \"\"\n\tif r.Ran() {\n\t\tby, verdict = ByEngine, r.State\n\t}\n"
+      replace: "\tby, verdict := r.By, \"\"\n\tif r.Ran() {\n\t\tverdict = r.State\n\t}\n"
+- id: SESS-997
+  title: "An Explore session's review offer doesn't say its work type needs no review and can't push"
+  edits:
+    - file: "internal/core/session/sessionstate.go"
+      find: "\tif v.Chosen && v.Profile == workflow.Explore {\n\t\to.TypeOff = NoReviewTypeText\n\t}\n"
+      replace: ""
+- id: SESS-998
+  title: "An Explore session's Push waits for reviews or commits instead of saying the work type doesn't push"
+  edits:
+    - file: "internal/core/session/offers.go"
+      find: "\tcase o.TypeOff != \"\" && !i.Doubled:\n\t\treturn errorPushWaits, v.PushWait\n"
+      replace: ""
+- id: SESS-999
+  title: "The history line of a verification run's end reads like its start"
+  edits:
+    - file: "internal/core/session/audithistory.go"
+      find: "\"ended\": \"Verification run ended\""
+      replace: "\"ended\": \"Verification run started\""
+- id: PAGE-260
+  title: "/api/gate's review offer leaves out why the work type offers no review or push"
+  edits:
+    - file: "internal/adapters/http/page/workflow.go"
+      find: "Reason: o.Reason, TypeOff: o.TypeOff, Wait:"
+      replace: "Reason: o.Reason, Wait:"
+- id: PAGE-261
+  title: "/api/gate offers Review in an Explore session with commits, whose review the engine always refuses"
+  edits:
+    - file: "internal/adapters/http/page/workflow.go"
+      find: "Available: o.Reason == \"\" && o.TypeOff == \"\","
+      replace: "Available: o.Reason == \"\","

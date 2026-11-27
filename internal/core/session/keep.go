@@ -725,7 +725,7 @@ func (k *Keep) Restore(ctx context.Context, sid, commit string) (KeepView, bool,
 		stopped = true
 		d.lifecycle(ctx, AuditSessionStop, r, ByPage, ResultStopped, "stopped to restore its branch from the engine's copy")
 	}
-	if err := d.wakeBox(ctx, r.box); err != nil {
+	if err := d.wakeBox(ctx, r.repo, r.box); err != nil {
 		return KeepView{}, stopped, err
 	}
 	defer d.stopBox(ctx, r.box)

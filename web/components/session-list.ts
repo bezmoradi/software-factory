@@ -18,7 +18,7 @@ export function bySessionOrder(a: SessionInfo, b: SessionInfo): number {
 }
 
 export function sessionKey(list: SessionInfo[], now = Date.now()): string {
-  return JSON.stringify(list.map(s => [s.sid, s.name, s.cwd, s.kind, s.running, s.live, s.verified, s.disputed, s.outdated, s.controlled, s.mode, s.state, s.status, s.waitingFor, s.queued, s.busy, s.needs, s.login, s.lineage?.group, s.lineage?.groupKind, s.summary?.word, s.summary?.tone, s.actions?.manage, age(s.startedAt, now)]))
+  return JSON.stringify(list.map(s => [s.sid, s.name, s.cwd, s.kind, s.running, s.live, s.verified, s.disputed, s.outdated, s.controlled, s.mode, s.state, s.status, s.waitingFor, s.queued, s.busy, s.needs, s.login, s.docker, s.lineage?.group, s.lineage?.groupKind, s.summary?.word, s.summary?.tone, s.actions?.manage, age(s.startedAt, now)]))
 }
 
 function groupOf(s: SessionInfo, all: SessionInfo[]): string {
@@ -127,6 +127,7 @@ export function sessionRow(s: SessionInfo, all: SessionInfo[], key: string, menu
   if (s.running && !s.live) name.append(el('span', 'tag', 'not connected'))
   else if (s.live && !s.controlled) name.append(el('span', 'tag', 'read-only'))
   if (s.mode === 'bypassPermissions') name.append(el('span', 'tag bad', 'bypass permissions'))
+  if (s.docker) name.append(el('span', 'tag', 'Docker'))
   const group = groupTag(s, all)
   if (group) name.append(group)
   const tone = s.summary?.tone ?? ''

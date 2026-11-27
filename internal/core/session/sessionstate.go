@@ -52,6 +52,7 @@ const (
 	saidMainInTurn  = "The session is in its turn. Wait for it to end, then bring in the latest main."
 	saidMainStopped = "The session isn't running. Wake it, then bring in the latest main."
 	saidStopFirst   = "Stop the session before deleting it."
+	saidLastAction  = "Wait for the last action on this session to finish."
 )
 
 type Status struct {
@@ -89,7 +90,18 @@ func Controllable(i Info) bool {
 }
 
 func Sleeping(i Info) bool {
+	return stoppedBox(i) && !i.Acting
+}
+
+func stoppedBox(i Info) bool {
 	return i.Kind == "background" && i.Verified && !i.Doubled && !i.Running && !i.Live && claudeSessionID(i.ID) && i.Box != ""
+}
+
+func wakeOff(i Info) string {
+	if stoppedBox(i) && i.Acting {
+		return saidLastAction
+	}
+	return off(Sleeping(i), "it isn’t a stopped Claude Code background session")
 }
 
 func loginNeeded(i Info) bool {
@@ -246,7 +258,7 @@ func SessionActions(i Info) map[string]string {
 	out := map[string]string{
 		ActionControl:   off(control, "Read-only on this page."),
 		ActionStop:      stopOff(i, control, finishes),
-		ActionWake:      off(Sleeping(i), "it isn’t a stopped Claude Code background session"),
+		ActionWake:      wakeOff(i),
 		ActionManage:    off(owned && claudeSessionID(i.ID), "only a Claude Code background session this engine started is stopped or deleted here"),
 		ActionModel:     off(i.Agent == "claude" && i.Controlled && !i.Doubled, "only a Claude Code session this page controls switches its model here"),
 		ActionBringMain: off(owned && i.Project != "" && i.Running && i.Live && i.Controlled, "only a running background session this page controls brings in the latest main"),
@@ -347,17 +359,23 @@ func ReadOnlyNote(i Info) string {
 
 type ReviewOffer struct {
 	Reason  string
+	TypeOff string
 	Planned []WorkReviewer
 	Explain string
 }
 
 func OfferReview(i Info, v GateView) ReviewOffer {
 	var o ReviewOffer
+	if v.Chosen && v.Profile == workflow.Explore {
+		o.TypeOff = NoReviewTypeText
+	}
 	switch {
 	case i.Doubled:
 		o.Reason = DoubledNote
 	case !v.Chosen:
 		o.Reason = "Pick a work type first: it decides which reviews run."
+	case v.Started == StartedNone && o.TypeOff != "":
+		o.Reason = "Nothing to explain or test yet: this session has no commits."
 	case v.Started == StartedNone:
 		o.Reason = "Nothing to review or push yet: this session has no commits."
 	}

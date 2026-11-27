@@ -22,10 +22,15 @@ const (
 	previewRoute    = "/api/preview"
 	previewCodePath = "/.sf-preview"
 	previewCookie   = "sf-preview"
+	previewHost     = ".localhost:"
 	PreviewConns    = 64
 
 	saidPreviewOpen    = "Open the preview from Software Factory's page."
 	saidPreviewStopped = "The session is stopped."
+	saidPreviewWorker  = "The preview runs no service worker: one would go on answering for this app after the preview moves to another port or session."
+
+	previewSays   = "default-src 'none'; frame-ancestors 'none'"
+	previewOpened = "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"0;url=/\"><title>Preview</title></head><body><p><a href=\"/\">Open the app</a></p></body></html>\n"
 )
 
 type previewKey struct{}
@@ -46,15 +51,13 @@ func (s *Server) previewParts() (*session.Previews, int) {
 	return s.previews, s.previewPort
 }
 
-func previewOrigin(port int) string {
-	return "http://127.0.0.1:" + strconv.Itoa(port)
+func previewOrigin(box string, port int) string {
+	return "http://" + box + previewHost + strconv.Itoa(port)
 }
 
-func (s *Server) pageCSP() string {
-	if p, port := s.previewParts(); p != nil {
-		return PageCSP + "; frame-src " + previewOrigin(port)
-	}
-	return PageCSP
+func previewBox(host string, port int) (string, bool) {
+	box, ok := strings.CutSuffix(host, previewHost+strconv.Itoa(port))
+	return box, ok && session.ValidBox(box)
 }
 
 func previewPortOf(body map[string]any) (int, bool) {
@@ -70,10 +73,26 @@ func previewPortOf(body map[string]any) (int, bool) {
 }
 
 func (s *Server) preview(w http.ResponseWriter, r *http.Request, body map[string]any) {
+	op, okOp := body["op"].(string)
+	if !okOp {
+		refuse(w, http.StatusBadRequest, "op", saidOp)
+		return
+	}
 	sid, okSID := viewSession(body)
 	port, okPort := previewPortOf(body)
-	if !keysWithin(body, "sid", "port") || !okSID || !okPort {
-		refuseFields(w)
+	switch op {
+	case "read":
+		if !keysWithin(body, "op", "sid") || !okSID {
+			refuseFields(w)
+			return
+		}
+	case "open":
+		if !keysWithin(body, "op", "sid", "port") || !okSID || !okPort {
+			refuseFields(w)
+			return
+		}
+	default:
+		refuse(w, http.StatusBadRequest, "op", saidOp)
 		return
 	}
 	p, public := s.previewParts()
@@ -81,30 +100,46 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request, body map[string
 		send(w, http.StatusNotImplemented, problem{Error: "not-yet", Message: "This engine serves no preview."})
 		return
 	}
-	offer, err := p.Open(sid, port)
-	shared.For(r.Context(), s.logger).Info("preview", "event", "open", "ok", err == nil)
+	var offer session.PreviewOffer
+	var err error
+	if op == "read" {
+		offer, err = p.Ports(sid)
+	} else {
+		offer, err = p.Open(sid, port)
+		shared.For(r.Context(), s.logger).Info("preview", "event", "open", "ok", err == nil)
+	}
 	if err != nil {
 		code, body := status(err)
 		send(w, code, body)
 		return
 	}
-	origin := previewOrigin(public)
-	send(w, http.StatusOK, map[string]any{
-		"url":   origin + previewCodePath + "?code=" + offer.Code,
-		"tab":   origin + "/",
-		"port":  offer.Port,
-		"ports": offer.Ports,
-	})
+	out := map[string]any{"port": offer.Port, "ports": offer.Ports}
+	if offer.Code != "" {
+		out["tab"] = previewOrigin(offer.Box, public) + previewCodePath + "?code=" + offer.Code
+	}
+	send(w, http.StatusOK, out)
 }
 
-func previewSay(w http.ResponseWriter, frame string, status int, text string) {
+func previewSay(w http.ResponseWriter, status int, text string) {
 	h := w.Header()
 	h.Set("Content-Type", "text/plain; charset=utf-8")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cache-Control", "no-store")
-	h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors "+frame)
+	h.Set("Content-Security-Policy", previewSays)
 	w.WriteHeader(status)
 	_, _ = io.WriteString(w, text+"\n")
+}
+
+func previewSwapped(w http.ResponseWriter, cookie string) {
+	http.SetCookie(w, &http.Cookie{Name: previewCookie, Value: cookie, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Content-Security-Policy", previewSays)
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.WriteString(w, previewOpened)
 }
 
 func (s *Server) Preview() http.Handler {
@@ -118,7 +153,8 @@ func (s *Server) Preview() http.Handler {
 			DisableCompression:  true,
 		},
 		ModifyResponse: func(resp *http.Response) error {
-			resp.Header.Add("Content-Security-Policy", "frame-ancestors "+s.origin)
+			resp.Header.Add("Content-Security-Policy", "frame-ancestors 'self'")
+			resp.Header.Set("Cache-Control", "no-store")
 			return nil
 		},
 		ErrorHandler: s.previewFailed,
@@ -132,37 +168,39 @@ func (s *Server) Preview() http.Handler {
 func (s *Server) previewServe(w http.ResponseWriter, r *http.Request, proxy *httputil.ReverseProxy) {
 	p, public := s.previewParts()
 	if p == nil {
-		previewSay(w, s.origin, http.StatusNotFound, "This engine serves no preview.")
+		previewSay(w, http.StatusNotFound, "This engine serves no preview.")
 		return
 	}
-	if r.Host != "127.0.0.1:"+strconv.Itoa(public) {
-		previewSay(w, s.origin, http.StatusMisdirectedRequest, "The preview answers only at "+previewOrigin(public)+".")
+	box, ok := previewBox(r.Host, public)
+	if !ok {
+		previewSay(w, http.StatusMisdirectedRequest, "The preview answers only at its session's own address, "+previewOrigin("<session>", public)+", which Software Factory's page opens.")
 		return
 	}
 	if r.URL.Path == previewCodePath {
-		cookie, ok := p.Redeem(r.URL.Query().Get("code"))
+		cookie, ok := p.Redeem(box, r.URL.Query().Get("code"))
 		shared.For(r.Context(), s.logger).Info("preview", "event", "code", "ok", ok)
 		if !ok {
-			previewSay(w, s.origin, http.StatusForbidden, saidPreviewOpen)
+			previewSay(w, http.StatusForbidden, saidPreviewOpen)
 			return
 		}
-		http.SetCookie(w, &http.Cookie{Name: previewCookie, Value: cookie, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Location", "/")
-		w.WriteHeader(http.StatusSeeOther)
+		previewSwapped(w, cookie)
 		return
 	}
 	given := []string{}
 	for _, c := range r.CookiesNamed(previewCookie) {
 		given = append(given, c.Value)
 	}
-	target := p.Target(given)
+	target := p.Target(box, given)
 	switch {
 	case !target.Allowed:
-		previewSay(w, s.origin, http.StatusForbidden, saidPreviewOpen)
+		previewSay(w, http.StatusForbidden, saidPreviewOpen)
 		return
 	case target.Stopped:
-		previewSay(w, s.origin, http.StatusBadGateway, saidPreviewStopped)
+		previewSay(w, http.StatusBadGateway, saidPreviewStopped)
+		return
+	case r.Header.Get("Service-Worker") == "script":
+		shared.For(r.Context(), s.logger).Info("preview", "event", "worker-refused")
+		previewSay(w, http.StatusForbidden, saidPreviewWorker)
 		return
 	}
 	proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), previewKey{}, target.Addr)))
@@ -190,11 +228,11 @@ func previewRewrite(pr *httputil.ProxyRequest) {
 func (s *Server) previewFailed(w http.ResponseWriter, r *http.Request, err error) {
 	addr, _ := r.Context().Value(previewKey{}).(netip.AddrPort)
 	if op, ok := errors.AsType[*net.OpError](err); ok && op.Op == "dial" {
-		previewSay(w, s.origin, http.StatusBadGateway, "Nothing answers on port "+strconv.Itoa(int(addr.Port()))+" in the session. Start the app on that port and listen on all addresses (for Vite: --host).")
+		previewSay(w, http.StatusBadGateway, "Nothing answers on port "+strconv.Itoa(int(addr.Port()))+" in the session. Start the app on that port and listen on all addresses (for Vite: --host).")
 		return
 	}
 	if r.Context().Err() != nil {
 		return
 	}
-	previewSay(w, s.origin, http.StatusBadGateway, "The app on port "+strconv.Itoa(int(addr.Port()))+" in the session stopped answering.")
+	previewSay(w, http.StatusBadGateway, "The app on port "+strconv.Itoa(int(addr.Port()))+" in the session stopped answering.")
 }

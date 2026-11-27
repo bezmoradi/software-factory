@@ -58,7 +58,7 @@ func (c *Client) keepAbout(a *About) {
 	c.mu.Unlock()
 }
 
-var _ session.Boxes = (*Client)(nil)
+var _ BoxMaker = (*Client)(nil)
 
 func NewClient(addr, key string, tc *tls.Config) (*Client, error) {
 	if _, _, err := net.SplitHostPort(addr); err != nil {
@@ -146,21 +146,36 @@ func boxPath(box string) (string, error) {
 	return "/v1/boxes/" + box, nil
 }
 
-func (c *Client) Create(ctx context.Context, box string) error {
+func (c *Client) Create(ctx context.Context, box string, kind session.BoxKind) error {
+	return c.CreateBox(ctx, box, kind.Docker())
+}
+
+func (c *Client) CreateBox(ctx context.Context, box string, docker bool) error {
 	p, err := boxPath(box)
 	if err != nil {
 		return err
+	}
+	if docker {
+		p += "/" + dockerSeg
 	}
 	_, err = c.do(ctx, http.MethodPut, p, maxBoxAnswer, otherFor+30*time.Second)
 	return err
 }
 
-func (c *Client) Start(ctx context.Context, box string) (session.BoxInfo, error) {
+func (c *Client) Start(ctx context.Context, box string, kind session.BoxKind) (session.BoxInfo, error) {
+	return c.StartBox(ctx, box, kind.Docker())
+}
+
+func (c *Client) StartBox(ctx context.Context, box string, docker bool) (session.BoxInfo, error) {
 	p, err := boxPath(box)
 	if err != nil {
 		return session.BoxInfo{}, err
 	}
-	data, err := c.do(ctx, http.MethodPost, p+"/start", maxBoxAnswer, startFor+30*time.Second)
+	p += "/" + actionStartSeg
+	if docker {
+		p += "/" + dockerSeg
+	}
+	data, err := c.do(ctx, http.MethodPost, p, maxBoxAnswer, startFor+30*time.Second)
 	if err != nil {
 		return session.BoxInfo{}, err
 	}

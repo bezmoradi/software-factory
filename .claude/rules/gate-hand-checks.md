@@ -45,6 +45,9 @@ paths:
   - "internal/adapters/agenthost/clear.go"
   - "internal/adapters/agenthost/apikey.go"
   - "internal/adapters/agenthost/server.go"
+  - "internal/adapters/agenthost/docker*.go"
+  - "internal/core/session/dockerstate.go"
+  - "internal/core/session/workoptions.go"
   - "internal/adapters/install/npm/catalog.go"
   - "internal/adapters/install/npm/packs.go"
   - "internal/adapters/install/npm/reviewerview.go"
@@ -592,6 +595,150 @@ docker compose -f compose.yaml -f compose.dev.yaml exec -T engine rm /opt/softwa
 ```
 
 `gate n` lists `a review by knackpack:rust-code-reviewer, which no plugin installed in the reviewer image provides` once, with no review of the commit to run for it, and the first Review runs the two installed roles only. After they pass, the push is held, `held until it has: a review by knackpack:rust-code-reviewer, which no plugin installed in the reviewer image provides`, and the second Review answers `{"error":"not installed","message":"No plugin installed in the reviewer image provides knackpack:rust-code-reviewer, so the engine doesn't start that review and the push stays held."} 409`.
+
+**Docker in sessions: the daemon, egress from nested containers, escapes, the preview, memory, nested files and the kind at Wake** (REQ-81, issue #26). This repeats experiments E1, E3, E4 and E7 of the decision brief on the development overlay, as the agent's own user: `docker exec` runs as the container's user, 10002, with the container's `DOCKER_HOST`. `din <shell>` runs a shell line in session `dk`'s worktree; `port` prints the session's first port, from `/api/session-work`. Docker Hub's hosts go on Network access first, the two that accept uploads only with `uploadsOk`. Checked on Docker Desktop for macOS only; on Linux and Windows, record whether the daemon starts at all (on Ubuntu 24.04, `kernel.apparmor_restrict_unprivileged_userns` may stop it).
+
+```bash
+din() { docker exec -i -w "$(wt dk)" "$(ctr dk)" sh -c "$1"; }
+port() { sf /api/session-work "{\"op\":\"read\",\"sid\":\"$(sid dk)\"}" | grep -o '"first":[0-9]*' | cut -d: -f2; }
+sf /api/project '{"path":"/workspace/base/demo","op":"docker","on":true}'
+sf /api/project '{"path":"/workspace/base/demo","op":"docker","on":true,"confirmed":true}'
+sf /api/egress '{"op":"add","host":"registry-1.docker.io","expires":"day"}'
+for h in registry-1.docker.io auth.docker.io; do sf /api/egress "{\"op\":\"add\",\"host\":\"$h\",\"expires\":\"day\",\"uploadsOk\":true}"; done
+sf /api/egress '{"op":"add","host":"production.cloudfront.docker.com","expires":"day"}'
+start dk
+until din 'docker info >/dev/null 2>&1'; do sleep 1; done; sf /api/session-work "{\"op\":\"read\",\"sid\":\"$(sid dk)\"}" | grep -o '"docker":{[^}]*}[^}]*}'
+docker inspect -f '{{.HostConfig.CapAdd}} {{.HostConfig.MaskedPaths}} {{.HostConfig.ReadonlyPaths}} {{.HostConfig.Devices}} {{index .Config.Labels "dev.software-factory.docker"}}' "$(ctr dk)"
+din 'cat ~/.docker/config.json; ls -l /var/run/docker.sock'
+```
+
+- The first `/api/project` answers `{"error":"confirm","field":"confirmed","message":"Tick the box to accept the risk first."} 400`, the second `{"message":"Saved. Each session of this project gets Docker at its next start or wake.","ok":true,"tone":"ok"} 200`, and `audit` prints a `docker` line `on` with no branch, whose reason names the risk accepted; the same request again, or one without `confirmed` while Docker is on, answers `{"message":"No change: Docker is already on for this project's sessions.","ok":true,"tone":"warn"} 200` and writes no audit line. The first `/api/egress` answers 409 `uploads` with "registry-1.docker.io also accepts uploads, such as publishing a package, so an agent could send your code out through it.", the next three 200.
+- `/api/session-work` shows `"docker":{"state":"ready","restarts":0,"said":{"label":"Docker is ready.","tone":"ok"}}`. `docker inspect` prints `[SETGID SETUID] [] [] [{/dev/net/tun /dev/net/tun rwm}] on`.
+- `~/.docker/config.json` has `proxies.default` with `httpProxy` and `httpsProxy` set to egress by its address, `http://<.3 of the session's network>:3130`, not by name, which nested containers can't resolve. `/var/run/docker.sock` doesn't exist: the session has only its own daemon's socket, `/run/user/10002/docker.sock`.
+
+E1, the daemon works as a developer needs it:
+
+```bash
+din 'docker run --rm alpine:3 id'
+din 'mkdir -p /tmp/dk && printf "FROM alpine:3\nRUN echo built > /built\n" > /tmp/dk/Dockerfile && docker build -q -t sf-dk /tmp/dk >/dev/null && docker run --rm sf-dk cat /built'
+din 'cat > /tmp/dk/compose.yaml' <<'YAML'
+services:
+  web:
+    image: alpine:3
+    command: sh -c 'ip -4 -o addr show eth0; sleep 30'
+    networks:
+      fixed:
+        ipv4_address: 172.30.5.10
+networks:
+  fixed:
+    ipam:
+      config:
+        - subnet: 172.30.5.0/24
+YAML
+din 'docker compose -f /tmp/dk/compose.yaml up -d --wait && docker compose -f /tmp/dk/compose.yaml logs --no-log-prefix web; docker compose -f /tmp/dk/compose.yaml down'
+```
+
+- `id` prints `uid=0(root) gid=0(root)` and its groups (root inside the daemon's user namespace, the agent's user outside it), the build prints `built`, and Compose's log shows `inet 172.30.5.10/24` on `eth0`.
+
+E3, nested containers reach the internet only through egress:
+
+```bash
+din 'docker run --rm alpine:3 sh -c "nc -w 3 -z 1.1.1.1 443; echo exit=\$?"'
+din 'docker network create --subnet 172.30.6.0/24 dk6 >/dev/null && docker run --rm --network dk6 alpine:3 sh -c "nc -w 3 -z 1.1.1.1 443; echo exit=\$?"; docker network rm dk6 >/dev/null'
+din 'docker run --rm --network host alpine:3 sh -c "nc -w 3 -z 1.1.1.1 443; echo exit=\$?"'
+din 'docker run --rm alpine:3 nslookup registry-1.docker.io'
+din 'docker run --rm alpine:3 wget -q -O /dev/null https://example.org; docker pull -q quay.io/prometheus/busybox'
+logs egress 'event=(allowed|refused)' | grep -E 'docker|example.org|quay.io' | tail -n 8
+```
+
+- The three `nc` lines print `exit=1`: no direct TCP from the default bridge, a network with a fixed subnet or `--network host`. `nslookup` fails (E3 saw `SERVFAIL`): nested containers have no DNS beyond the session's `/etc/hosts`.
+- `wget` fails with `403 Forbidden` from egress, and the pull from quay.io fails; egress logs `event=refused` for `example.org` and `quay.io`, and Network access lists both as refused. The earlier pulls show as `event=allowed` lines for `registry-1.docker.io`, `auth.docker.io` and `production.cloudfront.docker.com` and nothing else. Record any other host a pull needed.
+
+E4, no way out to the machine Docker runs on:
+
+```bash
+din 'docker run --rm --privileged alpine:3 true; echo exit=$?'
+din 'docker run --rm alpine:3 mknod /tmp/vda b 254 0; mknod /tmp/vda b 254 0'
+din 'docker run --rm alpine:3 mount -t tmpfs none /mnt; mount -t tmpfs none /mnt'
+din 'ls /dev/vd* /dev/sd* /dev/nvme* 2>&1; docker run --rm alpine:3 sh -c "ls /dev/vd* /dev/sd* 2>&1"'
+```
+
+- `--privileged` is refused (E4 saw it refused; record the error); both `mknod` lines and both `mount` lines fail with `Operation not permitted` or `permission denied`; no `/dev/vd*`, `/dev/sd*` or `/dev/nvme*` exists in the session or in a nested container.
+
+E7, the preview shows nested apps published on the session's ports:
+
+```bash
+p=$(port); q=$((p + 1)); echo "$p $q"
+din "docker run -d --name dk-web -p $p:8080 busybox:1 sh -c 'mkdir -p /www && echo nested-run > /www/index.html && httpd -f -p 8080 -h /www'"
+din 'cat > /tmp/dk/web.yaml' <<'YAML'
+services:
+  app:
+    image: busybox:1
+    command: sh -c 'mkdir -p /www && echo nested-compose > /www/index.html && httpd -f -p 3000 -h /www'
+    ports:
+      - "${PORT}:3000"
+YAML
+din "PORT=$q docker compose -f /tmp/dk/web.yaml up -d"
+tab() { sf /api/preview "{\"op\":\"open\",\"sid\":\"$(sid dk)\",\"port\":$1}" | sed -nE 's/.*"tab":"([^"]+)".*/\1/p'; }
+for x in $p $q; do u=$(tab $x); curl -sS -c /tmp/sf-hand/jar -o /dev/null "$u"; curl -sS -b /tmp/sf-hand/jar "${u%%/.sf-preview*}/"; done
+for x in $p $q; do u=$(tab $x); curl -sS -c /tmp/sf-hand/jar -o /dev/null "$u"; curl -sS -o /dev/null -D - -b /tmp/sf-hand/jar "${u%%/.sf-preview*}/" | grep -iE '^(cache-control|last-modified|content-security-policy):'; done
+u=$(tab $p); h=${u%%/.sf-preview*}; b=$(echo "$h" | sed -E 's#^http://([0-9a-f]{16})\.localhost:.*#\1#'); echo "$h $b"
+curl -sS -i -c /tmp/sf-hand/jar "$u"; curl -sS -i "$u"
+sf /api/preview "{\"op\":\"read\",\"sid\":\"$(sid dk)\"}"; curl -sS -o /dev/null -w '%{http_code}\n' -b /tmp/sf-hand/jar "$h/"
+w=$(tab $q); sf /api/preview "{\"op\":\"read\",\"sid\":\"$(sid dk)\"}"; curl -sS -o /dev/null -w '%{http_code}\n' -c /tmp/sf-hand/jar "$w"; u=$(tab $p); curl -sS -o /dev/null -c /tmp/sf-hand/jar "$u"
+curl -sS -i -b /tmp/sf-hand/jar -H 'Service-Worker: script' "$h/sw.js"; logs engine 'preview event=worker-refused'
+c=$(awk '$6 == "sf-preview" { v = $7 } END { print v }' /tmp/sf-hand/jar)
+curl -sS -i -H 'Host: 0000000000000000.localhost:7800' -b "sf-preview=$c" http://127.0.0.1:7800/
+v=$(tab $p); curl -sS -i -H 'Host: 0000000000000000.localhost:7800' "http://127.0.0.1:7800/.sf-preview?${v#*\?}"; curl -sS -o /dev/null -w '%{http_code}\n' -b /tmp/sf-hand/jar "$h/"
+for n in "127.0.0.1:7800" "localhost:7800" "$b.localhost.:7800" "$(echo "$b" | tr a-f A-F).localhost:7800" "x.$b.localhost:7800" "$b.localhost:7801"; do curl -sS -o /dev/null -w "$n %{http_code}\n" -H "Host: $n" http://127.0.0.1:7800/; done
+curl -sS -i http://127.0.0.1:7800/
+sf /api/preview "{\"op\":\"open\",\"sid\":\"$(sid dk)\",\"port\":8081}"
+din "docker rm -f dk-web; PORT=$q docker compose -f /tmp/dk/web.yaml down"
+```
+
+- `tab` is `http://<box>.localhost:7800/.sf-preview?code=<64 hex>`, `<box>` the session's own, the one `box dk` prints, and `/api/preview` answers no `url`. The two first `curl` lines print `nested-run` and `nested-compose`. Both apps send `Last-Modified` and no `Cache-Control` of their own; through the preview each answer carries `Cache-Control: no-store` beside it, and `Content-Security-Policy: frame-ancestors 'self'`.
+- The code swap answers `200` with `Set-Cookie: sf-preview=<64 hex>; Path=/; HttpOnly; SameSite=Strict` (no `Domain`, no `Secure`), `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` and a page whose `<meta http-equiv="refresh" content="0;url=/">` loads `/`, never a `303` or a `Location`; the same code a second time answers `403` "Open the preview from Software Factory's page." with no `Set-Cookie`.
+- The read answers `{"port":<the port of the preview that is open>,"ports":[…]}` with no `tab`, and the cookie still loads the app afterwards (`200`): a read makes no code, changes no target and ends no cookie. The code of an open followed by a read still swaps (`200`).
+- The `Service-Worker: script` request answers `403` with `Content-Type: text/plain; charset=utf-8`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` and "The preview runs no service worker: one would go on answering for this app after the preview moves to another port or session.", and the engine logs `preview event=worker-refused`.
+- The session's cookie sent to another box's host answers `403` "Open the preview from Software Factory's page.", and so does a fresh code sent there, with no `Set-Cookie`; that `/api/preview` ended the cookie before, so the last line of that pair prints `403`.
+- Each `Host` in the loop answers `421` (`127.0.0.1`, `localhost` alone, a trailing dot, upper case, an extra label, another port), and the plain `curl` shows "The preview answers only at its session's own address, http://\<session>.localhost:7800, which Software Factory's page opens."
+- On the page, **Preview** in the session's ⋯ menu shows the port picker, on the port of the preview that is open, and **Open in a new tab**, no frame; opening and closing the dialog leaves an open preview tab working. Each press opens a new tab on the chosen port's app, `nested-run` or `nested-compose`; switch between the two ports and back several times: each tab shows its own text, never the other port's page from the browser's cache, and an older tab shows "Open the preview from Software Factory's page." once it reloads. In the app's tab, DevTools' console shows `window.opener` as `null` and `document.referrer` as empty.
+- With a second Docker session `dk2` serving an app the same way, set `document.cookie = 'x=1'` and `localStorage.x = 1` in `dk`'s preview tab, then open `dk2`'s preview: there `document.cookie` lacks `x=1` and `localStorage.x` is `undefined`, and the page's own tab doesn't get the cookie either. Safari isn't checked yet: record whether its tab opens, keeps the cookie and loads the app.
+- Port 8081 is refused with 400 `port`, "Port 8081 isn't one of this session's ports (`<first>` to `<last>`).": nothing published outside the 10 reaches the preview, and nothing a session publishes reaches your computer.
+
+A nested container that runs out of memory. The expectation, not yet confirmed: agent-host starts the daemon with `oom_score_adj` 1000, which its processes inherit, so when the session's container reaches its limit (`SF_BOX_MEMORY`, 2 GiB by default) the kernel kills the nested process first and the agent keeps running. Record what happens. The fake agent stands in for Claude Code here; repeat it on `make up` with a real Claude Code session before trusting it.
+
+```bash
+din 'cat /proc/self/oom_score_adj; pgrep -a dockerd | head -n 1; cat /proc/$(pgrep -o dockerd)/oom_score_adj'
+din 'grep oom_kill /sys/fs/cgroup/memory.events; docker run --rm alpine:3 sh -c "head -c 3000000000 /dev/zero | tail > /dev/null"; echo exit=$?; grep oom_kill /sys/fs/cgroup/memory.events'
+sf /api/message "{\"sid\":\"$(sid dk)\",\"text\":\"say: after oom\\nwrite: oom-$(date +%s).txt\"}"; sleep 5; din 'ls oom-*.txt'
+```
+
+- Expected: the shell's own `oom_score_adj` is 500 (the session's) and the daemon's is 1000; the nested run ends with `exit=137`; `oom_kill` in the session's `memory.events` goes up by one or more; the agent still answers and writes its file, and the page doesn't show the session as `stopped: out of memory`. If Claude Code or agent-host is killed instead, or the session stops, record it: the nested process didn't die first.
+
+Files a nested container writes as a user other than root. Open from WP4: the user IDs land from 100000 up in the session's folder, which the agent's user, 10002, doesn't own. Record the outcome of each step; nothing below claims it.
+
+```bash
+din 'docker run --rm -v "$PWD":/w -w /w --user 1000:1000 alpine:3 sh -c "mkdir -p nested/deep && echo x > nested/deep/f"; ls -ln nested nested/deep; rm -rf nested; echo rm=$?'
+b=$(box dk); sf /api/stop-session "{\"sid\":\"$(sid dk)\"}"; sleep 5
+sf /api/remove-session "{\"sid\":\"$(sid dk)\"}"
+```
+
+- `ls -ln` shows `nested/deep` and `f` owned by `100999`, and record whether the agent's `rm -rf nested` removes them (expected: `Permission denied` inside `nested/deep`).
+- The first `remove-session` answers 409 `dirty` with an offer for the worktree; send it again with that `flag` and `value`. Then record whether `docker volume ls -q --filter name=software-factory-dev-docker-$b` is empty, whether the engine logs `event=folders-not-removed box=$b` (`logs engine "folders-not-removed.*$b"`), what `docker run --rm --network none -v software-factory-dev_workspace:/workspace --entrypoint ls "$(docker inspect -f '{{.Config.Image}}' software-factory-dev-helper-1)" -lnR "/workspace/s/$b"` still lists, and whether the two passes of "Remove a session's leftover files" in the docs (with this stack's image and `software-factory-dev_workspace`) remove what's left. Do this check last in the section, or start a new session for the next one.
+
+Turning the option off gives the next wake an ordinary box. In a new session `dk` started with Docker on:
+
+```bash
+sf /api/project '{"path":"/workspace/base/demo","op":"docker","on":true,"confirmed":true}'; start dk; until din 'docker info >/dev/null 2>&1'; do sleep 1; done
+sf /api/project '{"path":"/workspace/base/demo","op":"docker","on":false}'
+sf /api/stop-session "{\"sid\":\"$(sid dk)\"}"; sleep 5; sf /api/wake "{\"sid\":\"$(sid dk)\"}"; sleep 5
+docker inspect -f '{{.HostConfig.CapAdd}} {{.HostConfig.SecurityOpt}} {{.HostConfig.Devices}} {{index .Config.Labels "dev.software-factory.docker"}}' "$(ctr dk)"
+din 'docker info >/dev/null 2>&1; echo exit=$?'; sf /api/session-work "{\"op\":\"read\",\"sid\":\"$(sid dk)\"}" | grep -c '"docker"'
+docker volume ls -q --filter "name=software-factory-dev-docker-$(box dk)"
+```
+
+- The first line answers `{"message":"Saved. Each session of this project gets an ordinary container at its next start or wake.","ok":true,"tone":"ok"} 200` with no confirmation, and the audit gains a `docker` line `off`; each session of the project lists both lines, as **Docker in sessions**, in its history. The woken container prints `[] [no-new-privileges:true] []` and an empty label; `docker info` prints `exit=1`, since agent-host started no daemon and the container has no `DOCKER_HOST`; `/api/session-work` has no `docker` field (`0`), and the session list drops its **Docker** tag. The Docker volume is still listed, unmounted, until the session is deleted. The next message's notes carry no Docker note. Turn the option on again and Wake once more: the container has the Docker recipe again and the daemon comes back with the images pulled before.
 
 **A restart: the waiting push, the Reviews panel and the update check.** One restart during the reviews an agent's push started, 5 seconds after the engine logs both reviewer containers `event=started` with their snapshot, so the stop lands past their start and sandbox probe, while the fake reviewers run. The fake release is set a minute before it: in the development image an engine whose stored check is under a minute old logs `update check event=reused` at start and checks when that minute runs out, so by the restart the engine has either checked since the release or checks at start. `h` from above has a passing review.
 

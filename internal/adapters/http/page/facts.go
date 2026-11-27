@@ -13,9 +13,8 @@ const (
 	projectFactsRoute = "/api/project-facts"
 	projectFactsFor   = 40 * time.Second
 
-	saidLookupsSaved     = "Saved. The push card looks up new packages for this project."
-	saidLookupsOffSaved  = "Saved. The push card doesn't look up new packages for this project."
-	saidLookupsUnchanged = "No change: this setting is already saved."
+	saidLookupsSaved    = "Saved. The push card looks up new packages for this project."
+	saidLookupsOffSaved = "Saved. The push card doesn't look up new packages for this project."
 )
 
 type uncommittedJSON struct {
@@ -244,7 +243,7 @@ func (s *Server) projectFacts(w http.ResponseWriter, r *http.Request, body map[s
 		if on {
 			saved = saidLookupsSaved
 		}
-		said := saveSaid(changed, saved, saidLookupsUnchanged)
+		said := saveSaid(changed, saved, saidSettingUnchanged)
 		send(w, http.StatusOK, lookupsJSON{Repo: repo, Lookups: on, Message: said.Message, Tone: said.Tone})
 		return
 	default:

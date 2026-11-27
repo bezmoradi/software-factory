@@ -38,6 +38,7 @@ type projectSettingsJSON struct {
 	Type         string     `json:"type,omitempty"`
 	AutoFindings bool       `json:"autoFindings,omitempty"`
 	PRComment    bool       `json:"prComment,omitempty"`
+	Docker       bool       `json:"docker,omitempty"`
 	Hold         *holdJSON  `json:"hold,omitempty"`
 	Depth        *depthJSON `json:"reviewDepth,omitempty"`
 	Owner        string     `json:"owner,omitempty"`
@@ -99,7 +100,7 @@ func (s Work) lock() func() {
 }
 
 func projectSettingsOf(p projectSettingsJSON) session.ProjectSettings {
-	v := session.ProjectSettings{Findings: p.AutoFindings, PRComment: p.PRComment}
+	v := session.ProjectSettings{Findings: p.AutoFindings, PRComment: p.PRComment, Docker: p.Docker}
 	if p.Rounds >= 1 && p.Rounds <= 20 {
 		v.Rounds = p.Rounds
 	}
@@ -112,7 +113,7 @@ func projectSettingsOf(p projectSettingsJSON) session.ProjectSettings {
 }
 
 func projectSettingsJSONOf(p session.ProjectSettings, owner string) projectSettingsJSON {
-	return projectSettingsJSON{Owner: owner, Rounds: p.Rounds, Type: p.Type, AutoFindings: p.Findings, PRComment: p.PRComment, Hold: holdJSONOf(p.Hold), Depth: depthJSONOf(p.Depth)}
+	return projectSettingsJSON{Owner: owner, Rounds: p.Rounds, Type: p.Type, AutoFindings: p.Findings, PRComment: p.PRComment, Docker: p.Docker, Hold: holdJSONOf(p.Hold), Depth: depthJSONOf(p.Depth)}
 }
 
 func (s Work) Load() (session.WorkState, error) {

@@ -9,6 +9,8 @@ import (
 type auditEntryJSON struct {
 	Time         int64    `json:"time"`
 	Kind         string   `json:"kind"`
+	Title        string   `json:"title,omitempty"`
+	Number       int      `json:"number,omitempty"`
 	By           string   `json:"by"`
 	Result       string   `json:"result"`
 	Reason       string   `json:"reason"`
@@ -70,7 +72,7 @@ func historyLinesJSON(list []session.HistoryLine) []historyLineJSON {
 func auditEntriesJSON(list []session.AuditEntry) []auditEntryJSON {
 	entries := make([]auditEntryJSON, 0, len(list))
 	for _, e := range list {
-		entries = append(entries, auditEntryJSON{Time: millis(e.Time), Kind: e.Kind, By: e.By, Result: e.Result, Reason: e.Reason, PersonReason: e.PersonReason,
+		entries = append(entries, auditEntryJSON{Time: millis(e.Time), Kind: e.Kind, Title: e.Title, Number: e.Number, By: e.By, Result: e.Result, Reason: e.Reason, PersonReason: e.PersonReason,
 			Commit: e.Commit, Branch: e.Branch, Reviewer: e.Reviewer, Verdict: e.Verdict, Path: e.Path, Missing: nonNil(e.Missing),
 			Session: e.Session, Box: e.Box, From: e.From, FromRef: e.FromRef, Source: e.Source, Person: e.Person, Req: e.Req, Hash: e.Hash})
 	}

@@ -74,6 +74,8 @@ type AuditEntry struct {
 	Missing      []string
 	PersonReason string
 	Kind         string
+	Title        string
+	Number       int
 	Reviewer     string
 	Verdict      string
 	Path         string

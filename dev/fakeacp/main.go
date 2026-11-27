@@ -130,13 +130,24 @@ func toolArgs(tool, text string) map[string]any {
 	_, after, _ := strings.Cut(text, tool)
 	title, _, _ := strings.Cut(strings.TrimSpace(after), "\n")
 	title = strings.TrimSpace(title)
+	body := "The fake agent asked for this with " + tool + "."
+	var given struct {
+		Title string `json:"title"`
+		Body  string `json:"body"`
+	}
+	if strings.HasPrefix(title, "{") && json.Unmarshal([]byte(title), &given) == nil {
+		title = strings.TrimSpace(given.Title)
+		if given.Body != "" {
+			body = given.Body
+		}
+	}
 	if title == "" {
 		title = "A fake request from the fake agent"
 	}
 	if len(title) > 100 {
 		title = title[:100]
 	}
-	return map[string]any{"title": title, "body": "The fake agent asked for this with " + tool + "."}
+	return map[string]any{"title": title, "body": body}
 }
 
 func callTool(tool string, args map[string]any) string {

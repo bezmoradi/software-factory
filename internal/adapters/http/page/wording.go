@@ -2,6 +2,8 @@ package page
 
 import "github.com/bezmoradi/software-factory/internal/core/session"
 
+const saidSettingUnchanged = "No change: this setting is already saved."
+
 type saidJSON struct {
 	Label string `json:"label"`
 	Tone  string `json:"tone"`

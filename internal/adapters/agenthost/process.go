@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -102,6 +103,9 @@ func (s *Server) prepare(ctx context.Context, c commandJSON) (*exec.Cmd, *proble
 	}
 	if s.cfg.PluginSocket != "" {
 		set[SocketVariable] = s.cfg.PluginSocket
+	}
+	if s.docker != nil {
+		maps.Copy(set, s.docker.clientEnv())
 	}
 	if file, ok := s.accessEnv(); ok {
 		set[ClaudeEnvFile] = file
@@ -324,6 +328,9 @@ func (s *Server) Close() {
 	var wg sync.WaitGroup
 	for _, p := range all {
 		wg.Go(func() { s.terminate(p) })
+	}
+	if s.docker != nil {
+		wg.Go(s.docker.Close)
 	}
 	wg.Wait()
 }

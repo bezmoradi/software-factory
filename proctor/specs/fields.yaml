@@ -485,6 +485,38 @@ tables:
       - ["git_preset_port", { op: preset-save, preset: { name: proctor-git, host: gitserver.test, port: 22, scope: session, expires: hour, project: demo } }, "host", "A git host: only Software Factory reaches it."]
       - ["git_preset_risk_api_host", { op: preset-check, preset: { name: proctor-git, host: api.github.com, scope: project, expires: never, project: demo } }, "host", "A git host: only Software Factory reaches it."]
 
+  - id: FLD-T41
+    name: "Saving an action whose program is Docker's client, daemon, rootless launcher, runtime, Compose or Buildx, or a tool that sets up namespaces or firewall rules, is refused by its name, by a path in the image and from the session's files alike, since actions run in the session image, which carries Docker for Docker sessions"
+    do: http.request
+    identity: page
+    with:
+      method: POST
+      path: "/api/credentials"
+      headers: { Origin: "${page.origin}" }
+      body: { op: action-save, action: { name: proctor-docker, command: "${row.program}" } }
+    expect:
+      equal:
+        "$.status": 409
+        "$.headers.content-type": ["application/json; charset=utf-8"]
+        "$.body": { error: program, field: command, message: "${row.message}" }
+    no_state_check: "refused with 409 by checkProgram inside Grants.checkAction before SaveAction reads or writes the actions file, so the route changed nothing; /api/credentials isn't a declared read, since its op decides read or write"
+    columns: ["case", "program", "message"]
+    rows:
+      - ["docker_program_client", "docker", "Can't run docker; give a program by its path."]
+      - ["docker_program_client_path", "/usr/local/bin/docker", "Can't run docker; give a program by its path."]
+      - ["docker_program_client_worktree", "./docker", "Can't run docker; give a program by its path."]
+      - ["docker_program_daemon", "dockerd", "Can't run dockerd; give a program by its path."]
+      - ["docker_program_rootless", "/usr/local/bin/dockerd-rootless.sh", "Can't run dockerd-rootless.sh; give a program by its path."]
+      - ["docker_program_rootlesskit", "rootlesskit", "Can't run rootlesskit; give a program by its path."]
+      - ["docker_program_runc", "runc", "Can't run runc; give a program by its path."]
+      - ["docker_program_shim", "containerd-shim-runc-v2", "Can't run containerd-shim-runc…; give a program by its path."]
+      - ["docker_program_init", "docker-init", "Can't run docker-init; give a program by its path."]
+      - ["docker_program_compose", "/usr/local/libexec/docker/cli-plugins/docker-compose", "Can't run docker-compose; give a program by its path."]
+      - ["docker_program_buildx", "docker-buildx", "Can't run docker-buildx; give a program by its path."]
+      - ["docker_program_iptables", "/usr/sbin/iptables-nft", "Can't run iptables-nft; give a program by its path."]
+      - ["docker_program_ip", "ip", "Can't run ip; give a program by its path."]
+      - ["docker_program_setpriv", "setpriv", "Can't run setpriv; give a program by its path."]
+
   - id: FLD-T09
     name: "/api/lessons refuses approving a suggested line with no session picked, naming the field, so the page marks the Send to list instead of checking it itself"
     do: http.request

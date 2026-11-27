@@ -2661,7 +2661,7 @@ scenarios:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
   - id: EVS-040
-    name: "The engine sends each offer with the words it refuses with (the owner's decision REQ-65): while a session of demo exists, running or stopped, /api/projects gives demo's removeOff and /api/remove-repo refuses with those words; while the agent is in its turn, the listing's bringMainNow says to wait and /api/bring-main refuses with the same words, and once the turn ends it is empty, as ask is while the page controls the running session; once the session is stopped, ask says the session isn't connected, and Access's check gives the This session risks the off that /api/access's allow refuses with; Delete waits for Stop (deleteNow) and Open pull request for a push the engine made (pullOpen); once the session is stopped, bringMainNow says to wake it, Access's read gives actionsOff, and an action run is refused with those words; once the session is deleted, demo has no removeOff"
+    name: "The engine sends each offer with the words it refuses with (the owner's decision REQ-65): while a session of demo exists, running or stopped, /api/projects gives demo's removeOff and /api/remove-repo refuses with those words; while the agent is in its turn, the listing's bringMainNow says to wait and /api/bring-main refuses with the same words, and once the turn ends it is empty, as ask is while the page controls the running session; once the session is stopped, ask says the session isn't connected; while the stop still runs, after the agent has ended, wake says to wait with the words /api/wake refuses with then (429 busy), and once the stop has ended it is offered; and Access's check gives the This session risks the off that /api/access's allow refuses with; Delete waits for Stop (deleteNow) and Open pull request for a push the engine made (pullOpen); once the session is stopped, bringMainNow says to wake it, Access's read gives actionsOff, and an action run is refused with those words; once the session is deleted, demo has no removeOff"
     steps:
       - id: open
         do: http.open
@@ -2865,6 +2865,20 @@ scenarios:
         expect:
           any:
             "$.frames": { json.type: sessions, "json.sessions[0].sid": "${sid}", "json.sessions[0].running": false, "json.sessions[0].live": false, "json.sessions[0].actions.ask": "The session isn't connected to the engine now. Wait for it to reconnect, or wake it.", "json.sessions[0].actions.bringMainNow": "The session isn't running. Wake it, then bring in the latest main.", "json.sessions[0].actions.deleteNow": "" }
+      - id: wake-waits
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, "json.sessions[0].sid": "${sid}", "json.sessions[0].running": false, "json.sessions[0].live": false, "json.sessions[0].actions.wake": "Wait for the last action on this session to finish." }
+      - id: wake-offered
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, "json.sessions[0].sid": "${sid}", "json.sessions[0].running": false, "json.sessions[0].live": false, "json.sessions[0].actions.wake": "" }
       - id: still-off
         do: http.request
         identity: page
@@ -3685,7 +3699,7 @@ scenarios:
               - { json.type: tool, json.sid: "${sid}", json.tool: edit, json.summary: "Write /workspace/s/${box}/helpers/sf-0000000a/a-${run.id}.txt", json.line: { path: "/workspace/s/${box}/helpers/sf-0000000a/a-${run.id}.txt", outside: true, kept: "Writes outside the worktree" } }
               - { json.type: tool, json.sid: "${sid}", json.tool: edit, json.summary: "Write /srv/outside-${run.id}.txt", json.line: { path: "/srv/outside-${run.id}.txt", outside: true, kept: "Writes outside the worktree" } }
   - id: EVS-090
-    name: "The preview of a session's app (REQ-79): /api/preview refuses a session the engine doesn't know, offers the preview while the session runs (the listing's preview is empty), refuses a port outside the session's 10 with words that name its ports, answers a one-time code on the preview's own port with the session's 10 ports and the first as the default, and once the session is stopped the listing's preview and /api/preview's refusal give the same words"
+    name: "The preview of a session's app (REQ-79): /api/preview refuses a session the engine doesn't know and an op it doesn't take, offers the preview while the session runs (the listing's preview is empty), refuses a port outside the session's 10 with words that name its ports; its read answers the session's 10 ports and the first as the default with no tab or code; its open answers a tab URL with a one-time code at a session's own host on the preview's port (REQ-18, REQ-21), no frame URL, the port asked for and the 10 ports, and a read after it answers that port and still no tab; the preview's port refuses 127.0.0.1 as the host, a code sent there included, with 421 and words naming the session's own address and sets no cookie; at a well-formed session host that isn't the preview's, it refuses a request without the preview's cookie, a service worker's script request among them, and a code the engine never issued with 403 and the same words, as plain text with no-store, nosniff and frame-ancestors 'none', and sets no cookie for that code; and once the session is stopped the listing's preview and /api/preview's refusals of a read and an open give the same words"
     steps:
       - id: unknown
         do: http.request
@@ -3694,12 +3708,25 @@ scenarios:
           method: POST
           path: "/api/preview"
           headers: { Origin: "${page.origin}" }
-          body: { sid: "00000000-0000-4000-8000-000000000000" }
+          body: { op: open, sid: "00000000-0000-4000-8000-000000000000" }
         expect:
           equal:
             "$.status": 404
             "$.body": { error: session, message: "The engine has no session of that id." }
         no_state_check: "refused with 404 by Previews.Open before it makes a code or changes the preview's target, since the engine has no session of that id; no page read shows the preview's target, which only the preview listener reads"
+      - id: op-refused
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/preview"
+          headers: { Origin: "${page.origin}" }
+          body: { op: peek, sid: "00000000-0000-4000-8000-000000000000" }
+        expect:
+          equal:
+            "$.status": 400
+            "$.body": { error: op, message: "That op isn't one this route takes. Reload the page and try again." }
+        no_state_check: "refused with 400 by the page's preview handler before it calls Previews, since peek is no op the route takes; no page read shows the preview's target, which only the preview listener reads"
       - id: open
         do: http.open
         identity: page
@@ -3759,13 +3786,47 @@ scenarios:
           method: POST
           path: "/api/preview"
           headers: { Origin: "${page.origin}" }
-          body: { sid: "${sid}", port: 1 }
+          body: { op: open, sid: "${sid}", port: 1 }
         expect:
           equal:
             "$.status": 400
             "$.body.error": port
           matches: { "$.body.message": "Port 1 isn't one of this session's ports \\(4[0-9]{4} to 4[0-9]{4}\\)\\." }
         no_state_check: "refused with 400 by Previews.Open before it makes a code or changes the preview's target, since port 1 isn't one of the session's 10; no page read shows the preview's target, which only the preview listener reads"
+      - id: read
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/preview"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read, sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+          matches:
+            "$.body.port": "4[0-9]{4}"
+            "$.body.ports[0]": "4[0-9]{4}"
+            "$.body.ports[1]": "4[0-9]{4}"
+            "$.body.ports[9]": "4[0-9]{4}"
+          absent: ["$.body.ports[10]", "$.body.tab", "$.body.url", "$.body.code"]
+        save: { p0: "$.body.ports[0]", p1: "$.body.ports[1]" }
+        no_state_check: "a read: Previews.Ports makes no code and leaves the preview's target and cookie as they are, which only the preview listener reads; the route isn't a declared read, since its op decides between reading and opening"
+      - id: read-first
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/preview"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read, sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.port": "${p0}"
+            "$.body.ports[0]": "${p0}"
+          absent: ["$.body.tab"]
+        no_state_check: "a read: Previews.Ports makes no code and leaves the preview's target and cookie as they are, which only the preview listener reads; the route isn't a declared read, since its op decides between reading and opening"
       - id: opened
         do: http.request
         identity: page
@@ -3773,18 +3834,99 @@ scenarios:
           method: POST
           path: "/api/preview"
           headers: { Origin: "${page.origin}" }
-          body: { sid: "${sid}" }
+          body: { op: open, sid: "${sid}", port: "${p1}" }
         expect:
           equal:
             "$.status": 200
-            "$.body.tab": "http://127.0.0.1:${page.preview_port}/"
+            "$.body.port": "${p1}"
+            "$.body.ports[0]": "${p0}"
           matches:
-            "$.body.url": "http://127\\.0\\.0\\.1:[0-9]+/\\.sf-preview\\?code=[0-9a-f]{64}"
-            "$.body.port": "4[0-9]{4}"
-            "$.body.ports[0]": "4[0-9]{4}"
+            "$.body.tab": "http://[0-9a-f]{16}\\.localhost:[0-9]+/\\.sf-preview\\?code=[0-9a-f]{64}"
             "$.body.ports[9]": "4[0-9]{4}"
-          absent: ["$.body.ports[10]"]
-        no_state_check: "the code and the preview's target are kept in memory and read only by the preview listener on its own port, which no page read reaches; the answer itself shows the code, the port and the session's 10 ports"
+          absent: ["$.body.ports[10]", "$.body.url"]
+        no_state_check: "the code and the preview's target are kept in memory and read only by the preview listener on its own port; read-after-open's read of the same route shows the target's port, but the route isn't a declared read, since its op decides between reading and opening"
+      - id: read-after-open
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/preview"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read, sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.port": "${p1}"
+            "$.body.ports[0]": "${p0}"
+          absent: ["$.body.tab", "$.body.url"]
+        no_state_check: "a read: Previews.Ports makes no code and leaves the preview's target and cookie as they are, which only the preview listener reads; the route isn't a declared read, since its op decides between reading and opening"
+      - id: preview-misdirected
+        do: http_preview.request
+        identity: anonymous
+        with:
+          method: GET
+          path: "/"
+        expect:
+          equal:
+            "$.status": 421
+            "$.headers.content-type": ["text/plain; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.headers.x-content-type-options": ["nosniff"]
+            "$.headers.content-security-policy": ["default-src 'none'; frame-ancestors 'none'"]
+            "$.body_text": "The preview answers only at its session's own address, http://<session>.localhost:${page.preview_port}, which Software Factory's page opens.\n"
+      - id: preview-misdirected-code
+        do: http_preview.request
+        identity: anonymous
+        with:
+          method: GET
+          path: "/.sf-preview"
+          query: { code: "0000000000000000000000000000000000000000000000000000000000000000" }
+        expect:
+          equal:
+            "$.status": 421
+            "$.headers.cache-control": ["no-store"]
+            "$.body_text": "The preview answers only at its session's own address, http://<session>.localhost:${page.preview_port}, which Software Factory's page opens.\n"
+          absent: ["$.headers.set-cookie", "$.headers.location"]
+      - id: preview-no-cookie
+        do: http_preview_box.request
+        identity: anonymous
+        with:
+          method: GET
+          path: "/"
+        expect:
+          equal:
+            "$.status": 403
+            "$.headers.content-type": ["text/plain; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.headers.x-content-type-options": ["nosniff"]
+            "$.headers.content-security-policy": ["default-src 'none'; frame-ancestors 'none'"]
+            "$.body_text": "Open the preview from Software Factory's page.\n"
+      - id: preview-worker-no-cookie
+        do: http_preview_box.request
+        identity: anonymous
+        with:
+          method: GET
+          path: "/sw.js"
+          headers: { Service-Worker: script }
+        expect:
+          equal:
+            "$.status": 403
+            "$.headers.cache-control": ["no-store"]
+            "$.body_text": "Open the preview from Software Factory's page.\n"
+      - id: preview-unknown-code
+        do: http_preview_box.request
+        identity: anonymous
+        with:
+          method: GET
+          path: "/.sf-preview"
+          query: { code: "0000000000000000000000000000000000000000000000000000000000000000" }
+        expect:
+          equal:
+            "$.status": 403
+            "$.headers.content-type": ["text/plain; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.body_text": "Open the preview from Software Factory's page.\n"
+          absent: ["$.headers.set-cookie", "$.headers.location"]
       - id: stop
         do: http.request
         identity: page
@@ -3825,12 +3967,25 @@ scenarios:
           method: POST
           path: "/api/preview"
           headers: { Origin: "${page.origin}" }
-          body: { sid: "${sid}" }
+          body: { op: open, sid: "${sid}" }
         expect:
           equal:
             "$.status": 409
             "$.body": { error: stopped, message: "This session isn't running. Wake it first." }
         no_state_check: "refused with 409 by Previews.Open before it makes a code or changes the preview's target, since the session's container isn't running; no page read shows the preview's target, which only the preview listener reads"
+      - id: stopped-read-refused
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/preview"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read, sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: stopped, message: "This session isn't running. Wake it first." }
+        no_state_check: "refused with 409 by Previews.Ports, a read that changes nothing, since the session's container isn't running"
       - id: not-yet-removed
         do: http.request
         identity: page

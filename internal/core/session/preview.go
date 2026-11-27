@@ -16,6 +16,7 @@ const (
 )
 
 type PreviewOffer struct {
+	Box   string
 	Code  string
 	Port  int
 	Ports []int
@@ -74,7 +75,7 @@ func (d *Dispatcher) portBase(sid string) int {
 	return 0
 }
 
-func (p *Previews) Open(sid string, port int) (PreviewOffer, error) {
+func (p *Previews) offer(sid string, port int) (PreviewOffer, error) {
 	box, ok := p.d.SessionBox(sid)
 	if !ok {
 		return PreviewOffer{}, notFound("session", "The engine has no session of that id.")
@@ -97,18 +98,42 @@ func (p *Previews) Open(sid string, port int) (PreviewOffer, error) {
 	for n := base; n <= last; n++ {
 		ports = append(ports, n)
 	}
-	code := randomHex(32)
-	p.mu.Lock()
-	p.sid, p.box, p.port = sid, box, port
-	p.code, p.until, p.cookie = code, p.now().Add(PreviewCodeFor), ""
-	p.mu.Unlock()
-	return PreviewOffer{Code: code, Port: port, Ports: ports}, nil
+	return PreviewOffer{Box: box, Port: port, Ports: ports}, nil
 }
 
-func (p *Previews) Redeem(code string) (string, bool) {
+func (p *Previews) Ports(sid string) (PreviewOffer, error) {
+	offer, err := p.offer(sid, 0)
+	if err != nil {
+		return PreviewOffer{}, err
+	}
+	p.mu.Lock()
+	if p.sid == sid && p.box == offer.Box {
+		offer.Port = p.port
+	}
+	p.mu.Unlock()
+	return offer, nil
+}
+
+func (p *Previews) Open(sid string, port int) (PreviewOffer, error) {
+	offer, err := p.offer(sid, port)
+	if err != nil {
+		return PreviewOffer{}, err
+	}
+	offer.Code = randomHex(32)
+	p.mu.Lock()
+	p.sid, p.box, p.port = sid, offer.Box, offer.Port
+	p.code, p.until, p.cookie = offer.Code, p.now().Add(PreviewCodeFor), ""
+	p.mu.Unlock()
+	return offer, nil
+}
+
+func (p *Previews) Redeem(box, code string) (string, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.code == "" || subtle.ConstantTimeCompare([]byte(code), []byte(p.code)) != 1 || !p.now().Before(p.until) {
+		return "", false
+	}
+	if box != p.box {
 		return "", false
 	}
 	p.code = ""
@@ -116,11 +141,14 @@ func (p *Previews) Redeem(code string) (string, bool) {
 	return p.cookie, true
 }
 
-func (p *Previews) Target(cookies []string) PreviewTarget {
+func (p *Previews) Target(host string, cookies []string) PreviewTarget {
 	p.mu.Lock()
 	sid, box, port, cookie := p.sid, p.box, p.port, p.cookie
 	p.mu.Unlock()
 	if cookie == "" {
+		return PreviewTarget{}
+	}
+	if host != box {
 		return PreviewTarget{}
 	}
 	matched := false

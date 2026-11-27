@@ -93,7 +93,7 @@ func (r *Reviews) Start(ctx context.Context, t ReviewTarget) error {
 		if t.Pushes {
 			return conflict("no reviewer", NoReviewerText)
 		}
-		return conflict("no reviews", "This session's work type needs no review, and it can't push. Pick another work type to review and push it.")
+		return conflict("no reviews", NoReviewTypeText)
 	}
 	entries, err := r.Entries()
 	if err != nil {
@@ -247,6 +247,8 @@ func (r *Reviews) Start(ctx context.Context, t ReviewTarget) error {
 }
 
 const NoReviewerText = "No reviewer is configured for this project, so nothing reviews this branch: every push needs your Allow with a reason."
+
+const NoReviewTypeText = "This session's work type doesn't review or push, so it has no reviews, push or pull request; pick a work type that pushes to get them."
 
 func reviewedMessage(head string) string {
 	return "Every reviewer this commit needs already has a verdict on commit " + shortSHA(head) + ", so Review runs none of them again. Press Run all again for fresh verdicts."

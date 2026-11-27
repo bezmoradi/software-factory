@@ -314,7 +314,7 @@ A missing permission turns off only its feature. One token per host; it's never 
 
 ### Project settings
 
-Open it with **Project settings** in the project's ⋯ menu, or from the command palette. It updates every 5 seconds and keeps unsaved forms. The three git-host parts read the host once per opening.
+Open it with **Project settings** in the project's ⋯ menu, or from the command palette. It updates every 5 seconds and keeps unsaved forms. The three git-host parts read the host once per opening. **Review settings** (rounds, the default work type, automatic findings, the pull request comment and the holds) are in a session's side panel instead, under **Code review**.
 
 #### Check and setup commands
 
@@ -368,6 +368,19 @@ A browser check runs the project's **Browser command** (empty is off) like a ver
 | Disk | GiB in the session's folder, measured every 2 minutes | 4,096 |
 
 You get a warning at 75% and 90%. At a cap the turn is interrupted and automatic work waits until you press **Raise the cap** or **Stop**. At the disk cap, delete files with `docker exec`, then press **Check again**. **The spending and disk caps are soft:** an agent can report less than it spends, write fast between measurements, or hide files in a folder the engine can't read. Each cap reached goes in the audit file.
+
+#### Docker in sessions
+
+Off by default, and only for the projects you turn it on for. With it on, each session of the project gets a Docker daemon of its own that the agent controls and only that session reaches, so `docker build`, `docker run` and `docker compose up`, with custom networks and fixed subnets, work in it. **It weakens the session's container: read [Trust boundary](#trust-boundary) and [Limitations](#limitations) first.**
+
+- **Turn it on** here: tick **Docker in this project's sessions**. The page shows the **High risk** notice; tick **I accept this risk for this project** and press **Save**. The engine refuses to turn it on without that tick, and says so by the box. To turn it off, untick it and press **Save**; that asks nothing. **Save** with nothing changed, Docker already on included, asks nothing and answers **No change**. An [import](#export-and-import) turns it off.
+- **Each change is in the audit:** turning it on, with the risk you accepted, and turning it off. The history of every session of the project lists it as **Docker in sessions**.
+- **It takes effect at each session's next start or wake.** A running session keeps the container it started in. A session woken after you turn Docker off gets an ordinary container, and the engine stops telling its agent about Docker. Its Docker data stays until you delete the session.
+- The daemon runs rootless, as the agent's own user, inside the session's container. agent-host starts it with the container and starts it again, after a pause, if it stops. A Docker session has a **Docker** tag in the session list, and [Session settings](#session-settings) shows the daemon's state: ready, starting, or not running, with how often it restarted.
+- At each start and wake, the agent gets a note: Docker works here, publish apps on the session's ports for the [Preview](#preview), images come from Docker Hub only, and nested containers share the session's memory.
+- **Images come from Docker Hub only**, once you add its hosts on [Network access](#network-access). Nested containers reach the internet the same way the agent does: only through the proxy, and only to allowed hosts.
+- Images, containers, volumes and the build cache are kept in the volume `<project>-docker-<box>`, one per session. It stays across Stop and Wake and is deleted with the session. Nothing is shared between sessions, so each session pulls and builds on its own.
+- The image every session uses carries Docker 29.10.1 (`dockerd`, the `docker` client, Compose and Buildx, rootlesskit, runc, slirp4netns), about 290 MB, whether or not a project uses it.
 
 #### Review depth
 
@@ -486,7 +499,7 @@ Type to the agent; Enter sends. Follow its work in the side panel (execution pat
 
 #### Stopping and deleting
 
-**Stop session** removes the container and keeps the home, folder and conversation; **Wake** makes the container again. Claude's scratch folder (its notes, briefs, plans, checkpoints and drafts, and its commands' temporary files: `$TMPDIR`) is `/t/<first 8 characters of the session id>/`, on the workspace volume and outside the worktree, so it survives Stop, Wake and a rebuild, and it counts toward the session's disk cap. **Delete session** removes everything. **If the branch has unpushed work, the page offers to discard it: that work is lost.** Both ask first.
+**Stop session** removes the container and keeps the home, folder and conversation; **Wake** makes the container again. Opening a stopped session wakes it; stopping the session you're looking at doesn't wake it again, but going back to it later does. Claude's scratch folder (its notes, briefs, plans, checkpoints and drafts, and its commands' temporary files: `$TMPDIR`) is `/t/<first 8 characters of the session id>/`, on the workspace volume and outside the worktree, so it survives Stop, Wake and a rebuild, and it counts toward the session's disk cap. **Delete session** removes everything. **If the branch has unpushed work, the page offers to discard it: that work is lost.** Both ask first.
 
 #### Trust levels
 
@@ -507,6 +520,7 @@ If one session's check fails, that session is held and stopped. If the stack-wid
 | **Setup**, **Check** | The last runs of the project's commands; **Show all output** opens a run's whole output |
 | **Caps** | Use against the caps, and this session's caps |
 | **Ports** | 10 ports from 41000; Claude Code gets the first in `PORT` and `SF_PORT_BASE` |
+| **Docker** | In a [Docker session](#docker-in-sessions), whether its daemon is ready, starting or not running, and how often it restarted |
 | **Locked tests** | Claude Code's file tools ask before each write to committed test files (up to 2,000), and the push card shows locked files that changed. A shell command doesn't ask, and neither holds a push |
 | **Backup of its commits** | The engine's copy of the branch: 256 MiB per session, 2 GiB in all |
 
@@ -529,11 +543,17 @@ A stopped session wakes first. Press **Make it read-only** to answer in the term
 
 ### Preview
 
-Shows the app a running session serves, such as `npm run dev`, inside the page. Choose **Preview** in the session's ⋯ menu, then pick one of the session's 10 ports; the first is the one in `PORT`. **Open in a new tab** shows it full size.
+Shows the app a running session serves, such as `npm run dev`, in a browser tab of its own. Choose **Preview** in the session's ⋯ menu, pick one of the session's 10 ports (the first is the one in `PORT`), then press **Open in a new tab**. Each press opens a new tab; to switch ports, pick another and press it again. If nothing opens, allow pop-ups for the page.
 
-The app must listen on that port on all addresses, not only `localhost`: for Vite, `--host`. Hot reload works. One preview is open at a time, at `127.0.0.1:7800` (`SF_PREVIEW_PORT`); opening another ends the one before.
+The app must listen on that port on all addresses, not only `localhost`: for Vite, `--host`. Hot reload works. One preview is open at a time: each press of **Open in a new tab**, for this session or another, ends the one before, whose tab then answers "Open the preview from Software Factory's page." Opening the Preview dialog only shows the ports and ends nothing.
 
-The preview runs code the agent wrote in your browser. It can't read the page's key or use the page, but treat it like any site you don't know.
+Each session's preview has an address of its own, `http://<session>.localhost:7800` (`SF_PREVIEW_PORT`), where `<session>` is the session's container id. So one session's app can't read another's cookies, local storage or other browser storage, or the page's. The preview answers only at that address, not at `127.0.0.1:7800`. Chromium-based browsers and Firefox find `*.localhost` on your computer by themselves, and macOS does for Safari; the preview in Safari isn't checked yet. The session's 10 ports share that address, so its apps share their storage.
+
+The preview runs code the agent wrote in your browser. It can't read the page's key or use the page, and the page can't be reached from its tab, but treat it like any site you don't know.
+
+The preview answers with `Cache-Control: no-store`, so switching ports always loads that port's app, and an app's own caching headers don't apply in the preview. It runs no service worker: the browser's request for one is refused, since a service worker would go on answering after the preview moves to another port or session.
+
+In a [Docker session](#docker-in-sessions), publish the app on one of the session's ports: `docker run -p "$PORT:<app port>"`, or `ports: ["${PORT}:<app port>"]` in a Compose file, and the same with the next nine ports for more apps. No other published port reaches the preview or your computer.
 
 ### Screenshots
 
@@ -566,6 +586,8 @@ Press **?** outside a text field, or choose **Keyboard shortcuts** in Settings (
 The allowlist for every session. Claude Code's hosts (`api.anthropic.com`, `claude.ai`, `claude.com`, `platform.claude.com`) are always in it. Reviewers reach only those and the gateway.
 
 **Add a host** by name, or `.example.com` for every name under it (not `example.com` itself), with no expiry, 1 hour, 1 day or 1 week, and an optional reason (up to 200 characters). **A host that accepts uploads asks you to confirm, since an agent could send code out through it.** For PyPI, add only `pypi.org` and `files.pythonhosted.org`. Git hosts, a project's host and the sandbox check's outside host can't be added.
+
+**For [Docker sessions](#docker-in-sessions), add Docker Hub's hosts:** `registry-1.docker.io` (images), `auth.docker.io` (sign-in tokens, also for anonymous pulls) and `production.cloudfront.docker.com` (image layers), the ones Docker's [allowlist](https://docs.docker.com/desktop/setup/allow-list/) names for pulls. The first two accept uploads, so they ask you to confirm: an agent could push an image of your code to Docker Hub with an account it was given. If a pull still fails, look for its host in the list of refused hosts, since Docker Hub has served layers from other hosts before. Other registries don't work: ghcr.io's layers come from `pkg-containers.githubusercontent.com`, which the proxy refuses as a git host.
 
 The dialog lists refused hosts for all sessions, every 5 seconds, with **Add this host**.
 
@@ -708,13 +730,14 @@ The "don't ask again" rules Claude Code saved, from the worktree's and clone fol
 |---|---|---|
 | Code change | Define, Plan, Implement, Code review, Push | Approved requirements and plan, then the bug hunter's and simplicity checker's reviews |
 | Incident | Triage, Reproduce, Root cause, Fix, Code review, Push | Those reviews, and an approved root cause when code changes |
-| Explore | None | Never pushes; **Draft issues** turns findings into issues |
+| Explore | Implement only, which the path shows as one line rather than a step | Never reviews or pushes; **Draft issues** turns findings into issues |
 
 - The agent saves the requirements brief, the plan and the root cause in the session's documents folder, `/workspace/s/<box>/docs/<session id>/` (`$SF_DOCS`), outside the worktree. They're never committed, and they're deleted with the session. A file tool's write under `.knackpack/` or the pack's documents folder is denied.
 - **A push that adds or changes a file under `.knackpack/` or the pack's documents folder is refused, with no Allow**, even if a later commit deletes it. A push that only deletes such files passes.
 - With no type yet, the first file change waits on a card where you pick one. Define's brief, outside the worktree, doesn't wait, so Define can finish first. **The card sees only Claude Code's file tools; a shell write isn't held.**
 - With no pack that writes requirements, there are no Define or Plan steps.
 - Only the step the agent works on reads **Working**, or else the next step reads **Now**. If the agent works on a later step first, for example a plan started by a typed command, the earlier step reads **Waiting for your approval** (or **Not done**). The step card names the step the agent works on in one short line, with the full sentence in the expanded view, and its bar fills one segment per finished step and half of the step it names.
+- **History.** In the expanded path, the Push step lists the newest 8 records of the session's branch and of its project, newest first, such as starts and stops, approvals, held, denied and refused pushes, issues and grants (a push that went through isn't listed), and a tip when the same refusal keeps happening in the project. An Explore session has no Push step, so the same list shows in a **History** section of its own under the path.
 - **Implement** is done once the work is committed, the agent has stopped working and nothing is left uncommitted; until then it stays the current step and says why. **Code review** reads **Working** only while a reviewer runs.
 - While the agent works (its turn, a compaction or a running subagent), the path offers no step button, and the requirements, plan and root cause show as drafts with no **Approve**.
 - The first message of a Code change session starts Define, and an Incident's starts triage, with your words sent as its input; the conversation shows your words, marked **Started Define** or **Started triage**. Each message you type, unless it starts with `/`, goes as Define's or Triage's command, with its attached files (with no type picked yet, Define's, as for a Code change), until the engine reads the requirements brief (Incident: the triage in `ROOT-CAUSE.md`) in the documents folder. After that, messages go as you type them. A message too long to send with the command isn't sent: the page says how much to cut. **Continue defining** and **Continue triage** run the step again.
@@ -724,7 +747,7 @@ The "don't ask again" rules Claude Code saved, from the worktree's and clone fol
 
 **Incident:** start at the deployed commit, with the evidence in your first message. The session gets no production access. When `ROOT-CAUSE.md` says `CONFIRMED`, read it and **Approve** its SHA-256; until then there's no **Fix**, and a push that changes more than documentation is held. An edit to the file clears the approval. Then **Write the incident review**.
 
-**Review settings**, in this panel: rounds (3, 1 to 20), the default work type, automatic findings (off), a pull request comment after each push (off), holding the agent's push after a block or above a size (off), the pack (see [Packs](#packs)) and your own agents (see [Your own reviewer agents](#your-own-reviewer-agents)).
+**Review settings**, in this panel: rounds (3, 1 to 20), the default work type, automatic findings (off), a pull request comment after each push (off), holding the agent's push after a block or above a size (off), the pack (see [Packs](#packs)) and your own agents (see [Your own reviewer agents](#your-own-reviewer-agents)). Each of the first five saves as you change it and says **Saved**, or **No change** when the setting already held that value; a refusal shows under them, or by the hold field it's about.
 
 ### Reviews and the push gate
 
@@ -812,7 +835,7 @@ Use your own agent file (`.md`) for the bug hunter or simplicity checker, under 
 
 The agent can't reach the git host. It asks the engine with `factory_pull_request`, `factory_issue`, `factory_checks` (CI results, marked untrusted) and `factory_review_comments` (only your own comments).
 
-Issues and pull requests wait as cards. **Read each one: the engine posts it under your token.** **This looks like a secret** needs a tick. Pull requests open as drafts by default. If the answer is lost, the card says **check on the host**. Cards survive a restart for 24 hours, and new commits mean Open asks again.
+Issues and pull requests wait as cards. **Read each one: the engine posts it under your token.** **This looks like a secret** needs a tick: without it, the engine doesn't send it, and says so by the box. When the engine refuses an answer for another reason, such as a card that is no longer waiting, it says why under the card, or in a message that says what didn't happen if the card is gone. Pull requests open as drafts by default. If the answer is lost, the card says **check on the host**. Cards survive a restart for 24 hours, and new commits mean Open asks again.
 
 - **A comment after each push** (off; GitHub only) holds only engine records.
 - **Following the pull request:** once a minute, the engine reads its state, checks and new comments from you and the bots you list. **Send to the agent** sends them marked untrusted; automatic sending is for subscriptions only, up to 5 times. A merged or closed pull request marks the session done. It backs off near the rate limit and writes nothing.
@@ -837,6 +860,13 @@ The engine, helper, reviewers and proxy are trusted; the sessions' containers ar
 - **The verdicts.** Each reviewer runs alone on a read-only copy, unreachable from sessions.
 - **Your decisions.** Approvals, Allow, Deny and Override come only from the page. From the sessions, the engine accepts only reports and requests, never a decision, a verdict or a push.
 
+**Docker sessions relax the container.** For a project with [Docker in sessions](#docker-in-sessions) on, each session's container gets what a rootless Docker daemon needs, and nothing else changes:
+
+- **What's relaxed:** two capabilities, `SETUID` and `SETGID`; a seccomp profile that adds user namespaces, mounts and the other calls a container runtime makes to Docker's default; an unmasked `/proc`; the device `/dev/net/tun`; and no `no-new-privileges`.
+- **What stays:** no `--privileged`, no Docker socket of your computer, a read-only root, the session's own network to the proxy only, nested containers included, and the session's memory, CPU and process limits.
+- **The risk that remains:** a Linux kernel bug reachable from an unprivileged user namespace would let the agent take over the machine Docker runs on: Docker Desktop's virtual machine or, on Linux without it, your computer itself. That machine holds your git host tokens, your saved credentials and every other session. Keep Docker Desktop, or your Linux kernel, up to date.
+- **Rejected:** a privileged Docker-in-Docker and mounting your computer's Docker socket. Both give the agent root on that machine without any bug: from privileged Docker-in-Docker on Docker Desktop, a nested `--privileged` container read the virtual machine's disk and listed the volume that holds the engine's tokens.
+
 A locked `/etc/claude-code/managed-settings.json` turns off messages between sessions, Remote Control, synced plugins and connectors, and auto memory. So put corrections in `CLAUDE.md`. It also turns off the plugin guard, so a plugin in a session's home could override its permissions.
 
 **Any program on this computer can use the page, including approving pushes.** It's only on `127.0.0.1`, checks `Host`, `Origin` and `Sec-Fetch-Site`, and has a strict content security policy, so websites and agents can't drive it. A card allows only what it showed.
@@ -857,7 +887,16 @@ Software Factory holds no model key. Usage goes to your own subscription or API 
 
 - **Don't connect a vendor's cloud agent to repositories you gate with Software Factory:** it pushes outside the gate. The plugin blocks only cloud hand-off commands the agent types, not ones a script runs.
 - Code can carry instructions to its reviewer. The reviewers' read limit relies on a Claude Code setting not yet checked on a signed-in run.
-- Containers don't stop kernel exploits.
+- Containers don't stop kernel exploits. A [Docker session](#docker-in-sessions) exposes more of the kernel to the agent (see [Trust boundary](#trust-boundary)).
+- Docker sessions:
+  - **Nested containers have no memory or CPU limits of their own**: `--memory` is accepted and does nothing. They share the session's limit, so a runaway nested container can stop the whole session. agent-host starts the daemon with the kernel's highest out-of-memory score, 1000, so that the kernel picks it and its containers before Claude Code; that the agent keeps running then isn't checked yet.
+  - No image cache is shared: each session pulls and builds on its own, into its own volume. One build of Software Factory itself left about 4 GB there.
+  - Only Docker Hub. ghcr.io can't be pulled from (see [Network access](#network-access)).
+  - `no-new-privileges` is off for everything in the session, since the daemon's user mapping needs `newuidmap` and `newgidmap`, which carry file capabilities.
+  - Every Docker session maps its nested users to the same range, 100000 to 165535. Sessions share no mounts, so one can't reach another's files through it.
+  - Files a nested container writes as a user other than root belong to user IDs from 100000. Whether deleting the session, and [Remove a session's leftover files](#remove-a-sessions-leftover-files), remove them isn't checked yet.
+  - The preview reaches only the session's 10 ports.
+  - Tested on Docker Desktop for macOS only. Linux and Windows aren't checked yet: on Ubuntu 24.04, its restriction on unprivileged user namespaces may keep the daemon from starting.
 - Reviewers read the whole change, not each commit; versions only in an intermediate commit are flagged.
 - The secret scan misses encoded, split or unknown secrets.
 - Nothing trusted runs a repository's checks; a verification run is untrusted.
@@ -935,7 +974,7 @@ Only when the log keeps showing `event=folders-not-removed box=<box>`. The engin
 1. Sign out each running session: `docker exec software-factory-box-<box> claude auth logout`.
 2. Revoke a pasted API key at <https://platform.claude.com>, and a gateway key with its issuer.
 3. Delete the token on your git host.
-4. `docker compose down -v`, then `docker volume rm $(docker volume ls -q --filter label=dev.software-factory.stack=software-factory)` for the sessions' and reviewers' home volumes.
+4. `docker compose down -v`, then `docker volume rm $(docker volume ls -q --filter label=dev.software-factory.stack=software-factory)` for the sessions' and reviewers' home volumes and the Docker sessions' volumes.
 
 For a release, read the image digest from `compose.release.yaml` before you delete the install folder, then `docker image rm ghcr.io/bezmoradi/software-factory@sha256:<image digest>`.
 
@@ -949,6 +988,7 @@ Only `engine-state` can be exported; nothing backs up the rest.
 | `workspace` | Repository copies, each session's clone, worktree and screenshots, and the read-only copies of other repositories it asked for |
 | `agents` | The installed agents and knackpack |
 | `<project>-home-<box>` | A session's login and conversation; not removed by `down -v` |
+| `<project>-docker-<box>` | A [Docker session](#docker-in-sessions)'s images, containers and build cache; deleted with the session, not removed by `down -v` |
 | `<project>-reviewer-home` | The reviewers' login; not removed by `down -v` |
 | `reviews` | Read-only copies under review |
 | `verify` | Verification runs' files |
@@ -967,7 +1007,7 @@ Once a day the engine checks GitHub's tags. When a newer published release exist
 
 **The file holds your name, email and every reason you typed: keep it private.** It has no git token.
 
-Import only into an empty engine; it restarts. Nothing counts until you approve it again, and hosts, commands, agent files, packs, automatic sends and review depth come back off. Sessions return as history only. Save the token, then press **Clone again**.
+Import only into an empty engine; it restarts. Nothing counts until you approve it again, and hosts, commands, agent files, packs, automatic sends, review depth and Docker in sessions come back off. Sessions return as history only. Save the token, then press **Clone again**.
 
 ## Privacy
 

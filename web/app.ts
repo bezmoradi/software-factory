@@ -13,7 +13,7 @@ import { placeMenu } from './lib/menu.ts'
 import { offered, tooltip } from './lib/tooltip.ts'
 import { isRecord } from './lib/json.ts'
 import { isDialog } from './lib/dialog-docs.ts'
-import type { CardHost, Changes, Check, Expect, GateEvent, Project, ProjectsView, PushPanelView, ForgePanelView, Reviewer, ReviewerView, ReviewsView, SessionInfo, SessionReview, SettingsSection, StreamEvent, TeamView } from './types.ts'
+import type { CardHost, Changes, Check, Expect, GateEvent, HistoryLine, Project, ProjectsView, PushPanelView, ForgePanelView, Reviewer, ReviewerView, ReviewsView, SessionInfo, SessionReview, SettingsSection, StreamEvent, TeamView } from './types.ts'
 import './components/changes.ts'
 import './components/overview.ts'
 import './components/work-type-card.ts'
@@ -25,13 +25,14 @@ import './components/check.ts'
 import './components/gate.ts'
 import './components/conversation.ts'
 import './components/intent.ts'
+import './components/history.ts'
 import './components/projects.ts'
 import './components/project-page.ts'
 import './components/reviews.ts'
 import './components/saved-prompts.ts'
 import './components/reviewer-agents.ts'
 import './components/packs.ts'
-import { when } from './components/push-panel.ts'
+import './components/push-panel.ts'
 import { typeChangeOf } from './components/push-facts.ts'
 import { reviewCoverage } from './components/push-coverage.ts'
 import './components/session-facts.ts'
@@ -66,7 +67,7 @@ import { openBackup, stateNotices } from './components/backup.ts'
 import { openDiagnostics } from './components/diagnostics.ts'
 import { initUpdates } from './components/update.ts'
 import { sendState } from './api.ts'
-import { allowed, armed, changesSession, current, inTurn, offWhy, schedulePaint, sessions, setPainter, state, toast, waitingOf, waking, working, type AuditEntry, type HistoryLine, type Session } from './app-state.ts'
+import { allowed, armed, changesSession, current, inTurn, offWhy, schedulePaint, sessions, setPainter, state, toast, waitingOf, waking, working, type AuditEntry, type Session } from './app-state.ts'
 import { barStatus, paintSide, queueBarFit, setSide, startLayout, startTopBar } from './layout.ts'
 import { fileLabel, files, keepTab, moveTab, openTabs, recent, reloadFile, restoreTabs, saveTabs, startNavigation } from './navigation.ts'
 import { ensure, requestReplay, showGone, startStream, updateSessions } from './stream.ts'
@@ -252,7 +253,17 @@ function saveCheckpoints() {
   } catch {}
 }
 
+let opened = ''
+let openSettled = false
+
+function noteOpening() {
+  if (opened === current.key) return
+  opened = current.key
+  openSettled = false
+}
+
 function paint() {
+  noteOpening()
   const s = current()
   setHaltSession(s && !s.info.doubled ? { sid: s.sid, name: label(s.info), own: !!s.info.verified } : null)
   setLimitsSession(s?.info.verified && !s.info.doubled ? s.sid : '')
@@ -360,7 +371,7 @@ function paint() {
     byId<HTMLElementTagNameMap['sf-screenshots']>('screenshots').view = state.connected ? { sid: s.sid, busy: inTurn(s) } : null
     keepPanel.view = state.connected ? { sid: s.sid, disabled: offWhy(s, 'restore') } : null
     byId<HTMLElementTagNameMap['sf-forge-panel']>('forge-panel').view = forgePanelOf(s)
-    byId<HTMLElementTagNameMap['sf-pull-follow']>('pull-follow').view = pullFollowOf(s.sid, s.info, state.connected)
+    byId<HTMLElementTagNameMap['sf-pull-follow']>('pull-follow').view = pullFollowOf(s.sid, s.info, state.connected, visible(s.gate?.review?.typeOff ?? ''))
     byId<HTMLElementTagNameMap['sf-split']>('split').view = state.connected ? { sid: s.sid, info: s.info, sessions: [...sessions.values()].map(x => x.info), disabled: offWhy(s, 'steps') } : null
     byId<HTMLElementTagNameMap['sf-copies']>('copies').view = state.connected ? { sid: s.sid, cards: s.info.copies ?? [], disabled: offWhy(s, 'steps') } : null
     byId<HTMLElementTagNameMap['sf-intent']>('intent').record = s.gate?.adapter === 'knackpack' ? s.intent : null
@@ -463,16 +474,10 @@ function paintControl(s: Session) {
 }
 
 const WAKE_WAIT = 120000
-let opened = ''
-let wokeOnOpen = ''
-
 function wakeOnOpen(s: Session) {
-  if (opened !== current.key) {
-    opened = current.key
-    wokeOnOpen = ''
-  }
-  if (wokeOnOpen === s.sid || waking.has(s.sid) || !state.connected || !allowed(s, 'wake')) return
-  wokeOnOpen = s.sid
+  if (openSettled || !state.connected) return
+  openSettled = true
+  if (waking.has(s.sid) || !allowed(s, 'wake')) return
   setTimeout(() => void wakeSession(s, true))
 }
 
@@ -622,7 +627,7 @@ function reviewsOf(s: Session): ReviewsView | null {
   const offer = gate?.review
   const disabled = !state.connected ? 'Reviews start once the page is connected again.' : offer ? offer.reason : i.readOnly ?? ''
   return { sid: s.sid, review, disabled, explainOff: visible(offer?.explainOff ?? ''), readOnly: i.readOnly ?? '', asking: reviewAsking.has(s.sid), pushing: pushAsking.has(s.sid) || !!i.push?.running, pushed: pushedHead(s), pushSaid: pushSaid.get(s.sid) ?? null, reviewer, planned: Array.isArray(offer?.planned) ? offer.planned : [], gate: gate?.reviewers ?? [], allowed: gate?.allowed, missing: gate?.missing ?? [], head: gate?.head ?? '', testList: i.review?.testList ?? null, testAsking: testAsking.has(s.sid),
-    linked: findingLinks(s.sid, review), flow: gate?.flow ?? null, reviewWait: offer?.wait ?? '', reviewPrimary: !!offer?.primary, pushWait: gate?.pushOffer?.reason ?? '', catalog: gate?.catalog ? { state: gate.catalog, why: typeof gate.catalogWhy === 'string' ? gate.catalogWhy : '' } : undefined }
+    linked: findingLinks(s.sid, review), flow: gate?.flow ?? null, reviewWait: offer?.wait ?? '', reviewPrimary: !!offer?.primary, pushWait: gate?.pushOffer?.reason ?? '', typeOff: offer?.typeOff ?? '', catalog: gate?.catalog ? { state: gate.catalog, why: typeof gate.catalogWhy === 'string' ? gate.catalogWhy : '' } : undefined }
 }
 
 const findingChecks = new Map<string, { key: string; found: string[]; done: boolean }>()
@@ -832,29 +837,12 @@ function paintExceptions(s: Session) {
       if (current() === s) paint()
     })
   }
-  const box = byId('exceptions')
-  const items = (s.audit?.history ?? []).map(e => {
-    const li = el('li', e.tone)
-    const at = el('time', 'history-time', e.time ? when(e.time) : '')
-    if (e.time) at.dateTime = new Date(e.time).toISOString()
-    li.append(at, visible(e.text))
-    return li
-  })
-  const tips = (s.audit?.friction ?? []).map(t => el('p', '', visible(t)))
-  const sig = [...items, ...tips].map(i => i.textContent).join('\n')
-  if (box.dataset.sig === sig) return
-  box.dataset.sig = sig
-  const parts: Node[] = []
-  if (items.length) {
-    const list = el('ol', 'history')
-    list.setAttribute('aria-labelledby', 'history-label')
-    list.append(...items)
-    const label = el('p', 'history-label', 'History on this branch, newest first')
-    label.id = 'history-label'
-    parts.push(label, list)
-  }
-  box.replaceChildren(...parts, ...tips)
-  box.hidden = !parts.length && !tips.length
+  const lines = s.audit?.history ?? []
+  const tips = s.audit?.friction ?? []
+  const path = gate?.path
+  const inPush = !path || (!path.line && path.stages.some(st => st.id === 'push'))
+  byId<HTMLElementTagNameMap['sf-history']>('exceptions').view = inPush ? { lines, tips, label: 'History on this branch, newest first' } : null
+  byId<HTMLElementTagNameMap['sf-history']>('session-history').view = gate && !inPush ? { lines, tips, heading: 'History', label: "What happened on this session's branch and in its project, newest first." } : null
 }
 
 function isHistoryLine(v: unknown): v is HistoryLine {
@@ -1146,12 +1134,7 @@ function revise(id: string, kind: 'requirements' | 'plan' | 'root-cause', note: 
 }
 byId('project-agents').addEventListener('sf-project-setting', async e => {
   const a = await request('/api/project', e.detail)
-  if (!a.ok) {
-    const agents = byId<HTMLElementTagNameMap['sf-project-agents']>('project-agents')
-    if (a.field && agents.refuse(a.field, a.message)) return
-    agents.reset()
-    return void toast({ title: 'The project’s setting did not change.', description: a.message, tone: 'bad' })
-  }
+  if (!byId<HTMLElementTagNameMap['sf-project-agents']>('project-agents').answered(a)) return
   await loadProjects(true)
   paint()
 })

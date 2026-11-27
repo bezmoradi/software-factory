@@ -137,9 +137,10 @@
         <li data-stage="cause" hidden><span class="mark" aria-hidden="true"></span><div><strong>Root cause</strong> <button type="button" class="link stage" data-ask="cause">Continue</button><p class="small muted stage-detail"></p><sf-approval id="cause-approval" hidden></sf-approval></div></li>
         <li data-stage="implement"><span class="mark" aria-hidden="true"></span><div><strong>Implement</strong> <button type="button" class="link stage" data-ask="fix" hidden>Start</button> <button type="button" class="link stage" data-ask="commit" title="Asks this session to commit every uncommitted change, and to ask you about any file that shouldn't be committed">Commit</button><p class="small muted stage-detail"></p></div></li>
         <li data-stage="verify"><span class="mark" aria-hidden="true"></span><div><strong>Code review</strong><p class="small muted stage-detail" id="verify-detail"></p><ul id="checks" class="list"></ul><sf-project-agents id="project-agents" hidden></sf-project-agents><sf-packs id="packs" hidden></sf-packs><sf-reviewer-agents id="reviewer-agents" hidden></sf-reviewer-agents></div></li>
-        <li data-stage="push"><span class="mark" aria-hidden="true"></span><div><strong>Push</strong> <button type="button" class="link stage" data-ask="incident-review" hidden>Write the incident review</button><p class="small muted stage-detail"></p><ul class="small muted missing"></ul><div class="small muted exceptions" id="exceptions" hidden></div></div></li>
+        <li data-stage="push"><span class="mark" aria-hidden="true"></span><div><strong>Push</strong> <button type="button" class="link stage" data-ask="incident-review" hidden>Write the incident review</button><p class="small muted stage-detail"></p><ul class="small muted missing"></ul><sf-history class="small muted exceptions" id="exceptions" hidden></sf-history></div></li>
       </ol>
     </section>
+    <sf-history id="session-history" class="small muted" hidden></sf-history>
     <sf-reviews id="reviews" hidden></sf-reviews>
     <sf-push-panel id="push-panel" hidden></sf-push-panel>
     <sf-verify id="verify" hidden></sf-verify>

@@ -700,11 +700,22 @@ func (v *Verifier) audit(ctx context.Context, r VerifyRun, result string) {
 	if v.cfg.Audit == nil {
 		return
 	}
-	reason := "kind " + string(r.Kind) + ", by " + r.By
-	if r.Ran() {
-		reason = "kind " + string(r.Kind) + ", state " + r.State + ", exit " + strconv.Itoa(r.Code)
+	what := "the check run"
+	if r.Kind == VerifyBrowser {
+		what = "the browser check run"
 	}
-	e := AuditEntry{Time: v.cfg.Now(), Session: r.SID, Repository: r.Project.Name, Branch: r.Branch, Commit: r.Commit, Kind: AuditVerify, Result: result, Reason: reason, Req: shared.RequestOf(ctx)}
+	reason := what + " started"
+	if r.Ran() {
+		reason = what + " " + VerifySaid(r.State).Label
+		if r.State == RunPassed || r.State == RunFailed {
+			reason += ", exit code " + strconv.Itoa(r.Code)
+		}
+	}
+	by, verdict := r.By, ""
+	if r.Ran() {
+		by, verdict = ByEngine, r.State
+	}
+	e := AuditEntry{Time: v.cfg.Now(), Session: r.SID, Repository: r.Project.Name, Branch: r.Branch, Commit: r.Commit, By: by, Kind: AuditVerify, Result: result, Reason: reason, Verdict: verdict, Req: shared.RequestOf(ctx)}
 	if err := v.cfg.Audit.Append(e); err != nil {
 		v.cfg.Logger.Warn("verify", "event", "audit-not-written")
 	}
@@ -1117,7 +1128,7 @@ func (v *Verifier) noteNotRestarted(ctx context.Context, r VerifyRun) {
 	if seen || v.cfg.Audit == nil {
 		return
 	}
-	e := AuditEntry{Time: v.cfg.Now(), Session: r.SID, Repository: r.Project.Name, Branch: r.Branch, Commit: r.Commit, Kind: AuditVerify, Result: "not-restarted",
+	e := AuditEntry{Time: v.cfg.Now(), Session: r.SID, Repository: r.Project.Name, Branch: r.Branch, Commit: r.Commit, By: ByEngine, Kind: AuditVerify, Result: "not-restarted",
 		Reason: "a push of this commit needs a passing run, and the last one ended " + r.State + " without a result; the engine doesn't start another on its own, so the push stays held until the person presses Verify this commit", Req: shared.RequestOf(ctx)}
 	if err := v.cfg.Audit.Append(e); err != nil {
 		v.cfg.Logger.Warn("verify", "event", "audit-not-written")

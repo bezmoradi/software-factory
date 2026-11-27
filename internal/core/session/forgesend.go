@@ -65,7 +65,7 @@ func (f *Forges) sending(t PushTarget, v ForgeView) error {
 		return nil
 	}
 	e := AuditEntry{Time: f.cfg.Now(), Session: t.SID, Repository: t.Name, Branch: t.Branch, Remote: v.Host + "/" + v.Repo, By: ByPage, Result: ResultSending,
-		Reason: clip("opening "+kindWord(v.Kind)+": "+v.Title, maxForgeReason), Kind: string(v.Kind), Request: v.Card, Hash: ForgeHash(v.Title, v.Body)}
+		Reason: clip("opening "+kindWord(v.Kind)+": "+v.Title, maxForgeReason), Kind: string(v.Kind), Title: v.Title, Request: v.Card, Hash: ForgeHash(v.Title, v.Body)}
 	if err := f.cfg.Audit.Append(e); err != nil {
 		f.cfg.Logger.Warn("forge", "event", "audit-not-written")
 		return errNotLogged
@@ -156,7 +156,7 @@ func (f *Forges) auditUnclear(sid string, t PushTarget, v ForgeView, hash string
 		return
 	}
 	e := AuditEntry{Time: f.cfg.Now(), Session: sid, Repository: t.Name, Branch: t.Branch, Remote: v.Host + "/" + v.Repo, By: ByPage, Result: ResultUnclear,
-		Reason: clip(reason, maxForgeReason), Kind: string(v.Kind), Request: v.Card, Hash: hash}
+		Reason: clip(reason, maxForgeReason), Kind: string(v.Kind), Title: v.Title, Request: v.Card, Hash: hash}
 	if err := f.cfg.Audit.Append(e); err != nil {
 		f.cfg.Logger.Warn("forge", "event", "audit-not-written")
 	}

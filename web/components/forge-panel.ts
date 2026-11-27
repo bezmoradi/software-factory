@@ -1,9 +1,10 @@
-import { busy, button, el, emit, focusedKey, refocus, shown, unspoofed, visibleCommand } from '../lib/dom.ts'
-import { field } from '../lib/form.ts'
+import { busy, button, el, emit, focusedKey, labelError, refocus, say, shown, statusLine, unspoofed, visibleCommand } from '../lib/dom.ts'
+import { actions, field, form, showAnswer } from '../lib/form.ts'
 import { codeBlock } from './code-block.ts'
 import { saidOf } from '../lib/json.ts'
-import type { ForgePanelView, SessionForge } from '../types.ts'
+import type { EngineAnswer, ForgePanelView, SessionForge } from '../types.ts'
 import { checkbox } from '../lib/controls.ts'
+import { tooltip } from '../lib/tooltip.ts'
 
 type ForgeAnswer = HTMLElementEventMap['sf-forge-answer']['detail']
 
@@ -28,7 +29,10 @@ class SfForgePanel extends HTMLElement {
   #key = ''
   #drafts = new Map<string, boolean>()
   #confirmed = new Set<string>()
+  #refused = new Map<string, string>()
+  #said = new Map<string, string>()
   #answered = ''
+  #value: ForgePanelView | null = null
 
   connectedCallback() {
     if (!this.#key) this.hidden = true
@@ -38,7 +42,9 @@ class SfForgePanel extends HTMLElement {
     const key = JSON.stringify(value)
     if (key === this.#key) return
     this.#key = key
+    this.#value = value
     const list = value?.forge ?? []
+    for (const card of [...this.#said.keys()]) if (!list.some(f => f.card === card)) this.#said.delete(card)
     this.hidden = !list.length
     if (!value || !list.length) {
       this.replaceChildren()
@@ -48,9 +54,15 @@ class SfForgePanel extends HTMLElement {
     for (const card of [...this.#drafts.keys()]) if (!list.some(f => f.card === card && f.state === 'waiting')) this.#drafts.delete(card)
     const flagged = new Set(list.filter(f => f.state === 'waiting' && f.secretAt).map(secretKey))
     for (const key of [...this.#confirmed]) if (!flagged.has(key)) this.#confirmed.delete(key)
+    for (const key of [...this.#refused.keys()]) if (!flagged.has(key)) this.#refused.delete(key)
     const parts: Node[] = [el('h2', 'label', 'Issues and pull requests')]
     for (const f of [...list].reverse()) parts.push(this.#card(f, value))
     this.replaceChildren(...parts)
+    for (const f of list) {
+      const refused = f.state === 'waiting' ? this.#refused.get(secretKey(f)) : undefined
+      const check = refused ? this.querySelector<HTMLInputElement>(`input[data-key="${CSS.escape(`secret:${f.card}`)}"]`) : null
+      if (check && refused) labelError(check, refused)
+    }
     refocus(this, focused)
   }
 
@@ -62,7 +74,7 @@ class SfForgePanel extends HTMLElement {
     box.append(head)
     if (f.note) box.append(el('p', 'small muted', f.note))
     if (f.body) box.append(this.#body(unspoofed(f.body), `The comment on pull request #${f.number}`))
-    if (f.state === 'waiting') box.append(...this.#waiting(f, value, 'Post comment', () => ({ card: f.card, approve: true, confirmed: !!f.secretAt })))
+    if (f.state === 'waiting') box.append(...this.#waiting(f, value, 'Post comment', () => ({ card: f.card, approve: true })))
     if (f.url && f.state === 'commented') {
       const line = el('p', 'small forge-link')
       const href = safeLink(f.url)
@@ -76,7 +88,16 @@ class SfForgePanel extends HTMLElement {
       box.append(line)
     }
     if (f.reason && f.state === 'failed') box.append(el('p', 'small bad', shown(f.reason)))
+    if (f.state !== 'waiting') box.append(...this.#saidLine(f))
     return box
+  }
+
+  #saidLine(f: SessionForge): HTMLElement[] {
+    const said = this.#said.get(f.card)
+    if (!said) return []
+    const line = statusLine('small')
+    say(line, said, 'bad')
+    return [line]
   }
 
   #card(f: SessionForge, value: ForgePanelView): HTMLElement {
@@ -112,9 +133,8 @@ class SfForgePanel extends HTMLElement {
     if (pull && f.draft && f.state === 'opened') box.append(el('p', 'small muted', 'It opened as a draft: mark it ready for review under Pull request, or on GitHub, when you want reviews.'))
     if (f.state === 'unclear') box.append(this.#matches(f))
     if (f.state === 'waiting') {
-      const confirmed = f.secretAt ? { confirmed: true } : {}
-      box.append(...this.#waiting(f, value, pull ? (f.reason ? 'Open pull request at the new commit' : 'Open pull request') : 'Open issue', () => pull ? { card: f.card, approve: true, draft: this.#drafts.get(f.card) ?? true, ...confirmed } : { card: f.card, approve: true, ...confirmed }, pull, `The engine opens it on ${shown(f.host)} with your saved token`))
-    }
+      box.append(...this.#waiting(f, value, pull ? (f.reason ? 'Open pull request at the new commit' : 'Open pull request') : 'Open issue', () => pull ? { card: f.card, approve: true, draft: this.#drafts.get(f.card) ?? true } : { card: f.card, approve: true }, pull, `The engine opens it on ${shown(f.host)} with your saved token`))
+    } else box.append(...this.#saidLine(f))
     return box
   }
 
@@ -125,63 +145,64 @@ class SfForgePanel extends HTMLElement {
   #waiting(f: SessionForge, value: ForgePanelView, text: string, answer: () => ForgeAnswer, draft = false, title = ''): Node[] {
     const off = value.answering || !!value.disabled
     const key = secretKey(f)
-    const parts: Node[] = []
-    const actions = el('div', 'actions forge-actions')
-    if (draft) actions.append(this.#draftBox(f, off))
+    const children: Node[] = []
     let check: HTMLInputElement | null = null
-    let why: HTMLElement | null = null
-    const approve = button(text, 'primary small', () => {
-      if (off) return
-      if (check && !check.checked) {
-        if (why) why.hidden = false
-        return void check.focus()
-      }
-      this.#answered = approve.dataset.key ?? ''
-      emit(this, 'sf-forge-answer', answer())
-    }, 'button', `approve:${f.card}`)
-    if (title) approve.title = title
+    const approve = button(text, 'primary small', undefined, 'submit', `approve:${f.card}`)
+    approve.setAttribute('aria-disabled', String(off))
+    const line = statusLine('small')
+    const said = this.#said.get(f.card)
+    if (said) say(line, said, 'bad')
     const deny = button('Deny', 'small', () => {
       if (off) return
       this.#answered = deny.dataset.key ?? ''
-      emit(this, 'sf-forge-answer', { card: f.card, approve: false })
+      this.#said.delete(f.card)
+      emit(this, 'sf-forge-answer', { card: f.card, approve: false, refused: a => this.#refuse(f.card, key, a) })
     }, 'button', `deny:${f.card}`)
     deny.setAttribute('aria-disabled', String(off))
-    const sync = () => {
-      const waits = !!check && !check.checked
-      approve.setAttribute('aria-disabled', String(off || waits))
-      if (why && waits) approve.setAttribute('aria-describedby', why.id)
-      else approve.removeAttribute('aria-describedby')
-      if (why && !waits) why.hidden = true
-    }
     if (f.secretAt) {
       const box = el('div', 'forge-secret')
       box.append(el('p', 'small bad', `This looks like a secret: ${shown(f.secretAt)}.`))
       if (f.secretLine) {
         box.append(codeBlock({ text: shown(f.secretLine), label: `The line that looks like a secret, ${shown(f.secretAt)}`, wrap: true }))
       }
-      const input = checkbox({ checked: this.#confirmed.has(key) })
+      const input = checkbox({ name: 'confirmed', checked: this.#confirmed.has(key) })
       input.disabled = off
       input.dataset.key = `secret:${f.card}`
       input.addEventListener('change', () => {
+        this.#refused.delete(key)
         if (input.checked) this.#confirmed.add(key)
         else this.#confirmed.delete(key)
-        sync()
       })
       box.append(field('I checked it: this isn\'t a secret, and it can go to the git host', input, { kind: 'check' }))
       check = input
-      why = el('p', 'small warn forge-why', 'Tick the box above to continue.')
-      why.id = `forge-why-${encodeURIComponent(f.card)}`
-      why.hidden = true
-      parts.push(box)
+      children.push(box)
     }
-    actions.append(approve, deny)
-    parts.push(actions)
-    if (why) parts.push(why)
-    sync()
+    children.push(actions([deny, ...(title ? tooltip(approve, title) : [approve])], draft ? [this.#draftBox(f, off)] : []), line)
+    const place = form({ cls: 'forge-form', children, onSubmit: () => {
+      if (off) return
+      this.#answered = approve.dataset.key ?? ''
+      this.#said.delete(f.card)
+      emit(this, 'sf-forge-answer', { ...answer(), ...(check ? { confirmed: check.checked } : {}), refused: a => this.#refuse(f.card, key, a) })
+    } })
+    place.dataset.card = f.card
+    const parts: Node[] = [place]
     if (value.answering && this.#answered === approve.dataset.key) busy(approve, true)
     if (value.answering && this.#answered === deny.dataset.key) busy(deny, true)
     if (value.disabled) parts.push(el('p', 'small muted', shown(value.disabled)))
     return parts
+  }
+
+  #refuse(card: string, key: string, a: EngineAnswer): boolean {
+    if (a.ok || !this.#value?.forge.some(f => f.card === card)) return false
+    if (a.field === 'confirmed') this.#refused.set(key, a.message)
+    else this.#said.set(card, a.message)
+    const place = this.querySelector<HTMLFormElement>(`form[data-card="${CSS.escape(card)}"]`)
+    if (place) showAnswer(place, a, place.querySelector<HTMLElement>(':scope > [role="status"]'))
+    else {
+      this.#key = ''
+      this.view = this.#value
+    }
+    return true
   }
 
   #draftBox(f: SessionForge, off: boolean): HTMLDivElement {
@@ -190,7 +211,7 @@ class SfForgePanel extends HTMLElement {
     box.dataset.key = `draft:${f.card}`
     box.addEventListener('change', () => this.#drafts.set(f.card, box.checked))
     const draft = field('Open as a draft', box, { kind: 'check' })
-    draft.title = 'A draft pull request starts no review requests; you mark it ready on GitHub. If GitHub doesn\'t offer drafts for this repository, it opens ready for review.'
+    draft.append(tooltip(box, 'A draft pull request starts no review requests; you mark it ready on GitHub. If GitHub doesn\'t offer drafts for this repository, it opens ready for review.')[1]!)
     return draft
   }
 

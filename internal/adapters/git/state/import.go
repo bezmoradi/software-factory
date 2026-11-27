@@ -438,15 +438,18 @@ func workOff(in, out string, report *session.ImportReport) error {
 		if p.PRComment {
 			report.Off = append(report.Off, name+": the comment on the pull request after each push is off")
 		}
+		if p.Docker {
+			report.Off = append(report.Off, name+": Docker in its sessions is off; turn it on again to accept its risk")
+		}
 		if depthJSONOf(p.Depth) != nil {
 			report.Off = append(report.Off, name+": added reviewers and deeper review of big changes are off; set them again to turn them on")
 		}
-		p.Findings, p.PRComment, p.Depth = false, false, workflow.Depth{}
+		p.Findings, p.PRComment, p.Docker, p.Depth = false, false, false, workflow.Depth{}
 		st.Projects[name] = p
 	}
 	for i := range st.Removed {
 		p := &st.Removed[i].Data
-		p.Findings, p.PRComment, p.Depth = false, false, workflow.Depth{}
+		p.Findings, p.PRComment, p.Docker, p.Depth = false, false, false, workflow.Depth{}
 	}
 	approvals := 0
 	for sid, w := range st.Sessions {

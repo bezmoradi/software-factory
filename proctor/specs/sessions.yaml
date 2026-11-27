@@ -170,7 +170,9 @@ scenarios:
             "$.body.gate.started": false
             "$.body.gate.pushed": false
             "$.body.gate.review.available": false
-            "$.body.gate.review.reason": "Nothing to review or push yet: this session has no commits."
+            "$.body.gate.review.reason": "Nothing to explain or test yet: this session has no commits."
+            "$.body.gate.review.typeOff": "This session's work type doesn't review or push, so it has no reviews, push or pull request; pick a work type that pushes to get them."
+            "$.body.gate.pushOffer": { available: false, reason: "This work type doesn't push: pick one that pushes." }
           present: ["$.body.gate.head"]
         save: { head: "$.body.gate.head" }
       - id: changes
@@ -1772,8 +1774,11 @@ scenarios:
         expect:
           equal:
             "$.status": 200
+            "$.body.history[0].tone": ""
           any:
-            "$.body.entries": { kind: verify, result: ended, session: "${sid}", commit: "${head}", reason: "kind check, state passed, exit 0" }
+            "$.body.entries": { kind: verify, result: ended, by: engine, session: "${sid}", commit: "${head}", reason: "the check run passed, exit code 0", verdict: passed }
+          matches:
+            "$.body.history[0].text": "Verification run ended [0-9a-f]{7}, by the engine: the check run passed, exit code 0"
       - id: run-container-gone
         do: docker.container
         with: { name: "sf-proctor-verify-${run}" }
@@ -1866,7 +1871,7 @@ scenarios:
           equal:
             "$.status": 200
           any:
-            "$.body.entries": { kind: verify, result: ended, session: "${sid}", commit: "${head}", reason: "kind check, state failed, exit 3" }
+            "$.body.entries": { kind: verify, result: ended, session: "${sid}", commit: "${head}", by: engine, reason: "the check run failed, exit code 3", verdict: failed }
       - id: failed
         do: http.request
         identity: page
@@ -1934,7 +1939,7 @@ scenarios:
           equal:
             "$.status": 200
           any:
-            "$.body.entries": { kind: verify, result: ended, session: "${sid}", commit: "${head}", reason: "kind browser, state error, exit 0" }
+            "$.body.entries": { kind: verify, result: ended, session: "${sid}", commit: "${head}", by: engine, reason: "the browser check run couldn’t run", verdict: error }
       - id: no-browser
         do: http.request
         identity: page
@@ -2456,3 +2461,1759 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { check: "", setup: "", image: "", browser: "", max: 300, maxImage: 300, message: "No change: these commands are already saved.", tone: warn }
+
+  - id: SES-008
+    name: "Docker in a project's sessions stays off until the person accepts its risk: /api/project refuses op docker on without confirmed true, with confirmed false, with a confirmed that isn't true or false and with another field, and /api/projects shows the option off with its risk card, titled High risk like every risk notice; once accepted, /api/project answers Saved, and turning it on again answers No change, with confirmed true or without it, since nothing is turned on; the acceptance is an audit line of kind docker with no branch, naming the risk accepted, that the session's audit lists; a session starts in a Docker box (the docker label, SETGID and SETUID only, one seccomp profile and no no-new-privileges, /dev/net/tun, a tmpfs for the daemon's socket and a data volume at ~/.local/share/docker), /api/session-work shows the daemon's state in one of the states agent-host reports, the sessions frame says docker, and the first message carries the Docker note naming the session's own ports; the data volume is kept across Stop and removed with the session, and turning the option off needs no confirmation and answers Saved. The nested daemon isn't required to be ready, since rootless Docker inside a container is unverified on the CI runner"
+    steps:
+      - id: open
+        do: http.open
+        identity: page
+        as: events
+        with:
+          path: "/api/events"
+          headers: { Origin: "${page.origin}" }
+        expect:
+          equal:
+            "$.status": 200
+      - id: hello
+        do: http.frames
+        on: events
+        eventually: { within: 5s, every: 100ms }
+        expect:
+          equal:
+            "$.frames[0].json.type": hello
+            "$.frames[0].json.sessions": []
+      - id: off-before
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, docker: false, dockerRisk: { scope: project, expires: never, level: high, label: "High risk", says: ["Each session gets its own Docker daemon the agent controls; to run it, the session's sandbox allows user namespaces, mounts and an unmasked /proc, so a Linux kernel bug reachable from there would let the agent take over the machine Docker runs on, Docker Desktop's virtual machine or, on Linux without it, your computer itself, which holds your git host tokens, saved credentials and every other session."], accept: "I accept this risk for this project" } }
+      - id: on-unconfirmed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: docker, on: true }
+        expect:
+          equal:
+            "$.status": 400
+            "$.headers.content-type": ["application/json; charset=utf-8"]
+            "$.body": { error: confirm, field: confirmed, message: "Tick the box to accept the risk first." }
+        waive: { FIX-05: "op docker is the engine's own name of the Docker setting and can't carry ${run.id}; the audit read that expects an entry of kind docker also expects its req to be the request id saved from this scenario's on step, which no earlier run's entry has" }
+      - id: on-unticked
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: docker, on: true, confirmed: false }
+        expect:
+          equal:
+            "$.status": 400
+            "$.body": { error: confirm, field: confirmed, message: "Tick the box to accept the risk first." }
+        waive: { FIX-05: "op docker is the engine's own name of the Docker setting and can't carry ${run.id}; the audit read that expects an entry of kind docker also expects its req to be the request id saved from this scenario's on step, which no earlier run's entry has" }
+      - id: on-confirmed-text
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: docker, on: true, confirmed: "true" }
+        expect:
+          equal:
+            "$.status": 400
+            "$.body": { error: confirmed, message: "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again." }
+        waive: { FIX-05: "op docker is the engine's own name of the Docker setting and can't carry ${run.id}; the audit read that expects an entry of kind docker also expects its req to be the request id saved from this scenario's on step, which no earlier run's entry has" }
+      - id: on-other-field
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: docker, on: true, confirmed: true, rounds: 3 }
+        expect:
+          equal:
+            "$.status": 400
+            "$.body": { error: "on", message: "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again." }
+        waive: { FIX-05: "op docker is the engine's own name of the Docker setting and can't carry ${run.id}; the audit read that expects an entry of kind docker also expects its req to be the request id saved from this scenario's on step, which no earlier run's entry has" }
+      - id: still-off
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, docker: false }
+      - id: on
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: docker, on: true, confirmed: true }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "Saved. Each session of this project gets Docker at its next start or wake.", ok: true, tone: ok }
+        save: { on_req: "$.headers.x-sf-request[0]" }
+        waive: { FIX-05: "op docker is the engine's own name of the Docker setting and can't carry ${run.id}; the audit read that expects an entry of kind docker also expects its req to be the request id saved from this scenario's on step, which no earlier run's entry has" }
+      - id: on-unchanged
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: docker, on: true }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "No change: Docker is already on for this project's sessions.", ok: true, tone: warn }
+        waive: { FIX-05: "op docker is the engine's own name of the Docker setting and can't carry ${run.id}; the audit read that expects an entry of kind docker also expects its req to be the request id saved from this scenario's on step, which no earlier run's entry has" }
+      - id: on-unchanged-confirmed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: docker, on: true, confirmed: true }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "No change: Docker is already on for this project's sessions.", ok: true, tone: warn }
+        waive: { FIX-05: "op docker is the engine's own name of the Docker setting and can't carry ${run.id}; the audit read that expects an entry of kind docker also expects its req to be the request id saved from this scenario's on step, which no earlier run's entry has" }
+      - id: on-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, docker: true }
+      - id: start
+        do: http.request
+        identity: page
+        timeout: 110s
+        with:
+          method: POST
+          path: "/api/dispatch"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, agent: dev-acp, name: "proctor docker ${run.id}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body.ok": true
+          present: ["$.body.id", "$.body.sid"]
+        save: { sid: "$.body.sid", id: "$.body.id" }
+      - id: audited
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": session-start
+            "$.body.entries[0].session": "${sid}"
+            "$.body.entries[1].kind": docker
+            "$.body.entries[1].result": "on"
+            "$.body.entries[1].by": page
+            "$.body.entries[1].branch": ""
+            "$.body.entries[1].req": "${on_req}"
+            "$.body.entries[1].reason": "the developer turned Docker on for demo's sessions on the page and accepted its high risk (I accept this risk for this project): each session gets a Docker daemon of its own from its next start or wake"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
+      - id: typed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/size"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", size: explore }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; explore keeps the message from going as Define's command, so the fake agent reads the engine's notes, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
+      - id: typed-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.workType": explore
+      - id: helper-image
+        do: docker.container
+        with: { name: sf-proctor-helper-1 }
+        expect:
+          equal: { "$.found": true }
+        save: { helper_image: "$.container.image" }
+      - id: docker-box
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        expect:
+          equal:
+            "$.found": true
+            "$.container.image": "${helper_image}"
+            "$.container.state.running": true
+            "$.container.state.health": healthy
+            "$.container.user": "10002:10000"
+            "$.container.init": true
+            "$.container.readonly_rootfs": true
+            "$.container.privileged": false
+            "$.container.cap_add": [SETGID, SETUID]
+            "$.container.cap_drop": [ALL]
+            "$.container.oom_score_adj": 500
+            "$.container.pids_limit": 2048
+            "$.container.memory": 2147483648
+            "$.container.memory_swap": 2147483648
+            "$.container.nano_cpus": 2000000000
+            "$.container.network_mode": "sf-proctor-box-${box}"
+            "$.container.networks": [{ name: "sf-proctor-box-${box}", ipv4_address: "10.213.15.244", in_scope: true }]
+            "$.container.extra_hosts": ["egress-agents:10.213.15.243", "egress:10.213.15.243", "engine-agents:10.213.15.242"]
+            "$.container.ipc_mode": private
+            "$.container.pid_mode": ""
+            "$.container.cgroupns_mode": private
+            "$.container.ports": []
+            "$.container.publish_all_ports": false
+            "$.container.devices": 1
+            "$.container.device_requests": 0
+            "$.container.sysctls": []
+            "$.container.group_add": []
+            "$.container.docker_socket": false
+            "$.container.tmpfs": ["/run/sf", "/run/user/10002", "/tmp"]
+            "$.container.mounts":
+              - { type: volume, destination: /home/agent, read_only: false, volume: "sf-proctor-home-${box}", subpath: null, source: null }
+              - { type: volume, destination: /home/agent/.local/share/docker, read_only: false, volume: "sf-proctor-docker-${box}", subpath: null, source: null }
+              - { type: volume, destination: /opt/software-factory/agents, read_only: true, volume: sf-proctor_agents, subpath: null, source: null }
+              - { type: volume, destination: /t, read_only: false, volume: sf-proctor_workspace, subpath: "s/${box}/scratch", source: null }
+              - { type: volume, destination: "/uploads/${box}", read_only: true, volume: sf-proctor_uploads, subpath: "${box}", source: null }
+              - { type: volume, destination: /workspace/refs, read_only: true, volume: sf-proctor_workspace, subpath: "r/${box}", source: null }
+              - { type: volume, destination: "/workspace/s/${box}", read_only: false, volume: sf-proctor_workspace, subpath: "s/${box}", source: null }
+          length: { "$.container.labels": 7, "$.container.security_opt": 1 }
+          matches:
+            "$.container.security_opt[0]": 'seccomp=\{"defaultAction":"SCMP_ACT_ERRNO",.+\}'
+          excludes:
+            "$.container.security_opt": ["no-new-privileges", "unconfined"]
+          any:
+            "$.container.labels": [{ key: dev.software-factory.stack, value: sf-proctor }, { key: dev.software-factory.box, value: "${box}" }, { key: dev.software-factory.docker, value: "on" }]
+          count:
+            "$.container.labels": { where: { key: dev.software-factory.recipe }, is: 1 }
+      - id: docker-volume
+        do: docker.volume
+        with: { name: "sf-proctor-docker-${box}" }
+        expect:
+          equal:
+            "$.found": true
+            "$.volume.driver": local
+            "$.volume.labels": [{ key: dev.software-factory.box, value: "${box}" }, { key: dev.software-factory.stack, value: sf-proctor }]
+            "$.volume.type_option": ""
+            "$.volume.option_keys": []
+      - id: docker-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/session-work"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read, sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+          keys: { "$.body.docker": [state, restarts, said] }
+          matches:
+            "$.body.docker.state": "starting|ready|down"
+            "$.body.docker.restarts": "[0-9]+"
+            "$.body.docker.said.tone": "ok|muted|warn"
+            "$.body.docker.said.label": "(Docker is ready\\.|Docker is starting\\.|Docker's daemon isn't running; agent-host starts it again\\.)( Its daemon has restarted [0-9]+ times? since the session's container started\\.)?"
+        no_state_check: "op read changes nothing; /api/session-work isn't declared a read, since its queue and model ops change the session"
+      - id: ask
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/message"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", text: "say: proctor docker ${run.id}\nwrite: docker-${run.id}.txt" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: file-written
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/file-check"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", paths: ["docker-${run.id}.txt"] }
+        eventually: { within: 30s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { found: ["docker-${run.id}.txt"] }
+      - id: ports
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/preview"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read, sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+          matches:
+            "$.body.ports[0]": "4[0-9]{4}"
+            "$.body.ports[1]": "4[0-9]{4}"
+            "$.body.ports[9]": "4[0-9]{4}"
+          absent: ["$.body.ports[10]"]
+        save: { p0: "$.body.ports[0]", p1: "$.body.ports[1]", p9: "$.body.ports[9]" }
+        no_state_check: "a read: Previews.Ports makes no code and leaves the preview's target and cookie as they are, so it changes nothing; the route isn't a declared read, since its op decides between reading and opening; this step only reads the session's 10 ports, which noted asserts the Docker note names"
+      - id: stop
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: stopped
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 30s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.entries": { kind: session-stop, by: page, result: stopped, session: "${sid}", branch: "sf/${id}" }
+      - id: docker-volume-kept
+        do: docker.volume
+        with: { name: "sf-proctor-docker-${box}" }
+        expect:
+          equal: { "$.found": true }
+      - id: no-docker-stopped
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/session-work"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read, sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+          absent: ["$.body.docker"]
+        no_state_check: "op read changes nothing; /api/session-work isn't declared a read, since its queue and model ops change the session"
+      - id: remove-dirty
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": dirty
+            "$.body.offer": { flag: worktree, value: "sf-${id}" }
+      - id: not-yet-removed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.branch": "sf/${id}"
+      - id: remove
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", flag: worktree, value: "sf-${id}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: docker-volume-gone
+        do: docker.volume
+        with: { name: "sf-proctor-docker-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: home-gone
+        do: docker.volume
+        with: { name: "sf-proctor-home-${box}" }
+        expect:
+          equal: { "$.found": false }
+      - id: box-not-woken
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        expect:
+          equal: { "$.found": false }
+      - id: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+      - id: listed-docker
+        do: http.frames
+        on: events
+        expect:
+          any:
+            "$.frames": { json.type: sessions, "json.sessions[0].sid": "${sid}", "json.sessions[0].box": "${box}", "json.sessions[0].running": true, "json.sessions[0].live": true, "json.sessions[0].docker": true }
+      - id: noted
+        do: http.frames
+        on: events
+        expect:
+          count:
+            "$.frames": { where: { json.type: text, json.sid: "${sid}", json.text: "The fake agent got a note: This session has a Docker daemon of its own: docker, docker build and docker compose work here, and only this session reaches it. To show an app in the preview, publish it on this session's ports: docker run -p \"${p0}:<app port>\" or, in a Compose file, ports: [\"${p0}:<app port>\"]; for more apps use ${p1} to ${p9}. No other published port reaches the preview or the person's computer. Images come from Docker Hub only, once the person allows its hosts on Network access. Nested containers have no memory limits of their own and share this session's memory, so a runaway one stops the session.\n\n" }, is: 1 }
+      - id: off
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: docker, on: false }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "Saved. Each session of this project gets an ordinary container at its next start or wake.", ok: true, tone: ok }
+      - id: off-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, docker: false }
+    cleanup:
+      - id: off-after
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: docker, on: false }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.ok": true
+          matches:
+            "$.body.message": "Saved\\. Each session of this project gets an ordinary container at its next start or wake\\.|No change: Docker is already off for this project's sessions\\."
+            "$.body.tone": "ok|warn"
+
+  - id: SES-009
+    name: "A session's box follows the project's Docker setting at each wake, not the kind it started with: started with Docker on and stopped, it keeps its Docker data volume; with the option turned off, its wake gives an ordinary box (no docker label, no added capability, no-new-privileges, no tun device, no daemon tmpfs or data volume mounted), /api/session-work has no docker field, the sessions frame doesn't say docker, and the Docker note its start left waiting is dropped, while the ports note still reaches the agent; with the option on again, the next wake gives a Docker box again and its first message carries the Docker note once. Turning the option off and on again each writes an audit line of kind docker that the stopped session's audit and history list first, as Docker in sessions. Three registrations of the session in all, the most a minute allows (registerOne in registry.go)"
+    steps:
+      - id: off-before
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, docker: false }
+      - id: on
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: docker, on: true, confirmed: true }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "Saved. Each session of this project gets Docker at its next start or wake.", ok: true, tone: ok }
+        waive: { FIX-05: "op docker is the engine's own name of the Docker setting and can't carry ${run.id}; the audit read that expects an entry of kind docker also expects its req to be the request id saved from this scenario's off step, which no earlier run's entry has" }
+      - id: on-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, docker: true }
+      - id: open
+        do: http.open
+        identity: page
+        as: events
+        with:
+          path: "/api/events"
+          headers: { Origin: "${page.origin}" }
+        expect:
+          equal:
+            "$.status": 200
+      - id: hello
+        do: http.frames
+        on: events
+        eventually: { within: 5s, every: 100ms }
+        expect:
+          equal:
+            "$.frames[0].json.type": hello
+            "$.frames[0].json.sessions": []
+      - id: start
+        do: http.request
+        identity: page
+        timeout: 110s
+        with:
+          method: POST
+          path: "/api/dispatch"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, agent: dev-acp, name: "proctor docker kind ${run.id}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body.ok": true
+          present: ["$.body.id", "$.body.sid"]
+        save: { sid: "$.body.sid", id: "$.body.id" }
+      - id: audited
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": session-start
+            "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
+      - id: typed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/size"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", size: explore }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; explore keeps the messages from going as Define's command, so the fake agent reads the engine's notes, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
+      - id: typed-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.workType": explore
+      - id: docker-box
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        expect:
+          equal:
+            "$.found": true
+            "$.container.state.running": true
+            "$.container.cap_add": [SETGID, SETUID]
+            "$.container.devices": 1
+            "$.container.tmpfs": ["/run/sf", "/run/user/10002", "/tmp"]
+          length: { "$.container.security_opt": 1 }
+          matches:
+            "$.container.security_opt[0]": 'seccomp=\{"defaultAction":"SCMP_ACT_ERRNO",.+\}'
+          any:
+            "$.container.labels": { key: dev.software-factory.docker, value: "on" }
+            "$.container.mounts": { type: volume, destination: /home/agent/.local/share/docker, read_only: false, volume: "sf-proctor-docker-${box}" }
+      - id: stop
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: stopped
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 30s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.entries": { kind: session-stop, by: page, result: stopped, session: "${sid}", branch: "sf/${id}" }
+      - id: docker-volume-kept
+        do: docker.volume
+        with: { name: "sf-proctor-docker-${box}" }
+        expect:
+          equal: { "$.found": true }
+      - id: off
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: docker, on: false }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "Saved. Each session of this project gets an ordinary container at its next start or wake.", ok: true, tone: ok }
+        save: { off_req: "$.headers.x-sf-request[0]" }
+      - id: off-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, docker: false }
+      - id: off-audited
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": docker
+            "$.body.entries[0].result": "off"
+            "$.body.entries[0].by": page
+            "$.body.entries[0].branch": ""
+            "$.body.entries[0].req": "${off_req}"
+            "$.body.entries[0].reason": "the developer turned Docker off for demo's sessions on the page: each session gets an ordinary container from its next start or wake"
+            "$.body.history[0]": { text: "Docker in sessions turned off, from the page", tone: "" }
+      - id: wake-ordinary
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/wake"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: ordinary-box
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal:
+            "$.found": true
+            "$.container.state.running": true
+            "$.container.state.health": healthy
+            "$.container.cap_add": []
+            "$.container.cap_drop": [ALL]
+            "$.container.security_opt": ["no-new-privileges:true"]
+            "$.container.devices": 0
+            "$.container.tmpfs": ["/run/sf", "/tmp"]
+            "$.container.mounts":
+              - { type: volume, destination: /home/agent, read_only: false, volume: "sf-proctor-home-${box}", subpath: null, source: null }
+              - { type: volume, destination: /opt/software-factory/agents, read_only: true, volume: sf-proctor_agents, subpath: null, source: null }
+              - { type: volume, destination: /t, read_only: false, volume: sf-proctor_workspace, subpath: "s/${box}/scratch", source: null }
+              - { type: volume, destination: "/uploads/${box}", read_only: true, volume: sf-proctor_uploads, subpath: "${box}", source: null }
+              - { type: volume, destination: /workspace/refs, read_only: true, volume: sf-proctor_workspace, subpath: "r/${box}", source: null }
+              - { type: volume, destination: "/workspace/s/${box}", read_only: false, volume: sf-proctor_workspace, subpath: "s/${box}", source: null }
+          length: { "$.container.labels": 6 }
+          none:
+            "$.container.labels": { key: dev.software-factory.docker }
+      - id: no-docker-ordinary
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/session-work"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read, sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+          absent: ["$.body.docker"]
+        no_state_check: "op read changes nothing; /api/session-work isn't declared a read, since its queue and model ops change the session"
+      - id: ask-ordinary
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/message"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", text: "say: proctor ordinary ${run.id}\nwrite: ordinary-${run.id}.txt" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: ordinary-written
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/file-check"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", paths: ["ordinary-${run.id}.txt"] }
+        eventually: { within: 30s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { found: ["ordinary-${run.id}.txt"] }
+      - id: open-ordinary
+        do: http.open
+        identity: page
+        as: ordinary
+        with:
+          path: "/api/events"
+          headers: { Origin: "${page.origin}" }
+        expect:
+          equal:
+            "$.status": 200
+      - id: stop-ordinary
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: ordinary-gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: on-again
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: docker, on: true, confirmed: true }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "Saved. Each session of this project gets Docker at its next start or wake.", ok: true, tone: ok }
+        save: { on_req: "$.headers.x-sf-request[0]" }
+      - id: on-again-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, docker: true }
+      - id: on-again-audited
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": docker
+            "$.body.entries[0].result": "on"
+            "$.body.entries[0].by": page
+            "$.body.entries[0].branch": ""
+            "$.body.entries[0].req": "${on_req}"
+            "$.body.entries[0].reason": "the developer turned Docker on for demo's sessions on the page and accepted its high risk (I accept this risk for this project): each session gets a Docker daemon of its own from its next start or wake"
+            "$.body.history[0]": { text: "Docker in sessions turned on, from the page: high risk accepted", tone: warn }
+      - id: wake-docker
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/wake"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: docker-box-again
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal:
+            "$.found": true
+            "$.container.state.running": true
+            "$.container.state.health": healthy
+            "$.container.cap_add": [SETGID, SETUID]
+            "$.container.devices": 1
+            "$.container.tmpfs": ["/run/sf", "/run/user/10002", "/tmp"]
+          length: { "$.container.security_opt": 1, "$.container.labels": 7 }
+          matches:
+            "$.container.security_opt[0]": 'seccomp=\{"defaultAction":"SCMP_ACT_ERRNO",.+\}'
+          any:
+            "$.container.labels": { key: dev.software-factory.docker, value: "on" }
+            "$.container.mounts": { type: volume, destination: /home/agent/.local/share/docker, read_only: false, volume: "sf-proctor-docker-${box}" }
+      - id: ask-docker
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/message"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", text: "say: proctor docker again ${run.id}\nwrite: docker-${run.id}.txt" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: docker-written
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/file-check"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", paths: ["docker-${run.id}.txt"] }
+        eventually: { within: 30s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { found: ["docker-${run.id}.txt"] }
+      - id: ports
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/preview"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read, sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+          matches:
+            "$.body.ports[0]": "4[0-9]{4}"
+            "$.body.ports[1]": "4[0-9]{4}"
+            "$.body.ports[9]": "4[0-9]{4}"
+          absent: ["$.body.ports[10]"]
+        save: { p0: "$.body.ports[0]", p1: "$.body.ports[1]", p9: "$.body.ports[9]" }
+        no_state_check: "a read: Previews.Ports makes no code and leaves the preview's target and cookie as they are, so it changes nothing; the route isn't a declared read, since its op decides between reading and opening; this step only reads the session's 10 ports, which the notes this scenario asserts name"
+      - id: stop-docker
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: docker-gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-dirty
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": dirty
+            "$.body.offer": { flag: worktree, value: "sf-${id}" }
+      - id: not-yet-removed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.branch": "sf/${id}"
+      - id: remove
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", flag: worktree, value: "sf-${id}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: docker-volume-gone
+        do: docker.volume
+        with: { name: "sf-proctor-docker-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+      - id: ordinary-listed
+        do: http.frames
+        on: ordinary
+        expect:
+          equal:
+            "$.frames[0].json.type": hello
+            "$.frames[0].json.sessions[0].sid": "${sid}"
+            "$.frames[0].json.sessions[0].box": "${box}"
+            "$.frames[0].json.sessions[0].running": true
+          absent: ["$.frames[0].json.sessions[0].docker", "$.frames[0].json.sessions[1]"]
+      - id: docker-listed
+        do: http.frames
+        on: events
+        expect:
+          any:
+            "$.frames": { json.type: sessions, "json.sessions[0].sid": "${sid}", "json.sessions[0].running": true, "json.sessions[0].live": true, "json.sessions[0].docker": true }
+      - id: noted
+        do: http.frames
+        on: events
+        expect:
+          any:
+            "$.frames": { json.type: text, json.sid: "${sid}", json.text: "The fake agent got a note: This session has the ports ${p0} to ${p9} to itself, and other sessions running at the same time have their own. Start any server you run on one of them, beginning with ${p0}, rather than on a default port such as 3000 or 8080.\n\n" }
+          count:
+            "$.frames": { where: { json.type: text, json.sid: "${sid}", json.text: "The fake agent got a note: This session has a Docker daemon of its own: docker, docker build and docker compose work here, and only this session reaches it. To show an app in the preview, publish it on this session's ports: docker run -p \"${p0}:<app port>\" or, in a Compose file, ports: [\"${p0}:<app port>\"]; for more apps use ${p1} to ${p9}. No other published port reaches the preview or the person's computer. Images come from Docker Hub only, once the person allows its hosts on Network access. Nested containers have no memory limits of their own and share this session's memory, so a runaway one stops the session.\n\n" }, is: 1 }
+      - id: off-end
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: docker, on: false }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "Saved. Each session of this project gets an ordinary container at its next start or wake.", ok: true, tone: ok }
+      - id: off-end-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, docker: false }
+    cleanup:
+      - id: off-after
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: docker, on: false }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.ok": true
+          matches:
+            "$.body.message": "Saved\\. Each session of this project gets an ordinary container at its next start or wake\\.|No change: Docker is already off for this project's sessions\\."
+            "$.body.tone": "ok|warn"
+
+  - id: SES-010
+    name: "A project's review rounds: /api/project's op rounds at the default of 3, which nothing saved yet, answers No change with tone warn; 5 answers Saved with tone ok and /api/projects shows rounds 5; 5 again answers No change and /api/projects still shows 5; 3 answers Saved and /api/projects shows 3 again"
+    steps:
+      - id: default-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, rounds: 3 }
+      - id: default-unchanged
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: rounds, rounds: 3 }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "No change: this setting is already saved.", ok: true, tone: warn }
+      - id: default-kept
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, rounds: 3 }
+          none:
+            "$.body.projects": { name: demo, rounds: 5 }
+      - id: change
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: rounds, rounds: 5 }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "Saved. After this many rounds of blocks, you decide on the push.", ok: true, tone: ok }
+      - id: change-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, rounds: 5 }
+      - id: change-unchanged
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: rounds, rounds: 5 }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "No change: this setting is already saved.", ok: true, tone: warn }
+      - id: change-kept
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, rounds: 5 }
+      - id: restore
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: rounds, rounds: 3 }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "Saved. After this many rounds of blocks, you decide on the push.", ok: true, tone: ok }
+      - id: restore-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, rounds: 3 }
+    cleanup:
+      - id: restore-after
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: rounds, rounds: 3 }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.ok": true
+          matches:
+            "$.body.message": "Saved\\. After this many rounds of blocks, you decide on the push\\.|No change: this setting is already saved\\."
+            "$.body.tone": "ok|warn"
+
+  - id: SES-011
+    name: "A project's default work type: /api/project's op type with no type, which nothing saved yet, answers No change with tone warn; explore, a built-in type every project offers, answers Saved with tone ok and /api/projects shows type explore; explore again answers No change and /api/projects still shows it; no type answers Saved and /api/projects shows no type again, so later suites' sessions start untyped as before"
+    steps:
+      - id: default-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, type: "" }
+      - id: default-unchanged
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: type, type: "" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "No change: this setting is already saved.", ok: true, tone: warn }
+      - id: default-kept
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, type: "" }
+          none:
+            "$.body.projects": { name: demo, type: explore }
+      - id: change
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: type, type: explore }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "Saved. New sessions of this project start as this work type.", ok: true, tone: ok }
+      - id: change-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, type: explore }
+      - id: change-unchanged
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: type, type: explore }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "No change: this setting is already saved.", ok: true, tone: warn }
+      - id: change-kept
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, type: explore }
+      - id: restore
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: type, type: "" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "Saved. New sessions of this project start as this work type.", ok: true, tone: ok }
+      - id: restore-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, type: "" }
+    cleanup:
+      - id: restore-after
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: type, type: "" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.ok": true
+          matches:
+            "$.body.message": "Saved\\. New sessions of this project start as this work type\\.|No change: this setting is already saved\\."
+            "$.body.tone": "ok|warn"
+
+  - id: SES-012
+    name: "A project's automatic Send findings: /api/project's op findings off, as nothing saved yet, answers No change with tone warn; on answers Saved with words for on and tone ok, and /api/projects shows autoFindings true; on again answers No change and /api/projects still shows it; off answers Saved with words for off and /api/projects shows autoFindings false again"
+    steps:
+      - id: default-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, autoFindings: false }
+      - id: default-unchanged
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: findings, findings: false }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "No change: this setting is already saved.", ok: true, tone: warn }
+      - id: default-kept
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, autoFindings: false }
+          none:
+            "$.body.projects": { name: demo, autoFindings: true }
+      - id: change
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: findings, findings: true }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "Saved. Blocking findings go to the agent automatically.", ok: true, tone: ok }
+      - id: change-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, autoFindings: true }
+      - id: change-unchanged
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: findings, findings: true }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "No change: this setting is already saved.", ok: true, tone: warn }
+      - id: change-kept
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, autoFindings: true }
+      - id: restore
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: findings, findings: false }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "Saved. Blocking findings wait for your Send findings.", ok: true, tone: ok }
+      - id: restore-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, autoFindings: false }
+    cleanup:
+      - id: restore-after
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: findings, findings: false }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.ok": true
+          matches:
+            "$.body.message": "Saved\\. Blocking findings wait for your Send findings\\.|No change: this setting is already saved\\."
+            "$.body.tone": "ok|warn"
+
+  - id: SES-013
+    name: "A project's pull request comment: /api/project's op prComment off, as nothing saved yet, answers No change with tone warn; on answers Saved with words for on and tone ok, and /api/projects shows prComment true; on again answers No change and /api/projects still shows it; off answers Saved with words for off and /api/projects shows prComment false again"
+    steps:
+      - id: default-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, prComment: false }
+      - id: default-unchanged
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: prComment, on: false }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "No change: this setting is already saved.", ok: true, tone: warn }
+      - id: default-kept
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, prComment: false }
+          none:
+            "$.body.projects": { name: demo, prComment: true }
+      - id: change
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: prComment, on: true }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "Saved. The engine comments on the pull request after each push.", ok: true, tone: ok }
+      - id: change-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, prComment: true }
+      - id: change-unchanged
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: prComment, on: true }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "No change: this setting is already saved.", ok: true, tone: warn }
+      - id: change-kept
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, prComment: true }
+      - id: restore
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: prComment, on: false }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "Saved. The engine no longer comments on the pull request.", ok: true, tone: ok }
+      - id: restore-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, prComment: false }
+    cleanup:
+      - id: restore-after
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: prComment, on: false }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.ok": true
+          matches:
+            "$.body.message": "Saved\\. The engine no longer comments on the pull request\\.|No change: this setting is already saved\\."
+            "$.body.tone": "ok|warn"
+
+  - id: SES-014
+    name: "A project's push holds: /api/project's op hold with every hold off, as nothing saved yet, answers No change with tone warn; a hold after a block and at 40 files and 2,000 lines answers Saved with tone ok and /api/projects shows those holds; the same holds again answer No change and /api/projects still shows them; every hold off answers Saved and /api/projects shows them off again"
+    steps:
+      - id: default-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, hold: { afterBlock: false, maxFiles: 0, maxLines: 0 } }
+      - id: default-unchanged
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: hold, hold: { afterBlock: false, maxFiles: 0, maxLines: 0 } }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "No change: this setting is already saved.", ok: true, tone: warn }
+      - id: default-kept
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, hold: { afterBlock: false, maxFiles: 0, maxLines: 0 } }
+          none:
+            "$.body.projects": { name: demo, hold: { afterBlock: true, maxFiles: 40, maxLines: 2000 } }
+      - id: change
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: hold, hold: { afterBlock: true, maxFiles: 40, maxLines: 2000 } }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "Saved. The agent's own push follows these holds.", ok: true, tone: ok }
+      - id: change-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, hold: { afterBlock: true, maxFiles: 40, maxLines: 2000 } }
+      - id: change-unchanged
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: hold, hold: { afterBlock: true, maxFiles: 40, maxLines: 2000 } }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "No change: this setting is already saved.", ok: true, tone: warn }
+      - id: change-kept
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, hold: { afterBlock: true, maxFiles: 40, maxLines: 2000 } }
+      - id: restore
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: hold, hold: { afterBlock: false, maxFiles: 0, maxLines: 0 } }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { message: "Saved. The agent's own push follows these holds.", ok: true, tone: ok }
+      - id: restore-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.projects": { name: demo, hold: { afterBlock: false, maxFiles: 0, maxLines: 0 } }
+    cleanup:
+      - id: restore-after
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/project"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, op: hold, hold: { afterBlock: false, maxFiles: 0, maxLines: 0 } }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.ok": true
+          matches:
+            "$.body.message": "Saved\\. The agent's own push follows these holds\\.|No change: this setting is already saved\\."
+            "$.body.tone": "ok|warn"

@@ -9036,7 +9036,7 @@ scenarios:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
   - id: GATE-070
-    name: "A push the engine refuses for the workflow documents it carries lists no developer's decision on those documents, since neither the person's Allow nor an allowed file changes the refusal (T-25): in an Explore session, a commit of .knackpack/t-*/credentials.md and one of src/credentials-*.txt, both named like files that hold secrets, make /api/gate list the decision on the source file, then the refusal naming the document, then the Explore type's own item, and no decision on the document, which sorts before the source file and would come first; its flagged list holds the source file only"
+    name: "A push the engine refuses for the workflow documents it carries lists no developer's decision on those documents, since neither the person's Allow nor an allowed file changes the refusal (T-25): in an Explore session, a commit of .knackpack/t-*/credentials.md and one of src/credentials-*.txt, both named like files that hold secrets, make /api/gate list the decision on the source file, then the refusal naming the document, then the Explore type's own item, and no decision on the document, which sorts before the source file and would come first; its flagged list holds the source file only; with commits, Review isn't offered, since Explore needs no review and can't push, and Push says the type doesn't push"
     steps:
       - id: start
         do: http.request
@@ -9109,6 +9109,10 @@ scenarios:
             "$.body.gate.missing[2]": "a work type that pushes, picked on the page"
             "$.body.gate.flagged[0].path": "src/credentials-${run.id}.txt"
             "$.body.gate.flagged[0].kind": name
+            "$.body.gate.review.available": false
+            "$.body.gate.review.reason": ""
+            "$.body.gate.review.typeOff": "This session's work type doesn't review or push, so it has no reviews, push or pull request; pick a work type that pushes to get them."
+            "$.body.gate.pushOffer": { available: false, reason: "This work type doesn't push: pick one that pushes." }
           absent: ["$.body.gate.missing[3]", "$.body.gate.flagged[1]"]
           differs: { "$.body.gate.head": "${head}" }
       - id: committed

@@ -30,6 +30,8 @@ const (
 	routeBox       = "box"
 	routeStart     = "start"
 	routeStop      = "stop"
+	routeBoxDocker = "box-docker"
+	routeStartDock = "start-docker"
 	routeReviewers = "reviewers"
 	routeReviewer  = "reviewer"
 	routeReview    = "review"
@@ -44,10 +46,19 @@ const (
 	browserSeg     = "browser"
 	actionStartSeg = "start"
 	actionStopSeg  = "stop"
+	dockerSeg      = "docker"
 )
 
+type BoxMaker interface {
+	session.Boxes
+	CreateBox(ctx context.Context, box string, docker bool) error
+	StartBox(ctx context.Context, box string, docker bool) (session.BoxInfo, error)
+}
+
+var _ BoxMaker = (*Helper)(nil)
+
 type ServerConfig struct {
-	Boxes     session.Boxes
+	Boxes     BoxMaker
 	Reviewers ReviewerMaker
 	Verifiers session.VerifierHost
 	Actions   session.ActionHost
@@ -129,6 +140,10 @@ func route(path string) (routed, bool) {
 		return routed{name: routeStart, id: parts[2]}, true
 	case len(parts) == 4 && parts[3] == actionStopSeg:
 		return routed{name: routeStop, id: parts[2]}, true
+	case len(parts) == 4 && parts[3] == dockerSeg:
+		return routed{name: routeBoxDocker, id: parts[2]}, true
+	case len(parts) == 5 && parts[3] == actionStartSeg && parts[4] == dockerSeg:
+		return routed{name: routeStartDock, id: parts[2]}, true
 	}
 	return routed{}, false
 }
@@ -177,7 +192,7 @@ func allowed(r string) []string {
 		return []string{http.MethodPut, http.MethodGet, http.MethodDelete}
 	case routeActionBox:
 		return []string{http.MethodPut}
-	case routeReview, routeVerify, routeBrowser:
+	case routeReview, routeVerify, routeBrowser, routeBoxDocker:
 		return []string{http.MethodPut}
 	}
 	return []string{http.MethodPost}
@@ -247,7 +262,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit := otherFor
-	if name == routeStart {
+	if name == routeStart || name == routeStartDock {
 		limit = startFor
 	}
 	ctx, cancel := context.WithTimeout(base, limit)
@@ -268,8 +283,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, out)
 			return
 		}
-	case name == routeBox && r.Method == http.MethodPut:
-		if err = s.cfg.Boxes.Create(ctx, box); err == nil {
+	case name == routeBox && r.Method == http.MethodPut, name == routeBoxDocker:
+		if err = s.cfg.Boxes.CreateBox(ctx, box, name == routeBoxDocker); err == nil {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
@@ -278,9 +293,9 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-	case name == routeStart:
+	case name == routeStart, name == routeStartDock:
 		var info session.BoxInfo
-		if info, err = s.cfg.Boxes.Start(ctx, box); err == nil {
+		if info, err = s.cfg.Boxes.StartBox(ctx, box, name == routeStartDock); err == nil {
 			b := boxOf(info)
 			writeJSON(w, http.StatusOK, answerJSON{Version: WireVersion, Box: &b})
 			return

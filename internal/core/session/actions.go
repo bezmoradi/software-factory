@@ -98,15 +98,20 @@ var refusedKinds = []struct {
 	names []string
 }{
 	{"a shell runs its arguments as commands", []string{"sh", "bash", "dash", "ash", "zsh", "ksh", "mksh", "pdksh", "csh", "tcsh", "fish", "rbash", "busybox", "toybox"}},
-	{"it runs another program its arguments name", []string{"env", "xargs", "nice", "nohup", "timeout", "stdbuf", "setsid", "sudo", "su", "doas", "chroot", "flock", "script", "watch", "time", "strace", "ltrace", "unshare", "nsenter", "runuser", "ionice", "taskset", "chrt", "sshpass", "parallel", "exec", "command", "builtin", "eval", "find"}},
+	{"it runs another program its arguments name", []string{"env", "xargs", "nice", "nohup", "timeout", "stdbuf", "setsid", "sudo", "su", "doas", "chroot", "flock", "script", "watch", "time", "strace", "ltrace", "unshare", "nsenter", "runuser", "ionice", "taskset", "chrt", "sshpass", "parallel", "exec", "command", "builtin", "eval", "find",
+		"setpriv", "capsh", "ip", "tc", "rootlesskit", "docker-init", "runc", "containerd-shim-runc-v2", "dockerd", "dockerd-rootless.sh", "docker",
+		"iptables", "ip6tables", "iptables-legacy", "ip6tables-legacy", "iptables-nft", "ip6tables-nft", "iptables-restore", "ip6tables-restore",
+		"iptables-legacy-restore", "ip6tables-legacy-restore", "iptables-nft-restore", "ip6tables-nft-restore", "iptables-save", "ip6tables-save",
+		"iptables-legacy-save", "ip6tables-legacy-save", "iptables-nft-save", "ip6tables-nft-save", "iptables-apply", "ip6tables-apply", "xtables-legacy-multi", "xtables-nft-multi"}},
 	{"an interpreter runs its arguments as code", []string{"python", "pypy", "perl", "ruby", "irb", "node", "nodejs", "deno", "bun", "bunx", "php", "lua", "luajit", "tclsh", "wish", "expect", "rscript", "r", "awk", "gawk", "mawk", "nawk", "sed", "osascript", "pwsh", "powershell", "guile", "racket", "ocaml", "ghci", "runghc", "scala", "groovy", "julia", "swift", "elixir", "erl", "escript", "iex", "jshell", "gdb", "vim", "vi", "emacs", "ed", "ex"}},
-	{"a task runner runs code from files its arguments name", []string{"make", "gmake", "npm", "npx", "pnpm", "yarn", "pip", "pipx", "uv", "uvx", "rake", "just", "task"}},
+	{"a task runner runs code from files its arguments name", []string{"make", "gmake", "npm", "npx", "pnpm", "yarn", "pip", "pipx", "uv", "uvx", "rake", "just", "task", "docker-compose", "docker-buildx"}},
 }
 
 var actionReserved = []string{ActionWork, ActionHome, "/in", "/tmp", "/proc", "/sys", "/dev", "/run", "/var/run", "/etc"}
 
 func RefusedProgram(program string) string {
-	name := strings.ToLower(path.Base(program))
+	base := strings.ToLower(path.Base(program))
+	name := base
 	if m := programVersion.FindStringSubmatch(name); m != nil {
 		name = strings.TrimSuffix(m[1], "-")
 	}
@@ -114,7 +119,7 @@ func RefusedProgram(program string) string {
 		return why
 	}
 	for _, k := range refusedKinds {
-		if slices.Contains(k.names, name) {
+		if slices.Contains(k.names, name) || slices.Contains(k.names, base) {
 			return k.why
 		}
 	}

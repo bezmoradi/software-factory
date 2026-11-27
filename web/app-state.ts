@@ -1,6 +1,6 @@
 import { byId } from './lib/dom.ts'
 import { toast } from './components/toasts.ts'
-import type { AgentInfo, Catalog, ChangeFrom, Changes, GateEvent, IntentRecord, PlanFileEvent, SessionAction, SessionInfo, WorkflowEvent } from './types.ts'
+import type { AgentInfo, Catalog, ChangeFrom, Changes, GateEvent, HistoryLine, IntentRecord, PlanFileEvent, SessionAction, SessionInfo, WorkflowEvent } from './types.ts'
 
 export interface Session {
   sid: string
@@ -32,12 +32,6 @@ export interface Session {
   refused: { requirements?: { hash: string; text: string }; plan?: { hash: string; text: string } }
   audit: { key: string; entries: AuditEntry[]; refusals: Record<string, number>; history: HistoryLine[]; friction: string[] } | null
   auditSeen: number
-}
-
-export interface HistoryLine {
-  time: number
-  text: string
-  tone: string
 }
 
 export interface AuditEntry {

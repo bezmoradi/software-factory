@@ -221,14 +221,16 @@ class SfReviews extends HTMLElement {
     if (value.pushing) busy(p, true)
     p.title = 'Asks the engine to push this session\'s branch at its latest commit: the gate checks the reviews and the remote\'s main branch first'
     const pushTip = pushWaits ? tooltip(p, pushWaits) : [p]
-    const heading: Node[] = [el('h2', 'label', 'Reviews'), el('span', 'spacer'), ...reviewTip, ...againTip]
+    const typeOff = value.typeOff ?? ''
+    const heading: Node[] = [el('h2', 'label', 'Reviews'), el('span', 'spacer'), ...(typeOff ? [] : [...reviewTip, ...againTip])]
     const tone = value.pushSaid?.tone
     sayIfChanged(this.#pushSaid, value.pushSaid?.text ?? '', tone === 'warn' || tone === 'bad' ? tone : undefined)
     heading.push(this.#pushSaid)
-    if (!value.pushed) heading.push(...pushTip)
+    if (!value.pushed && !typeOff) heading.push(...pushTip)
     replaceKeeping(this.#head, heading)
     const parts: Node[] = [this.#head]
     if (this.#flow) parts.push(this.#flowRow)
+    if (typeOff) parts.push(el('p', 'small muted', text(typeOff)))
     const note = value.disabled || r?.note || ''
     const described: string[] = []
     if (note) {
@@ -303,7 +305,7 @@ class SfReviews extends HTMLElement {
         list.append(this.#role(role, current && !r.running ? r.commit : '', value, failed?.shared ?? '', override, r.running ? '' : r.commit))
       }
       parts.push(list)
-    } else if (!value.disabled) {
+    } else if (!value.disabled && !typeOff) {
       parts.push(emptyState('No review of this session yet.'))
     }
     parts.push(this.#testList(value))

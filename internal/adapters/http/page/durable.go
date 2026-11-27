@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
+	"github.com/bezmoradi/software-factory/internal/core/shared"
 )
 
 type matchJSON struct {
@@ -32,7 +33,7 @@ func holdJSONOf(h session.HoldSettings) holdJSON {
 	return holdJSON{AfterBlock: h.AfterBlock, MaxFiles: h.MaxFiles, MaxLines: h.MaxLines}
 }
 
-func (s *Server) projectHold(w http.ResponseWriter, body map[string]any) {
+func (s *Server) projectHold(w http.ResponseWriter, r *http.Request, body map[string]any) {
 	repo, okPath := body["path"].(string)
 	raw, okHold := body["hold"].(map[string]any)
 	if !keysWithin(body, "path", "op", "hold") || !okPath || len(repo) > session.MaxCwd || !okHold || !keysWithin(raw, "afterBlock", "maxFiles", "maxLines") {
@@ -56,7 +57,7 @@ func (s *Server) projectHold(w http.ResponseWriter, body map[string]any) {
 		send(w, http.StatusBadRequest, problem{Error: "hold", Field: field, Message: session.HoldRule})
 		return
 	}
-	err := s.cfg.Work.SetHold(repo, h)
-	s.logger.Info("project setting", "op", "hold", "ok", err == nil)
-	reply(w, err, http.StatusOK)
+	changed, err := s.cfg.Work.SetHold(repo, h)
+	shared.For(r.Context(), s.logger).Info("project setting", "op", "hold", "changed", changed, "ok", err == nil)
+	saved(w, err, saveSaid(changed, saidHoldSaved, saidSettingUnchanged))
 }

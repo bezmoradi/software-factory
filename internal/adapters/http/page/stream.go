@@ -72,6 +72,7 @@ type sessionJSON struct {
 	Doubled     bool             `json:"doubled"`
 	HomeHeld    bool             `json:"homeHeld,omitempty"`
 	Branch      string           `json:"branch,omitempty"`
+	Docker      bool             `json:"docker,omitempty"`
 
 	Summary      statusJSON        `json:"summary"`
 	Warnings     []string          `json:"warnings"`
@@ -368,6 +369,7 @@ func sessionsJSON(list []session.Info) []sessionJSON {
 			SignInWait:  s.SignInWait,
 			HomeHeld:    s.HomeHeld,
 			Branch:      s.Branch,
+			Docker:      s.Docker,
 
 			ModeLabel:    session.ModeLabel(s.Mode),
 			ModeChanged:  session.ModeChanged(s),

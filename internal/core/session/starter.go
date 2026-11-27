@@ -175,6 +175,7 @@ type Dispatcher struct {
 	checks     checks
 	reg        *Registry
 	mu         sync.Mutex
+	actingMu   sync.Mutex
 	runs       map[string]*run
 	started    time.Time
 	woken      time.Time
@@ -469,7 +470,7 @@ func (d *Dispatcher) admission(r *run, control bool) Admission {
 		signIn = &s
 	}
 	return Admission{ID: r.id, Name: name, Kind: "background", Agent: r.spec.ID, Cwd: r.cwd, Project: r.repo, StartedAt: d.reg.now(), Control: control, SignIn: signIn,
-		Lineage: lineageOf(r), Box: r.box, Branch: r.branch, Doubled: r.doubled, Docs: r.docsID()}
+		Lineage: lineageOf(r), Box: r.box, Branch: r.branch, Doubled: r.doubled, Docs: r.docsID(), Docker: d.dockerBox(r.box)}
 }
 
 func (r *run) docsID() string {
@@ -750,6 +751,15 @@ func (d *Dispatcher) ended(r *run, b *bridge, p Process, byEngine bool) {
 }
 
 func (d *Dispatcher) claim(sid string) (*run, error) {
+	r, err := d.take(sid)
+	if err != nil {
+		return nil, err
+	}
+	d.showActing(r)
+	return r, nil
+}
+
+func (d *Dispatcher) take(sid string) (*run, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	r := d.runs[sid]
@@ -757,7 +767,7 @@ func (d *Dispatcher) claim(sid string) (*run, error) {
 		return nil, conflict("not started here", "Only a session this engine started can be stopped, woken or deleted from here.")
 	}
 	if r.busy {
-		return nil, limited("busy", "Wait for the last action on this session to finish.")
+		return nil, limited("busy", saidLastAction)
 	}
 	r.busy = true
 	return r, nil
@@ -767,6 +777,16 @@ func (d *Dispatcher) release(r *run) {
 	d.mu.Lock()
 	r.busy = false
 	d.mu.Unlock()
+	d.showActing(r)
+}
+
+func (d *Dispatcher) showActing(r *run) {
+	d.actingMu.Lock()
+	defer d.actingMu.Unlock()
+	d.mu.Lock()
+	on := r.busy
+	d.mu.Unlock()
+	d.reg.Acting(r.sid, on)
 }
 
 func (d *Dispatcher) Stop(ctx context.Context, sid string) error {
@@ -913,7 +933,7 @@ func (d *Dispatcher) wakeFor(ctx context.Context, sid string, consent Consent, b
 	if !waiting && d.liveBox(r.box) {
 		d.stopBox(ctx, r.box)
 	}
-	if err := d.wakeBox(ctx, r.box); err != nil {
+	if err := d.wakeBox(ctx, r.repo, r.box); err != nil {
 		d.mu.Lock()
 		d.woken = time.Time{}
 		d.mu.Unlock()
@@ -1082,7 +1102,7 @@ func (d *Dispatcher) Remove(ctx context.Context, sid string, given *Offer) (*Off
 		return nil, conflict("offer", "That choice is no longer the one offered. Try Delete again.")
 	}
 	boxGone, woken, dropped := false, false, false
-	if err := d.wakeBox(ctx, r.box); err != nil {
+	if err := d.wakeBox(ctx, r.repo, r.box); err != nil {
 		var e *Error
 		if !errors.As(err, &e) || e.Reason != "box unknown" {
 			return nil, err

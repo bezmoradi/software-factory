@@ -7,6 +7,7 @@ import { codeBlock } from './code-block.ts'
 import { toast } from './toasts.ts'
 import { openSavePreset } from './credentials.ts'
 import { offTip } from '../lib/tooltip.ts'
+import { accessRiskOf, riskAcceptance } from './risk-notice.ts'
 
 export const ACCESS_ROUTE = '/api/access'
 
@@ -24,13 +25,12 @@ export interface AccessCardOptions {
   onChoice: (c: AccessChoice) => void
   accept: (c: AccessChoice) => Promise<EngineAnswer>
   refuse?: () => Promise<EngineAnswer>
-  savePreset?: (c: AccessChoice) => void
+  savePreset?: (c: AccessChoice, risk: AccessRisk | undefined) => void
   done: (a: EngineAnswer) => void
 }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '')
 const record = (v: unknown): Record<string, unknown> => (v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
-const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
 
 function choicesOf(v: unknown): GrantChoice[] {
   return Array.isArray(v) ? v.map(record).map(c => ({ value: text(c.value), label: text(c.label) })).filter(c => c.value) : []
@@ -39,10 +39,7 @@ function choicesOf(v: unknown): GrantChoice[] {
 export function accessCardOf(v: unknown): AccessCard | null {
   const c = record(v)
   if ((!text(c.host) && !text(c.credential) && !text(c.action)) || !Array.isArray(c.risks)) return null
-  const risks: AccessRisk[] = c.risks.map(record).map(r => ({
-    scope: text(r.scope), expires: text(r.expires), level: text(r.level), label: text(r.label),
-    says: strings(r.says), accept: text(r.accept), off: text(r.off),
-  }))
+  const risks: AccessRisk[] = c.risks.map(accessRiskOf)
   const port = typeof c.port === 'number' && Number.isInteger(c.port) && c.port > 0 ? c.port : undefined
   const action = text(c.action) ? { action: text(c.action), command: text(c.command), target: text(c.target), files: c.files === true, minutes: Number(c.minutes) || 0 } : {}
   return { id: text(c.id), kind: text(c.kind), host: text(c.host), ...(port ? { port } : {}), credential: text(c.credential), title: text(c.title), why: text(c.why), reason: text(c.reason), asked: Number(c.asked) || 0, risks, scopes: choicesOf(c.scopes), expiries: choicesOf(c.expiries), ...action }
@@ -81,24 +78,15 @@ export function accessCardView(o: AccessCardOptions): HTMLElement {
   if (card.why) box.append(el('p', 'small', visible(card.why)))
   if (card.reason) box.append(el('blockquote', 'agent-words small', visibleCommand(unspoofed(card.reason))))
   const risk = riskOf(card, choice)
-  const level = risk?.level ?? ''
-  const riskBox = el('div', 'notice small access-risk')
-  riskBox.dataset.level = level
-  if (risk) {
-    const label = el('p')
-    label.append(el('strong', '', visible(risk.label)))
-    riskBox.append(label)
-    const says = el('ul', 'access-says')
-    for (const line of risk.says) says.append(el('li', '', visible(line)))
-    riskBox.append(says)
-  }
   const said = statusLine('small bad')
   const accept = button('Accept the risk', 'small', undefined, 'submit', 'accept')
   const confirm = checkbox({ name: 'confirmed', checked: choice.confirmed })
   confirm.dataset.key = 'confirmed'
-  accept.disabled = disabled || !risk || (!!risk.accept && !choice.confirmed)
+  accept.disabled = disabled
   const off = disabled ? '' : visible(risk?.off ?? '')
   confirm.disabled = disabled
+  const acceptance = riskAcceptance(confirm)
+  acceptance.show(risk ?? null)
   confirm.addEventListener('change', () => o.onChoice({ ...choice, confirmed: confirm.checked }))
   const scope = picker('scope', card.scopes, choice.scope, disabled, v => o.onChoice({ ...choice, scope: v, confirmed: false }))
   const expires = picker('expires', card.expiries, choice.expires, disabled, v => o.onChoice({ ...choice, expires: v, confirmed: false }))
@@ -116,15 +104,13 @@ export function accessCardView(o: AccessCardOptions): HTMLElement {
   }
   if (o.savePreset) {
     const save = o.savePreset
-    const keep = button('Save as preset', 'small', () => save(choice), 'button', 'preset')
-    keep.disabled = accept.disabled
+    const keep = button('Save as preset', 'small', () => save(choice, risk), 'button', 'preset')
+    keep.disabled = disabled
     buttons.push(keep)
   }
   buttons.push(accept)
-  const offTips = off && !accept.disabled ? offTip(accept, off).slice(1) : []
-  if (risk) box.append(riskBox)
-  const parts: Node[] = []
-  if (risk?.accept) parts.push(field(visible(risk.accept), confirm, { kind: 'check' }))
+  const offTips = off ? offTip(accept, off).slice(1) : []
+  const parts: Node[] = [...acceptance.nodes]
   const choose = el('div', 'access-choose')
   choose.append(card.action ? field('For how long', expires) : fieldRow([field('Who can reach it', scope), field('For how long', expires)]), actions([...buttons, ...offTips]))
   parts.push(choose, said)
@@ -183,7 +169,7 @@ class SfAccessCards extends HTMLElement {
       },
       accept: c => request(ACCESS_ROUTE, { op: 'allow', sid: v.sid, card: id, scope: c.scope, expires: c.expires, confirmed: c.confirmed }),
       refuse: () => request(ACCESS_ROUTE, { op: 'refuse', sid: v.sid, card: id }),
-      savePreset: card.action ? undefined : c => openSavePreset(request, { sid: v.sid, ...(card.credential ? { credential: card.credential } : card.port ? { host: card.host, port: card.port } : { host: card.host }), scope: c.scope, expires: c.expires, confirmed: c.confirmed }),
+      savePreset: card.action ? undefined : (c, risk) => openSavePreset(request, { sid: v.sid, ...(card.credential ? { credential: card.credential } : card.port ? { host: card.host, port: card.port } : { host: card.host }), scope: c.scope, expires: c.expires, confirmed: c.confirmed }, risk),
       done: a => {
         this.#choices.delete(id)
         toast({ id: `access:${v.sid}`, title: a.message, tone: savedTone(a) })

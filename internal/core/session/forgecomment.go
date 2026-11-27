@@ -187,7 +187,7 @@ func (f *Forges) commentPush(ctx context.Context, p PushedFacts, number int) {
 func (f *Forges) answerCommentUnlocking(sid string, c *forgeCard, approve bool, req string) error {
 	if c.pushed == nil {
 		f.mu.Unlock()
-		return conflict("card", "That comment has no push record any more.")
+		return conflict("card", "The engine no longer has the push this comment is about.")
 	}
 	p := *c.pushed
 	if shared.ValidRequest(req) {
@@ -257,7 +257,7 @@ func (f *Forges) commentAudit(p PushedFacts, v ForgeView, request, result, reaso
 		return
 	}
 	e := AuditEntry{Time: f.cfg.Now(), Session: p.SID, Repository: p.Repository, Branch: p.Branch, Commit: p.Commit, Remote: v.Host + "/" + v.Repo,
-		By: ByEngine, Result: result, Reason: clip(reason, maxForgeReason), Kind: AuditPRComment, Request: request, Req: p.Req}
+		By: ByEngine, Result: result, Reason: clip(reason, maxForgeReason), Kind: AuditPRComment, Number: v.Number, Request: request, Req: p.Req}
 	for _, r := range p.Roles {
 		if r.PluginCommit != "" && e.PluginCommit == "" {
 			e.PluginCommit, e.ClaudeCode, e.Models = r.PluginCommit, r.ClaudeCode, append([]string(nil), r.Models...)

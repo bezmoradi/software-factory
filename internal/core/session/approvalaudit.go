@@ -12,20 +12,23 @@ func (w *Work) holdOf(name string) (HoldSettings, error) {
 
 const HoldRule = "A whole number of files or lines, 0 to switch it off."
 
-func (w *Work) SetHold(path string, h HoldSettings) error {
+func (w *Work) SetHold(path string, h HoldSettings) (bool, error) {
 	if field := h.Fault(); field != "" {
-		return onField(field, invalid("hold", HoldRule))
+		return false, onField(field, invalid("hold", HoldRule))
 	}
 	r, err := w.repoByPath(path)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return w.change(func(st *WorkState) error {
+	changed := false
+	err = w.change(func(st *WorkState) error {
 		p := st.Projects[r.Name]
+		changed = p.Hold != h
 		p.Hold = h
 		st.Projects[r.Name] = p
 		return nil
 	})
+	return changed, err
 }
 
 func (w *Work) approved(sid string, t PushTarget, head string, plan bool, hash, what string) {

@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -60,6 +61,7 @@ type ProjectSettings struct {
 	Type      string
 	Findings  bool
 	PRComment bool
+	Docker    bool
 	Hold      HoldSettings
 	Depth     workflow.Depth
 }
@@ -301,6 +303,7 @@ type ProjectInfo struct {
 	Instructions []string
 	AutoFindings bool
 	PRComment    bool
+	Docker       bool
 	Hold         HoldSettings
 }
 
@@ -324,10 +327,10 @@ type WorkPage interface {
 	ApproveTeam(ctx context.Context, path, sha string) (TeamView, error)
 	ForgetTeam(path string) (TeamView, error)
 	Project(name string) ProjectInfo
-	SetProject(ctx context.Context, path, op string, rounds int, kind string) error
-	SetAutoFindings(path string, on bool) error
-	SetProjectOption(path, op string, on bool) error
-	SetHold(path string, h HoldSettings) error
+	SetProject(ctx context.Context, path, op string, rounds int, kind string) (bool, error)
+	SetAutoFindings(path string, on bool) (bool, error)
+	SetProjectOption(ctx context.Context, path, op string, on, confirmed bool) (bool, error)
+	SetHold(path string, h HoldSettings) (bool, error)
 	AllowFile(ctx context.Context, sid, path, digest, reason string) error
 	AskRemove(ctx context.Context, sid, path string) error
 	AllowCommit(ctx context.Context, sid, commit string, field CommitField, reason string) error
@@ -1557,7 +1560,7 @@ func (w *Work) Project(name string) ProjectInfo {
 		if p.Rounds > 0 {
 			out.Rounds = p.Rounds
 		}
-		out.Type, out.PRComment = p.Type, p.PRComment
+		out.Type, out.PRComment, out.Docker = p.Type, p.PRComment, p.Docker
 		out.AutoFindings = p.Findings
 		out.Hold = p.Hold
 	}
@@ -1578,41 +1581,44 @@ func (w *Work) Project(name string) ProjectInfo {
 	return out
 }
 
-func (w *Work) SetProject(ctx context.Context, path, op string, rounds int, kind string) error {
+func (w *Work) SetProject(ctx context.Context, path, op string, rounds int, kind string) (bool, error) {
 	r, err := w.repoByPath(path)
 	if err != nil {
-		return err
+		return false, err
 	}
 	switch op {
 	case "rounds":
 		if rounds < 1 || rounds > maxRounds {
-			return invalid("rounds", "Review rounds go from 1 to 20.")
+			return false, invalid("rounds", "Review rounds go from 1 to 20.")
 		}
 	case "type":
 		if kind != "" {
 			if _, ok := typeIn(w.setupFor(r.Name).setup.Types, kind); !ok {
-				return invalid("type", "That work type isn't one this project offers.")
+				return false, invalid("type", "That work type isn't one this project offers.")
 			}
 		}
 	default:
-		return invalid("op", "The engine keeps a project's review rounds and default work type only.")
+		return false, invalid("op", "The engine keeps a project's review rounds and default work type only.")
 	}
+	changed := false
 	if err := w.change(func(st *WorkState) error {
 		p := st.Projects[r.Name]
 		if op == "rounds" {
+			changed = cmp.Or(p.Rounds, DefaultRounds) != rounds
 			p.Rounds = rounds
 		} else {
+			changed = p.Type != kind
 			p.Type = kind
 		}
 		st.Projects[r.Name] = p
 		return nil
 	}); err != nil {
-		return err
+		return false, err
 	}
-	if op == "type" {
+	if op == "type" && changed {
 		w.recheckProject(ctx, r.Name)
 	}
-	return nil
+	return changed, nil
 }
 
 func (w *Work) recheckProject(ctx context.Context, name string) {

@@ -1,7 +1,9 @@
 package boxes
 
 import (
+	"bytes"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"maps"
@@ -18,6 +20,15 @@ const (
 	LabelStack     = "dev.software-factory.stack"
 	LabelBox       = "dev.software-factory.box"
 	LabelRecipe    = "dev.software-factory.recipe"
+	LabelDocker    = "dev.software-factory.docker"
+	dockerOn       = "on"
+	dockerOff      = "off"
+	dockerRun      = "/run/user/10002"
+	dockerRunMount = "size=256m,mode=0700,uid=10002,gid=10000"
+	dockerTarget   = homeTarget + "/.local/share/docker"
+	dockerSocket   = "unix://" + dockerRun + "/docker.sock"
+	tunDevice      = "/dev/net/tun"
+	seccompPrefix  = "seccomp="
 	composeLabels  = "com.docker.compose."
 	labelProject   = "com.docker.compose.project"
 	labelService   = "com.docker.compose.service"
@@ -43,6 +54,19 @@ const (
 	volumeDriver   = "local"
 )
 
+//go:embed docker-seccomp.json
+var dockerProfile []byte
+
+var dockerSeccomp = compactProfile(dockerProfile)
+
+func compactProfile(profile []byte) string {
+	var b bytes.Buffer
+	if err := json.Compact(&b, profile); err != nil {
+		return ""
+	}
+	return seccompPrefix + b.String()
+}
+
 var (
 	dockerMasked   = []string{"/proc/acpi", "/proc/asound", "/proc/kcore", "/proc/keys", "/proc/latency_stats", "/proc/sched_debug", "/proc/scsi", "/proc/timer_list", "/proc/timer_stats", "/sys/firmware"}
 	dockerReadonly = []string{"/proc/bus", "/proc/fs", "/proc/irq", "/proc/sys", "/proc/sysrq-trigger"}
@@ -65,6 +89,7 @@ type recipe struct {
 func containerName(project, box string) string { return project + "-box-" + box }
 func networkName(project, box string) string   { return project + "-box-" + box }
 func homeName(project, box string) string      { return project + "-home-" + box }
+func dockerName(project, box string) string    { return project + dockerPrefix + box }
 
 func boxEnv(box string) []string {
 	return []string{
@@ -114,8 +139,12 @@ func (r *recipe) labels(box string) map[string]string {
 	return map[string]string{LabelStack: r.project, LabelBox: box}
 }
 
-func (r *recipe) containerLabels(box string) map[string]string {
-	return r.blanked(r.labels(box))
+func (r *recipe) containerLabels(box string, docker bool) map[string]string {
+	out := r.labels(box)
+	if docker {
+		out[LabelDocker] = dockerOn
+	}
+	return r.blanked(out)
 }
 
 func (r *recipe) blanked(out map[string]string) map[string]string {
@@ -127,14 +156,14 @@ func (r *recipe) blanked(out map[string]string) map[string]string {
 	return out
 }
 
-func (r *recipe) create(box string, subnet netip.Prefix, vols stackVolumes) containerCreateJSON {
+func (r *recipe) create(box string, subnet netip.Prefix, vols stackVolumes, docker bool) containerCreateJSON {
 	net := networkName(r.project, box)
 	c := containerCreateJSON{
 		Image:       r.image,
 		User:        boxUser,
 		Cmd:         []string{"agent-host"},
 		Env:         boxEnv(box),
-		Labels:      r.containerLabels(box),
+		Labels:      r.containerLabels(box, docker),
 		Healthcheck: boxHealth(),
 		HostConfig: hostCreateJSON{
 			Init:           true,
@@ -163,8 +192,22 @@ func (r *recipe) create(box string, subnet netip.Prefix, vols stackVolumes) cont
 	if r.cfg.Live {
 		c.Entrypoint = []string{liveEntrypoint}
 	}
+	if docker {
+		r.withDocker(&c, box)
+	}
 	c.NetworkingConfig.EndpointsConfig = map[string]endpointCreateJSON{net: {IPAMConfig: ipamAddressJSON{IPv4Address: agentOf(subnet).String()}}}
 	return c
+}
+
+func (r *recipe) withDocker(c *containerCreateJSON, box string) {
+	c.Env = append(c.Env, "SF_DOCKER=1", "DOCKER_HOST="+dockerSocket, "XDG_RUNTIME_DIR="+dockerRun)
+	h := &c.HostConfig
+	h.CapAdd = []string{"SETGID", "SETUID"}
+	h.SecurityOpt = []string{dockerSeccomp}
+	h.MaskedPaths, h.ReadonlyPaths = []string{}, []string{}
+	h.Devices = []deviceJSON{{PathOnHost: tunDevice, PathInContainer: tunDevice, CgroupPermissions: "rwm"}}
+	h.Tmpfs[dockerRun] = dockerRunMount
+	h.Mounts = append(h.Mounts, mountJSON{Type: "volume", Source: dockerName(r.project, box), Target: dockerTarget})
 }
 
 type mountView struct {
@@ -233,6 +276,7 @@ type recipeView struct {
 	Sysctls         map[string]string
 	PortBindings    int
 	PublishAll      bool
+	DevicePaths     []string `json:",omitempty"`
 }
 
 type generic struct {
@@ -242,7 +286,7 @@ type generic struct {
 }
 
 func (r *recipe) genericFor(box string, subnet netip.Prefix) generic {
-	return genericOf(subnet, networkName(r.project, box), "{network}", homeName(r.project, box), "{home}", box, "{box}")
+	return genericOf(subnet, networkName(r.project, box), "{network}", homeName(r.project, box), "{home}", dockerName(r.project, box), "{docker}", box, "{box}")
 }
 
 func genericOf(subnet netip.Prefix, pairs ...string) generic {
@@ -310,8 +354,8 @@ func (g generic) logOf(cfg map[string]string) map[string]string {
 	return out
 }
 
-func (r *recipe) labelsWanted(box string) map[string]string {
-	return r.wanted(r.containerLabels(box))
+func (r *recipe) labelsWanted(box string, docker bool) map[string]string {
+	return r.wanted(r.containerLabels(box, docker))
 }
 
 func (r *recipe) wanted(labels map[string]string) map[string]string {
@@ -391,8 +435,8 @@ func mergeEnv(image, ours []string) []string {
 	return out
 }
 
-func (r *recipe) expectedView(box string, subnet netip.Prefix, vols stackVolumes) recipeView {
-	return r.viewOf(r.create(box, subnet, vols), r.labelsWanted(box), r.genericFor(box, subnet), subnet)
+func (r *recipe) expectedView(box string, subnet netip.Prefix, vols stackVolumes, docker bool) recipeView {
+	return r.viewOf(r.create(box, subnet, vols, docker), r.labelsWanted(box, docker), r.genericFor(box, subnet), subnet)
 }
 
 func (r *recipe) viewOf(c containerCreateJSON, labels map[string]string, g generic, subnet netip.Prefix) recipeView {
@@ -406,18 +450,47 @@ func (r *recipe) viewOf(c containerCreateJSON, labels map[string]string, g gener
 	}
 	slices.SortFunc(points, func(a, b pointView) int { return strings.Compare(a.Destination, b.Destination) })
 	h := c.HostConfig
-	return recipeView{
+	v := recipeView{
 		Image: c.Image, User: c.User, Entrypoint: slices.Clone(entry), Cmd: c.Cmd,
 		Env:    g.all(mergeEnv(r.imageEnv, c.Env), g.name),
 		Labels: labelsView(labels, g), Health: c.Healthcheck,
-		Init: h.Init, ReadonlyRootfs: h.ReadonlyRootfs, CapDrop: h.CapDrop, Privileged: h.Privileged, SecurityOpt: h.SecurityOpt,
+		Init: h.Init, ReadonlyRootfs: h.ReadonlyRootfs, CapAdd: nonEmpty(h.CapAdd), CapDrop: h.CapDrop, Privileged: h.Privileged, SecurityOpt: h.SecurityOpt,
 		OomScoreAdj: h.OomScoreAdj, Memory: h.Memory, MemorySwap: h.MemorySwap, NanoCPUs: h.NanoCPUs, PidsLimit: h.PidsLimit,
 		Restart: h.RestartPolicy, LogType: h.LogConfig.Type, LogConfig: g.logOf(h.LogConfig.Config),
 		ExtraHosts: g.all(h.ExtraHosts, g.host), NetworkMode: g.name(h.NetworkMode),
 		Networks: []string{g.name(h.NetworkMode)}, Address: g.address(agentOf(subnet).String()),
 		Mounts: g.mountsOf(h.Mounts), Points: points, Tmpfs: h.Tmpfs, Runtime: r.runtime, CgroupnsMode: h.CgroupnsMode,
 		IpcMode: h.IpcMode, ShmSize: h.ShmSize, GroupAdd: nonEmpty(h.GroupAdd),
+		Devices: len(h.Devices), DevicePaths: devicePaths(h.Devices),
 	}
+	if h.MaskedPaths != nil {
+		v.MaskedMissing = missingFrom(h.MaskedPaths, dockerMasked)
+	}
+	if h.ReadonlyPaths != nil {
+		v.ReadonlyMissing = missingFrom(h.ReadonlyPaths, dockerReadonly)
+	}
+	return v
+}
+
+func devicePaths(list []deviceJSON) []string {
+	var out []string
+	for _, d := range list {
+		out = append(out, d.PathOnHost+":"+d.PathInContainer+":"+d.CgroupPermissions)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func inspectedDevices(list []json.RawMessage) []string {
+	var out []deviceJSON
+	for _, raw := range list {
+		var d deviceJSON
+		if json.Unmarshal(raw, &d) != nil {
+			d = deviceJSON{PathOnHost: "?", PathInContainer: "?", CgroupPermissions: "?"}
+		}
+		out = append(out, d)
+	}
+	return devicePaths(out)
 }
 
 func labelsView(labels map[string]string, g generic) map[string]string {
@@ -473,6 +546,7 @@ func inspectedIn(ci containerInspectJSON, g generic, own string) recipeView {
 		PidMode: h.PidMode, UsernsMode: h.UsernsMode, UTSMode: h.UTSMode, CgroupParent: h.CgroupParent,
 		Binds: nonEmpty(h.Binds), VolumesFrom: nonEmpty(h.VolumesFrom), Links: nonEmpty(h.Links),
 		Devices: len(h.Devices), DeviceRequests: len(h.DeviceRequests), DeviceRules: nonEmpty(h.DeviceCgroupRules), GroupAdd: nonEmpty(h.GroupAdd),
+		DevicePaths:  inspectedDevices(h.Devices),
 		PortBindings: len(h.PortBindings), PublishAll: h.PublishAllPorts,
 	}
 	if len(h.Sysctls) > 0 {

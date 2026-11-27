@@ -5,6 +5,8 @@ import (
 	"maps"
 	"net/http"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
@@ -16,6 +18,49 @@ const (
 	MaxApproveBody = 1 << 20
 	lockTestsRoute = "/api/lock-tests"
 )
+
+const (
+	saidRoundsSaved    = "Saved. After this many rounds of blocks, you decide on the push."
+	saidTypeSaved      = "Saved. New sessions of this project start as this work type."
+	saidFindingsOn     = "Saved. Blocking findings go to the agent automatically."
+	saidFindingsOff    = "Saved. Blocking findings wait for your Send findings."
+	saidCommentOn      = "Saved. The engine comments on the pull request after each push."
+	saidCommentOff     = "Saved. The engine no longer comments on the pull request."
+	saidHoldSaved      = "Saved. The agent's own push follows these holds."
+	saidDockerOn       = "Saved. Each session of this project gets Docker at its next start or wake."
+	saidDockerOff      = "Saved. Each session of this project gets an ordinary container at its next start or wake."
+	saidDockerStillOn  = "No change: Docker is already on for this project's sessions."
+	saidDockerStillOff = "No change: Docker is already off for this project's sessions."
+)
+
+var projectSettings = []struct{ op, words string }{
+	{"rounds", "review rounds"}, {"type", "default work type"}, {"findings", "automatic findings"},
+	{session.ProjectPRComment, "pull request comment"}, {"hold", "push holds"}, {session.ProjectDocker, "Docker in sessions"},
+}
+
+var saidProjectOps = func() string {
+	words := make([]string, 0, len(projectSettings))
+	for _, p := range projectSettings {
+		words = append(words, p.words)
+	}
+	return "The engine keeps a project's " + strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1] + " only."
+}()
+
+func onOff(on bool, yes, no string) string {
+	if on {
+		return yes
+	}
+	return no
+}
+
+func saved(w http.ResponseWriter, err error, said savedSaid) {
+	if err != nil {
+		code, p := status(err)
+		send(w, code, p)
+		return
+	}
+	send(w, http.StatusOK, said.ok())
+}
 
 var (
 	workflowRoutes = map[string]bool{"/api/gate": true, "/api/size": true, "/api/approve-plan": true, "/api/approve-requirements": true, "/api/team": true, "/api/project": true, allowFileRoute: true, flagRemoveRoute: true, allowCommitRoute: true, commitRewriteRoute: true, lockTestsRoute: true}
@@ -186,6 +231,7 @@ type plannedJSON struct {
 type reviewOfferJSON struct {
 	Available bool          `json:"available"`
 	Reason    string        `json:"reason"`
+	TypeOff   string        `json:"typeOff,omitempty"`
 	Wait      string        `json:"wait"`
 	Primary   bool          `json:"primary"`
 	Planned   []plannedJSON `json:"planned"`
@@ -215,7 +261,7 @@ func startedJSON(s session.BranchStart) any {
 
 func offerOf(i session.Info, v session.GateView) reviewOfferJSON {
 	o := session.OfferReview(i, v)
-	out := reviewOfferJSON{Available: o.Reason == "", Reason: o.Reason, Wait: session.ReviewWait(i), Primary: session.ReviewNext(i, v), Planned: []plannedJSON{}, Explain: o.Explain}
+	out := reviewOfferJSON{Available: o.Reason == "" && o.TypeOff == "", Reason: o.Reason, TypeOff: o.TypeOff, Wait: session.ReviewWait(i), Primary: session.ReviewNext(i, v), Planned: []plannedJSON{}, Explain: o.Explain}
 	for _, r := range o.Planned {
 		out.Planned = append(out.Planned, plannedJSON{Name: r.Name, Agent: r.Agent, Why: r.Why, Summary: r.Summary})
 	}
@@ -490,11 +536,15 @@ func (s *Server) workflowAPI(w http.ResponseWriter, r *http.Request, path string
 		repo, okPath := body["path"].(string)
 		op, okOp := body["op"].(string)
 		if okOp && op == "hold" {
-			s.projectHold(w, body)
+			s.projectHold(w, r, body)
 			return
 		}
-		if !keysWithin(body, "path", "op", "rounds", "type", "findings", "on") || !okPath || len(repo) > session.MaxCwd || !okOp {
+		if !keysWithin(body, "path", "op", "rounds", "type", "findings", "on", "confirmed") || !okPath || len(repo) > session.MaxCwd || !okOp {
 			refuseFields(w)
+			return
+		}
+		if !slices.ContainsFunc(projectSettings, func(p struct{ op, words string }) bool { return p.op == op }) {
+			send(w, http.StatusBadRequest, problem{Error: "op", Message: saidProjectOps})
 			return
 		}
 		rounds, kind := 0, ""
@@ -505,9 +555,24 @@ func (s *Server) workflowAPI(w http.ResponseWriter, r *http.Request, path string
 				refuse(w, http.StatusBadRequest, "on", saidFields)
 				return
 			}
-			err := s.cfg.Work.SetProjectOption(repo, op, on)
-			shared.For(r.Context(), s.logger).Info("project setting", "op", op, "on", on, "ok", err == nil)
-			reply(w, err, http.StatusOK)
+			changed, err := s.cfg.Work.SetProjectOption(r.Context(), repo, op, on, false)
+			shared.For(r.Context(), s.logger).Info("project setting", "op", op, "on", on, "changed", changed, "ok", err == nil)
+			saved(w, err, saveSaid(changed, onOff(on, saidCommentOn, saidCommentOff), saidSettingUnchanged))
+			return
+		case session.ProjectDocker:
+			on, ok := body["on"].(bool)
+			if !ok || !keysWithin(body, "path", "op", "on", "confirmed") {
+				refuse(w, http.StatusBadRequest, "on", saidFields)
+				return
+			}
+			confirmed, given := body["confirmed"].(bool)
+			if _, has := body["confirmed"]; has && !given {
+				refuse(w, http.StatusBadRequest, "confirmed", saidFields)
+				return
+			}
+			changed, err := s.cfg.Work.SetProjectOption(r.Context(), repo, op, on, confirmed)
+			shared.For(r.Context(), s.logger).Info("project setting", "op", op, "on", on, "confirmed", confirmed, "changed", changed, "ok", err == nil)
+			saved(w, err, saveSaid(changed, onOff(on, saidDockerOn, saidDockerOff), onOff(on, saidDockerStillOn, saidDockerStillOff)))
 			return
 		case "rounds":
 			n, ok := integer(body["rounds"])
@@ -529,16 +594,20 @@ func (s *Server) workflowAPI(w http.ResponseWriter, r *http.Request, path string
 				refuse(w, http.StatusBadRequest, "findings", saidFields)
 				return
 			}
-			err := s.cfg.Work.SetAutoFindings(repo, on)
-			shared.For(r.Context(), s.logger).Info("project setting", "op", op, "ok", err == nil)
-			reply(w, err, http.StatusOK)
+			changed, err := s.cfg.Work.SetAutoFindings(repo, on)
+			shared.For(r.Context(), s.logger).Info("project setting", "op", op, "changed", changed, "ok", err == nil)
+			saved(w, err, saveSaid(changed, onOff(on, saidFindingsOn, saidFindingsOff), saidSettingUnchanged))
 			return
 		default:
-			send(w, http.StatusBadRequest, problem{Error: "op", Message: "The engine keeps a project's review rounds, default work type, automatic findings, pull request comments and push hold only."})
+			send(w, http.StatusBadRequest, problem{Error: "op", Message: saidProjectOps})
 			return
 		}
-		err := s.cfg.Work.SetProject(r.Context(), repo, op, rounds, kind)
-		shared.For(r.Context(), s.logger).Info("project setting", "op", op, "ok", err == nil)
-		reply(w, err, http.StatusOK)
+		changed, err := s.cfg.Work.SetProject(r.Context(), repo, op, rounds, kind)
+		shared.For(r.Context(), s.logger).Info("project setting", "op", op, "changed", changed, "ok", err == nil)
+		done := saidTypeSaved
+		if op == "rounds" {
+			done = saidRoundsSaved
+		}
+		saved(w, err, saveSaid(changed, done, saidSettingUnchanged))
 	}
 }

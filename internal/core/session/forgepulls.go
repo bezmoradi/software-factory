@@ -283,14 +283,14 @@ func (fl *Follows) Ready(ctx context.Context, sid string) error {
 		return conflict("ready", "Pull request #"+strconv.Itoa(number)+" is already ready for review.")
 	}
 	request := randomHex(16)
-	fl.auditKind(AuditPRReady, sid, ft.t, ft.repo, ByPage, ResultSending, request, "marking pull request #"+strconv.Itoa(number)+" ready for review, as the person asked on the page")
+	fl.auditKind(AuditPRReady, sid, ft.t, ft.repo, number, ByPage, ResultSending, request, "marking pull request #"+strconv.Itoa(number)+" ready for review, as the person asked on the page")
 	draft, err := fl.cfg.API.MarkReady(ctx, ft.repo, ps.NodeID)
 	if err == nil && draft {
 		err = &ForgeError{Message: "GitHub answered, but the pull request is still a draft"}
 	}
 	if err != nil {
 		why := f.clean(ft.repo.Token, forgeWhy(err, NeedPulls))
-		fl.auditKind(AuditPRReady, sid, ft.t, ft.repo, ByPage, ForgeFailed, request, "couldn't mark pull request #"+strconv.Itoa(number)+" ready for review: "+why)
+		fl.auditKind(AuditPRReady, sid, ft.t, ft.repo, number, ByPage, ForgeFailed, request, "couldn't mark pull request #"+strconv.Itoa(number)+" ready for review: "+why)
 		return conflict("host", "The engine couldn't mark it ready for review: "+why+".")
 	}
 	fl.mu.Lock()
@@ -300,7 +300,7 @@ func (fl *Follows) Ready(ctx context.Context, sid string) error {
 	}
 	fl.mu.Unlock()
 	fl.show(sid)
-	fl.auditKind(AuditPRReady, sid, ft.t, ft.repo, ByPage, ResultReady, request, "marked pull request #"+strconv.Itoa(number)+" ready for review: "+ps.URL)
+	fl.auditKind(AuditPRReady, sid, ft.t, ft.repo, number, ByPage, ResultReady, request, "marked pull request #"+strconv.Itoa(number)+" ready for review: "+ps.URL)
 	fl.cfg.Note(sid, "The person marked pull request #"+strconv.Itoa(number)+" ready for review on the page: "+CleanLine(ps.URL, 300))
 	shared.For(ctx, fl.cfg.Logger).Info("pull follow", "event", "ready")
 	return nil
@@ -328,11 +328,11 @@ func (f *Forges) afterCreated(sid string, t PushTarget, repo ForgeRepo, v ForgeV
 		}
 		if err != nil {
 			why := f.clean(repo.Token, forgeWhy(err, NeedIssues))
-			fl.auditKind(AuditAssign, sid, t, repo, ByEngine, ForgeFailed, request, "couldn't assign "+word+" #"+strconv.Itoa(v.Number)+" to the token's own user: "+why)
+			fl.auditKind(AuditAssign, sid, t, repo, v.Number, ByEngine, ForgeFailed, request, "couldn't assign "+word+" #"+strconv.Itoa(v.Number)+" to the token's own user: "+why)
 			f.cfg.Logger.Warn("forge", "event", "assign-failed")
 			return
 		}
-		fl.auditKind(AuditAssign, sid, t, repo, ByEngine, "assigned", request, "assigned "+word+" #"+strconv.Itoa(v.Number)+" to "+CleanLine(login, 100)+", the token's own user, as the project's settings ask")
+		fl.auditKind(AuditAssign, sid, t, repo, v.Number, ByEngine, "assigned", request, "assigned "+word+" #"+strconv.Itoa(v.Number)+" to "+CleanLine(login, 100)+", the token's own user, as the project's settings ask")
 		f.cfg.Logger.Info("forge", "event", "assigned", "kind", string(v.Kind))
 	})
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,6 +34,11 @@ type boxFact struct {
 	key, want, why string
 }
 
+type requiredFact struct {
+	boxFact
+	pattern *regexp.Regexp
+}
+
 var boxFacts = []boxFact{
 	{"recipe", "verified", "the session's container doesn't match the stack's recipe"},
 	{"own-network-only", "true", "the session's container is attached to networks besides its own"},
@@ -43,6 +49,24 @@ var boxFacts = []boxFact{
 	{"privileged", "false", "the session's container is privileged"},
 	{"cap-add", "none", "the session's container was given capabilities"},
 	{"runtime-ready", "true", "the container runtime SF_BOX_RUNTIME asks for isn't installed in Docker"},
+}
+
+var dockerSeccompFact = regexp.MustCompile(`^seccomp=sha256:[0-9a-f]{64}$`)
+
+func boxFactsFor(kind BoxKind) []requiredFact {
+	out := make([]requiredFact, 0, len(boxFacts)+2)
+	for _, f := range boxFacts {
+		if f.key == "cap-add" && kind.Docker() {
+			f = boxFact{"cap-add", "SETGID,SETUID", "the session's container wasn't given exactly the capabilities Docker needs"}
+		}
+		out = append(out, requiredFact{boxFact: f})
+	}
+	if !kind.Docker() {
+		return append(out, requiredFact{boxFact: boxFact{"docker", "off", "the session's container is set up for Docker, which the engine didn't ask for"}})
+	}
+	return append(out,
+		requiredFact{boxFact: boxFact{"docker", "on", "the session's container isn't set up for Docker, which the engine asked for"}},
+		requiredFact{boxFact: boxFact{"security-opt", "seccomp=sha256:", "the session's container doesn't run under the Docker box's seccomp profile alone"}, pattern: dockerSeccompFact})
 }
 
 func failedCheck(parts []string) level.Observation {
@@ -63,7 +87,7 @@ func factsOf(list []string) map[string]string {
 	return out
 }
 
-func BoxFactProblems(info BoxInfo) []string {
+func BoxFactProblems(info BoxInfo, kind BoxKind) []string {
 	var parts []string
 	if info.State != "running" {
 		parts = append(parts, "the box helper reports the session's container as "+clip(info.State, 40))
@@ -72,9 +96,13 @@ func BoxFactProblems(info BoxInfo) []string {
 	if _, missing := facts["network"]; missing {
 		parts = append(parts, "the session's network is missing")
 	}
-	for _, f := range boxFacts {
+	for _, f := range boxFactsFor(kind) {
 		got, ok := facts[f.key]
-		if ok && got == f.want {
+		if f.pattern != nil {
+			if ok && f.pattern.MatchString(got) {
+				continue
+			}
+		} else if ok && got == f.want {
 			continue
 		}
 		why := f.why
@@ -180,7 +208,12 @@ func (d *Dispatcher) boxCheck(ctx context.Context, box string, listed map[string
 	if !ok {
 		return failedCheck([]string{"the box helper doesn't list the session's container"})
 	}
-	parts := BoxFactProblems(info)
+	var parts []string
+	if kind, err := d.recordedKind(box); err != nil {
+		parts = append(parts, "the engine couldn't read which kind of container the session runs in")
+	} else {
+		parts = BoxFactProblems(info, kind)
+	}
 	if k, has := d.cfg.Routes.Info(box); !has || k.Subnet != info.Subnet || k.Agent != info.Agent {
 		parts = append(parts, "the session's container isn't on the network the engine routes it through")
 	}
