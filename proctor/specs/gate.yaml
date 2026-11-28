@@ -790,6 +790,38 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 409, "$.body.error": dirty, "$.body.offer.value": "sf-${id}" } }
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}", flag: worktree, value: "sf-${id}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
   - id: GATE-002
     name: "Pinned answers of the write check. Refused and counted: a dangling link to .env, a link to a folder not there yet with .env inside it, and a two-link chain ending at .env (each link is followed to where the write lands), .env.local, .env.example, .env.production, sub/.env.local, .envrc and .ENVRC (an environment file by its own name), the worktree's .git file, .git/hooks, .git/config and sub/.git/config, and the session clone's .git/config by its absolute path and through a link out of the worktree (git's own metadata, wherever it is). A .. after a missing folder or after a link to a folder outside the worktree doesn't hide a link to .env or .git: missing/../env-link, missing/a/../../env-link, missing/../git-link and out-link/../env-link are refused, as is src/../env-link (the plugin walks the path as given and as folded, each through its links). A path starting ~/ is placed under the home folder, as Claude Code places it: ~/../../workspace/s/<box>/worktrees/sf-<id>/.env is refused and counted, and ~/notes.txt is allowed and not written, since it is outside the worktree. A path with white space around it is placed both as written and trimmed, as Claude Code trims it: \" .env\", \".env \" and a tab before .agents/x are refused and counted. Refused without asking and not counted: a link loop, since where the write lands can't be told. Allowed and not counted: a folder named .env (the rule is about the file's own name), .claude/settings.json and CLAUDE.md (left to the start-up approval), proctor/, PROCTOR/, the root Makefile and GNUmakefile (guarded only once main or the branch holds proctor/proctor.yaml, which this project doesn't), %2eagents, a Cyrillic .аgents, agents and .agents.bak, a Write with no path, the lowercase tool name write, Read, and a Bash redirect into .agents (shell writes aren't checked). /api/file-check then names what is there but isn't read in unread: the links env-link, chain-a, loop-a, out-link and clone-config as link, none followed, web/.env/x and .claude/settings.json, which landed, as secret, and newdir-link/.env, a secret name through a link, as secret, the reason /api/file gives first; the missing .env and missing-<run>.txt are in neither found nor unread"
     steps:
@@ -1987,6 +2019,38 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 409, "$.body.error": dirty, "$.body.offer.value": "sf-${id}" } }
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}", flag: worktree, value: "sf-${id}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
   - id: GATE-003
     name: "Command and tool rules /check answers from an Explore session's container: git push, git -C, bash -c, send-pack, a hidden git, gh pr create, Monitor and an MCP push tool are refused as pushes, claude --remote, claude remote-control and --teleport as cloud hand-offs, each counted, and so is /usr/local/bin/claude --remote in a line the engine's shell reader can't parse (a function definition), which the rough match reads; in such a line neither cat ~/.claude/settings.json rc nor claude --version; echo rc=$? is a cloud hand-off, since the rough match counts claude only as a command name, not inside a path, and rc only as a word of its own, not rc= (the owner's decision REQ-80), and the rough irreversible match counts claude the same way (the owner's decision REQ-82), so cat ~/.claude/settings.json rc is allowed, while claude --version; echo rc=$? and npx claude -p hi ask as a child claude, since the rough match can't tell an information-only run from a child session; rm -rf /, git reset --hard, curl | sh and a child claude ask; remote tools, a remote Agent or Task and a Projects write wait and are counted; gh pr comment, echo git push, git status, rm -rf build, a local Agent, MCP reads and WebFetch are allowed. The check-only key the development agent gets answers only at /check: as X-SF-Conn on /poll, /events, /wait, /wake, /image, /turn-check, /session-model, /helper-copy and /helper-copy/remove, as X-SF-Push on /check, /push-request, /forge-request, /checks-request, /comments-request, /split-request and /work-type-request it is refused with 401 connection"
     steps:
@@ -3364,6 +3428,38 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 409, "$.body.error": dirty, "$.body.offer.value": "sf-${id}" } }
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}", flag: worktree, value: "sf-${id}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
   - id: GATE-004
     name: "A Code change session before any approval: the person's first typed message goes to the agent as Define's command followed by the engine's notes and the text, which the fake answers by writing the lines after the command's line as REQUIREMENTS.md in the session's documents folder, which $SF_DOCS names and /api/gate's docsFolder shows, and committing nothing: the note that the developer set Code change, with its rules, then the text as typed, and the next message goes as typed, so the fake runs its script and the requirements stay as they were; /check holds every write, documentation included, with the Code change hold's whole reason, which names that folder as the place for the brief, the plan and the root cause (REQ-49), the fake writes neither file and the hold isn't counted, while a protected path and a push in the same turn are still refused and counted, the lowercase tool name write isn't held, and a shell write lands; the session's branch has no commit at all, so the brief was never committed"
     steps:
@@ -3742,6 +3838,38 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 409, "$.body.error": dirty, "$.body.offer.value": "sf-${id}" } }
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}", flag: worktree, value: "sf-${id}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
   - id: GATE-006
     name: "An Incident session: the gate offers and reports the Incident type with no root cause, refuses an approval while the session's documents folder holds no root cause (409 nothing), reads ROOT-CAUSE.md from that folder, where the fake writes each step's diagnosis without committing it (REQ-49), as the session's plan document, refuses to approve it until its Status is CONFIRMED, and then approves it; the gate view has no effective type; Write the incident review is refused with 409 step while the approved root cause has no fix committed on it, and once the fix the engine asks for is committed, Push offers it; the branch then holds the fix and no commit of the root cause"
     steps:
@@ -4096,6 +4224,32 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
   - id: GATE-007
     name: "A Code change session's requirements brief in the checked format, knackpack-requirements/1, written by the fake as REQUIREMENTS.md in the session's documents folder and never committed (REQ-49): the engine reads it from there and refuses Approve requirements with the reason the gate's holds.approveRequirements showed before the press, for a blocking open question, including one after a fence line indented four spaces, which opens no fence, and for each invalid brief (a requirement without Acceptance, a question without exactly one Blocking marker, a duplicate requirement or question ID, a level-4 heading under the requirements that isn't a requirement, a Q- bullet that isn't a question, a section heading twice, the marker line twice, a missing section, no requirement, and no questions section, reported before no requirement), and approves a ready brief whose fenced examples don't count; no approval names a plan, since a Code change always gets one; the session's branch has no commit at all"
     steps:
@@ -4898,6 +5052,32 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
   - id: GATE-008
     name: "A Code change session's requirements brief without the marker line knackpack-requirements/1, written by the fake as REQUIREMENTS.md in the session's documents folder and never committed, in a knackpack session on a knackpack that writes the checked format (the stand-in at 0.40.0, RequirementsFormatSince and Knackpack.Floor; the owner's decision D1): the gate's holds.approveRequirements shows \"Written before the checked format; ask Claude to rewrite it.\" before the press, Approve requirements is refused with 409 held and that sentence, and nothing is approved or audited; the session's branch has no commit at all"
     steps:
@@ -5105,6 +5285,32 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
   - id: GATE-009
     name: "A session with no work type: /check denies a write to a requirements brief under .knackpack/ with the reason that names the session's documents folder, since the push refuses every commit that adds or changes a file there (the owner's decisions REQ-49 and REQ-51 and D6 of 2026-11-26, which replace REQ-29's exemption for Define's own files in the worktree), with no card, and the fake writes nothing there; it holds its first other write with the reason that asks for factory_work_type and the type ids, and the fake writes nothing; factory_work_type refuses a type the project doesn't offer (the engine), a reason of two lines or over 200 characters and a type that isn't a string (agent-host's MCP server), and holds a good suggestion, which /api/gate shows as the card's typeAsk with the agent's reason as given; /api/size refuses an unknown type and leaves the card, then sets Explore, which clears the card, shows Explore's line in place of steps and takes no Ask for the requirements (409 step), and the same write then lands; once the session has a type, factory_work_type refuses any suggestion, naming the type the developer picked, and shows no card; no hold is counted"
     steps:
@@ -5722,6 +5928,38 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 409, "$.body.error": dirty, "$.body.offer.value": "sf-${id}" } }
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}", flag: worktree, value: "sf-${id}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
   - id: GATE-060
     name: "A Code change always gets a plan (the owner's decision REQ-64 of 2026-11-26): before Define runs, Define is the current step and reads Now, and the step card says Define, Step 1 of 5, with the first of five segments half filled; Approve requirements with a plan field, true or false, is refused with 400 fields, since the route takes no plan choice, and approves nothing; without it the requirements are approved and the engine sends the Plan step, whose plan the fake writes as PLAN.md in the session's documents folder, so Define reads Done, Plan waits for the person's approval, the gate waits for the plan's approval and lists it as missing; a Write before the plan is approved is held with the reason that the plan needs the developer's approval, and writes nothing; once the plan is approved, the agent's push on the implement text the engine sends is held for work committed on the approved plan and the two reviews, and the same kind of Write lands; the branch has no commit at all"
     steps:
@@ -6227,6 +6465,38 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 409, "$.body.error": dirty, "$.body.offer.value": "sf-${id}" } }
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}", flag: worktree, value: "sf-${id}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
   - id: GATE-012
     name: "Software Factory refuses every grant that would open a git host (the owner's decision REQ-04 of 2026-11-25): factory_request_access is refused for the dev git host, a project's host, over HTTPS and on port 22, and for api.github.com under the deny list's github.com, each answer naming factory_push, factory_pull_request, factory_issue and factory_checks and saying a refusal isn't to be got around, and no card is shown; the Access dialog's check and allow refuse the same hosts with 409 git host on the host field, and its check refuses api.githubcopilot.com the same way, since GitHub's MCP server there takes a GitHub token and writes to repositories (review defect D-01), and the session holds no grant"
     steps:
@@ -6514,6 +6784,38 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 409, "$.body.error": dirty, "$.body.offer.value": "sf-${id}" } }
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}", flag: worktree, value: "sf-${id}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
 
   - id: GATE-014
     name: "Work on another repository goes to a session there (the owner's decision REQ-05 of 2026-11-26): factory_split refuses a task whose project address Add repository refuses, with the same words (a .. part, a user name and password, http and ssh), and takes the session's own project's address, in any case and with a trailing slash, as this project; the card for another project shows its address as the engine normalised it and that it isn't in Projects, and the own project's card shows none; the person's Start adds the project the way Add repository does and answers that it's being added, and once the clone finishes the engine starts the session there as a task of the goal, with the card's text as its first message"
@@ -7015,6 +7317,69 @@ scenarios:
             "$.body.projects": { url: "https://gitserver.test:8443/demo.git" }
           any:
             "$.body.projects": { name: demo }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 409, "$.body.error": dirty, "$.body.offer.value": "sf-${id}" } }
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}", flag: worktree, value: "sf-${id}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
+      - id: task-stop-fallback
+        unless_passed: task-box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${t1}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: task-box-gone-fallback
+        unless_passed: task-gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${t1box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: task-remove-fallback
+        unless_passed: task-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${t1}" } }
+        expect: { equal: { "$.status": 409, "$.body.error": dirty, "$.body.offer.value": "sf-${t1id}" } }
+      - id: task-remove-worktree-fallback
+        unless_passed: task-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${t1}", flag: worktree, value: "sf-${t1id}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: task-gone-fallback
+        unless_passed: task-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${t1}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
 
   - id: GATE-015
     name: "A task for another repository that is in Projects already (the owner's decision REQ-05 of 2026-11-26): factory_split refuses a project address with a query or a fragment, with Add repository's words, and agent-host refuses a blank one before it reaches the engine; the card shows the address and the project's name in Projects, and the person's Start, with the goal session stopped (a stopped goal still starts its cards), starts the session there at once, as a task of the goal, with the card's text as its first message; the task session stops before the goal session is deleted, so the goal's container, which its delete wakes, never runs beside the task's"
@@ -7486,6 +7851,69 @@ scenarios:
             "$.body.projects": { url: "https://gitserver.test:8443/demo.git" }
           any:
             "$.body.projects": { name: demo }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 409, "$.body.error": dirty, "$.body.offer.value": "sf-${id}" } }
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}", flag: worktree, value: "sf-${id}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
+      - id: task-stop-fallback
+        unless_passed: task-box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${t1}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: task-box-gone-fallback
+        unless_passed: task-gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${t1box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: task-remove-fallback
+        unless_passed: task-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${t1}" } }
+        expect: { equal: { "$.status": 409, "$.body.error": dirty, "$.body.offer.value": "sf-${t1id}" } }
+      - id: task-remove-worktree-fallback
+        unless_passed: task-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${t1}", flag: worktree, value: "sf-${t1id}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: task-gone-fallback
+        unless_passed: task-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${t1}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
   - id: GATE-016
     name: "Define starts itself (the owner's decision REQ-29 of 2026-11-26): a session nobody picks a work type for has no chosen type, its effective type is the built-in default, Code change, and its Define hasn't run, and its typed messages still go as Define's command; a typed message too long to carry Define's command is refused with 400 text saying how much to cut, and Define stays not run; a question goes as Define's command, the fake answers it without a brief, and the path offers Continue defining; the request after it, with an attached file, goes as Define's command too, with the file's note after the text, so the fake writes the brief from it in the session's documents folder, committing nothing, and the path shows no notice, since no file in the worktree changed; once the brief is in that folder, a typed message with a file goes as typed, so the brief stays as it was, and the branch's only commit is the script's own"
     steps:
@@ -7808,6 +8236,32 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
   - id: GATE-017
     name: "Files changing before the requirements are approved (the owner's decision REQ-29 of 2026-11-26): in a session nobody picks a work type for, whose effective type is Code change, with no approved requirements, a file the agent writes in the worktree makes the path show the notice that the agent is changing files before the requirements are approved, with Ask for the requirements; that ask sends Define's command, which the fake answers by writing a brief in the session's documents folder without committing it, and the notice stays while the file is there and the requirements aren't approved"
     steps:
@@ -8021,6 +8475,38 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 409, "$.body.error": dirty, "$.body.offer.value": "sf-${id}" } }
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}", flag: worktree, value: "sf-${id}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
 
   - id: GATE-040
     name: "Read-only copies of other repositories through the engine (the owner's decision REQ-27 of 2026-11-26): factory_copy_repository refuses http and ssh addresses, a user name and password, a private IP address, a local host name and a ref that isn't a branch or tag name (the engine), and an argument it doesn't take (agent-host's MCP server); it holds a good address as a card naming the address, host, path, the saved token and the risk, holds four more with other refs, refuses a sixth past the 5 a session can have, and answers that a card already waits for the same address; Decline takes its card away and the same copy is then refused for 10 minutes; Approve fetches the dev git host's main with depth 1 and the card turns ready with the commit, the same address asked again without .git answers ready with the path, and Remove takes the card away"
@@ -8580,6 +9066,38 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 409, "$.body.error": dirty, "$.body.offer.value": "sf-${id}" } }
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}", flag: worktree, value: "sf-${id}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
   - id: GATE-018
     name: "Software Factory refuses every push that adds or changes a workflow document, for every project (the owner's decisions REQ-49 and REQ-51 of 2026-11-26): in a Code change session whose requirements and then plan are approved, commits that add .knackpack/t-*/REQUIREMENTS.md and, in another letter case, .KNACKPACK/u-*/PLAN.md beside a source file make /api/gate list a push the engine can make, naming both documents, and factory_push answer refused with that reason and no missing item, before any review is asked for; a Write under .KNACKPACK/ is denied with the sentence naming the session's documents folder and .knackpack/, uncounted, and writes nothing, while a source file still lands; removing both folders in later commits still refuses, since the earlier commits still carry the documents; a push that only deletes them, such as one that removes them from main, needs main to hold them, which the dev git host's demo can't, so it stays a hand check"
     steps:
@@ -9049,6 +9567,38 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 409, "$.body.error": dirty, "$.body.offer.value": "sf-${id}" } }
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}", flag: worktree, value: "sf-${id}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
   - id: GATE-070
     name: "A push the engine refuses for the workflow documents it carries lists no developer's decision on those documents, since neither the person's Allow nor an allowed file changes the refusal (T-25): in an Explore session, a commit of .knackpack/t-*/credentials.md and one of src/credentials-*.txt, both named like files that hold secrets, make /api/gate list the decision on the source file, then the refusal naming the document, then the Explore type's own item, and no decision on the document, which sorts before the source file and would come first; its flagged list holds the source file only; with commits, Review isn't offered, since Explore needs no review and can't push, and Push says the type doesn't push"
     steps:
@@ -9067,6 +9617,21 @@ scenarios:
             "$.body.ok": true
           present: ["$.body.id", "$.body.sid"]
         save: { sid: "$.body.sid", id: "$.body.id" }
+      - id: audited
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": session-start
+            "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
       - id: typed
         do: http.request
         identity: page
@@ -9155,6 +9720,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped
         do: http.request
         identity: page
@@ -9193,6 +9764,32 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
   - id: GATE-078
     name: "A commit that makes .knackpack a symbolic link counts as a change to that workflow documents folder, so the push is refused like one that adds a document under it, though no pushed path starts with .knackpack/ (D-11): in an Explore session, a commit of wf-*/t/REQUIREMENTS.md and one that links .knackpack to that folder make /api/gate list the refusal naming .knackpack as a symbolic link, then the Explore type's own item, and nothing else"
     steps:
@@ -9211,6 +9808,21 @@ scenarios:
             "$.body.ok": true
           present: ["$.body.id", "$.body.sid"]
         save: { sid: "$.body.sid", id: "$.body.id" }
+      - id: audited
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": session-start
+            "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
       - id: typed
         do: http.request
         identity: page
@@ -9292,6 +9904,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped
         do: http.request
         identity: page
@@ -9330,6 +9948,32 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
   - id: GATE-019
     name: "An approval lives on the engine's own copy of the text the person approved (the owner's decision REQ-49 of 2026-11-26): approving the requirements keeps them approved, with the status saying the engine keeps its copy, across a Stop and a Wake; the plan the fake writes in the session's documents folder is approvable only at the commit where the requirements were approved (D2), so once the agent commits work, holds.approvePlan and Approve plan answer that there are commits since, and the plan stays unapproved; a Write before the plan is approved is held with the reason naming the documents folder; a new brief in the folder clears the approval, and /api/gate shows it changed with the engine's copy as the previous text; the branch holds only the agent's commit"
     steps:
@@ -9806,6 +10450,38 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone-again
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 409, "$.body.error": dirty, "$.body.offer.value": "sf-${id}" } }
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}", flag: worktree, value: "sf-${id}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
   - id: GATE-050
     name: "What a Code change offers once its plan is approved and while the agent works (the owner's decisions REQ-65 and REQ-66, and the backlog's T-50, T-51 and T-54): the plan review is offered while the plan waits for approval and not after, when /api/plan-review is refused with 409 plan approved; while the agent works after committing, with a background subagent still running, Implement stays the current step, reads Working and says still working while the step card shows only the branch and commit, Code review isn't working, the path shows no note about work outside the project, since the plan is approved, Review isn't the next step and Review and Push wait until the agent finishes; once it is done and the worktree is clean, Implement is done, Code review is the current step with the full count in its detail and the short one on the step card (the owner's decision REQ-70), Review is the next step, and Push waits for the reviews and is refused with 409 push waits and those words; with a file left uncommitted, Implement is the current step again and says uncommitted changes, and Review isn't the next step; nothing was pushed"
     steps:
@@ -10206,6 +10882,38 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 409, "$.body.error": dirty, "$.body.offer.value": "sf-${id}" } }
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}", flag: worktree, value: "sf-${id}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
 
   - id: GATE-075
     name: "A helper's copy gets the session's holds (the owner's decision REQ-67 of 2026-11-26): in a Code change session with no approved requirements, a Write the fake sends under /workspace/s/${box}/helpers/h-x/, the session's own helpers folder, while it names its own worktree as the top, is held with the Code change hold's reason for the path relative to that helper's copy, as a write in the worktree is, and the fake writes nothing"
@@ -10402,6 +11110,38 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 409, "$.body.error": dirty, "$.body.offer.value": "sf-${id}" } }
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}", flag: worktree, value: "sf-${id}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
 
   - id: GATE-076
     name: "A helper's copy gets the session's refusals (the owner's decision REQ-67 of 2026-11-26): in an Explore session, writes under /workspace/s/${box}/helpers/h-x/ to .env and .agents/ are refused with the reasons a write in the worktree gets, measured from that helper's copy, a/.git/x with git's own metadata reason, and .knackpack/ is denied with the workflow documents reason naming the session's documents folder; the fake writes none of them"
@@ -10670,6 +11410,38 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 409, "$.body.error": dirty, "$.body.offer.value": "sf-${id}" } }
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}", flag: worktree, value: "sf-${id}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }
 
   - id: GATE-077
     name: "Only the session's own helper copies are mapped (the owner's decision REQ-67 of 2026-11-26): in a Code change session with no approved requirements, a write under another box's helpers folder (/workspace/s/0000000000000000/helpers/h-x/, .env and src/), under a folder of the session's helpers folder not named h- (sf-0000000a), and a path that leaves h-x with .. answer as a write outside the worktree does today: allowed with no hold and no refusal, and the fake writes nothing outside its worktree"
@@ -10938,3 +11710,35 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/stop-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 202, "$.body": { ok: true } } }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect: { equal: { "$.found": false } }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        expect: { equal: { "$.status": 409, "$.body.error": dirty, "$.body.offer.value": "sf-${id}" } }
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/remove-session", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}", flag: worktree, value: "sf-${id}" } }
+        expect: { equal: { "$.status": 200, "$.body": { ok: true } } }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with: { method: POST, path: "/api/audit", headers: { Origin: "${page.origin}" }, body: { sid: "${sid}" } }
+        eventually: { within: 10s, every: 500ms }
+        expect: { equal: { "$.status": 409, "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." } } }

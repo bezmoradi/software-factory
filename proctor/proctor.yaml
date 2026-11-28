@@ -48,6 +48,13 @@ relations:
   - act: { driver: http, target: /api/verify }
     shows:
       - { driver: docker, target: "container/sf-proctor-verify-{}" }
+invariants:
+  - id: no-session-left
+    do: docker.volumes
+    with: { labels: { dev.software-factory.stack: sf-proctor }, has_labels: [dev.software-factory.box] }
+    eventually: { within: 5s, every: 1s }
+    expect:
+      equal: { "$.count": 0 }
 identities:
   page:
     type: bearer
