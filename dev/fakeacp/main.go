@@ -549,6 +549,8 @@ func scripted(id json.RawMessage, text string) bool {
 			growFor(callID, value)
 		case "say":
 			chunk(value + "\n")
+		case "mode":
+			update(map[string]any{"sessionUpdate": "current_mode_update", "currentModeId": value})
 		case "done":
 			done = true
 		default:

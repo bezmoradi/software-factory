@@ -460,7 +460,7 @@ tables:
       - ["copies_remove_unknown", "/api/copies", { op: remove, sid: "00000000-0000-4000-8000-000000000000", card: "0123456789abcdef0123456789abcdef" }, "card", "That copy isn't there any more."]
 
   - id: FLD-T13
-    name: "Software Factory refuses every credential, preset and preset risk that would open a git host, naming the field, since the engine is the only way to a git host (the owner's decision REQ-04 of 2026-11-25): a credential bound to the dev git host, a project's host, to api.github.com under the deny list's github.com, to ssh.github.com on port 22, to .github.com, or to an ordinary host and the dev git host together; a preset or a preset's risk for the dev git host over HTTPS or on port 22, or for api.github.com"
+    name: "Software Factory refuses every credential, preset and preset risk that would open a git host, naming the field, since the engine is the only way to a git host (the owner's decision REQ-04 of 2026-11-25): a credential bound to the dev git host, a project's host, to api.github.com under the deny list's github.com, to ssh.github.com on port 22, to .github.com, to an ordinary host and the dev git host together, to api.githubcopilot.com, GitHub's MCP server, which takes a GitHub token and writes to repositories, or to a GitHub Enterprise Cloud host under ghe.com; a credential bound to an ordinary host whose token value, variable or file contents is shaped like a GitHub or GitLab token, on the field that holds it (review defect D-01); a preset or a preset's risk for the dev git host over HTTPS or on port 22, or for api.github.com"
     do: http.request
     identity: page
     with:
@@ -481,9 +481,62 @@ tables:
       - ["git_credential_ssh_port", { op: save, credential: { name: proctor-git, type: token, bound: "ssh.github.com:22", variable: PROCTOR_TOKEN, value: proctor } }, "bound", "Holds a git host: only Software Factory reaches it."]
       - ["git_credential_wildcard", { op: save, credential: { name: proctor-git, type: token, bound: ".github.com", variable: PROCTOR_TOKEN, value: proctor } }, "bound", "Holds a git host: only Software Factory reaches it."]
       - ["git_credential_one_of_two", { op: save, credential: { name: proctor-git, type: token, bound: "registry.example.org, gitserver.test", variable: PROCTOR_TOKEN, value: proctor } }, "bound", "Holds a git host: only Software Factory reaches it."]
+      - ["git_credential_copilot", { op: save, credential: { name: proctor-git, type: token, bound: "api.githubcopilot.com", variable: PROCTOR_TOKEN, value: proctor } }, "bound", "Holds a git host: only Software Factory reaches it."]
+      - ["git_credential_ghe", { op: save, credential: { name: proctor-git, type: token, bound: "proctor.ghe.com", variable: PROCTOR_TOKEN, value: proctor } }, "bound", "Holds a git host: only Software Factory reaches it."]
+      - ["git_credential_token_value", { op: save, credential: { name: proctor-git, type: token, bound: "registry.example.org", variable: PROCTOR_TOKEN, value: "github_pat_000000000000000000000000000000000000000000000000000000000000" } }, "value", "Holds a git host token: only Software Factory reaches it."]
+      - ["git_credential_vars_value", { op: save, credential: { name: proctor-git, type: vars, bound: "registry.example.org", vars: "PROCTOR_A=proctor\nPROCTOR_B=github_pat_000000000000000000000000000000000000000000000000000000000000" } }, "vars", "Holds a git host token: only Software Factory reaches it."]
+      - ["git_credential_file_contents", { op: save, credential: { name: proctor-git, type: file, bound: "registry.example.org", path: ".config/proctor/token", mode: "0600", contents: "token=github_pat_000000000000000000000000000000000000000000000000000000000000\n" } }, "contents", "Holds a git host token: only Software Factory reaches it."]
       - ["git_preset_host", { op: preset-save, preset: { name: proctor-git, host: gitserver.test, scope: session, expires: hour, project: demo } }, "host", "A git host: only Software Factory reaches it."]
       - ["git_preset_port", { op: preset-save, preset: { name: proctor-git, host: gitserver.test, port: 22, scope: session, expires: hour, project: demo } }, "host", "A git host: only Software Factory reaches it."]
       - ["git_preset_risk_api_host", { op: preset-check, preset: { name: proctor-git, host: api.github.com, scope: project, expires: never, project: demo } }, "host", "A git host: only Software Factory reaches it."]
+
+  - id: FLD-T42
+    name: "Saving a credential under a variable name or a home path that git or a model's sign-in reads is refused with 400 on that field, with words saying who reads it: GITHUB_TOKEN, GH_TOKEN and any GIT_ variable, which git and its tools pick up by themselves, and ~/.git-credentials and ~/.config/gh, which they read, since Software Factory is the only way to a git host (review defect D-01); AWS_BEARER_TOKEN_BEDROCK and GOOGLE_APPLICATION_CREDENTIALS, which Claude Code signs in to Bedrock and Vertex with, since Software Factory never holds a model credential (review defect D-14)"
+    do: http.request
+    identity: page
+    with:
+      method: POST
+      path: "/api/credentials"
+      headers: { Origin: "${page.origin}" }
+      body: "${row.body}"
+    expect:
+      equal:
+        "$.status": 400
+        "$.headers.content-type": ["application/json; charset=utf-8"]
+        "$.body": { error: "${row.field}", field: "${row.field}", message: "${row.message}" }
+    no_state_check: "refused with 400 by checkVariable or checkHomePath inside Grants.checkCredential before SaveCredential reads or writes the credentials file, so the route changed nothing; /api/credentials isn't a declared read, since its op decides read or write"
+    waive: { FIX-05: { rows: [named_gh_token_vars], reason: "vars is both the fixed credential type the row sends and the field the engine names in its refusal; the refusal is built from the request alone, before SaveCredential reads or writes the credentials file, so no earlier run's data can make it match" } }
+    columns: ["case", "body", "field", "message"]
+    rows:
+      - ["named_github_token", { op: save, credential: { name: proctor-named, type: token, bound: "registry.example.org", variable: GITHUB_TOKEN, value: proctor } }, "variable", "Needs another name; git tools read GITHUB_TOKEN."]
+      - ["named_gh_token_vars", { op: save, credential: { name: proctor-named, type: vars, bound: "registry.example.org", vars: "PROCTOR_A=proctor\nGH_TOKEN=proctor" } }, "vars", "Needs another name; git tools read GH_TOKEN."]
+      - ["named_git_prefix", { op: save, credential: { name: proctor-named, type: token, bound: "registry.example.org", variable: GIT_ASKPASS, value: proctor } }, "variable", "Needs a name that doesn't start with GIT_; git reads those."]
+      - ["named_git_credentials", { op: save, credential: { name: proctor-named, type: file, bound: "registry.example.org", path: ".git-credentials", mode: "0600", contents: "proctor\n" } }, "path", "Needs another path; git tools read ~/.git-credentials."]
+      - ["named_gh_hosts", { op: save, credential: { name: proctor-named, type: file, bound: "registry.example.org", path: ".config/gh/hosts.yml", mode: "0600", contents: "proctor\n" } }, "path", "Needs another path; git tools read ~/.config/gh."]
+      - ["named_bedrock_token", { op: save, credential: { name: proctor-named, type: token, bound: "registry.example.org", variable: AWS_BEARER_TOKEN_BEDROCK, value: proctor } }, "variable", "Claude Code signs in with AWS_BEARER_TOKEN_BEDROCK."]
+      - ["named_google_vars", { op: save, credential: { name: proctor-named, type: vars, bound: "registry.example.org", vars: "GOOGLE_APPLICATION_CREDENTIALS=proctor" } }, "vars", "Claude Code signs in with GOOGLE_APPLICATION_CREDENTIALS."]
+
+  - id: FLD-T43
+    name: "Saving a credential bound to a model's API is refused with 409 model credential on bound, since Software Factory never holds a model credential (review defect D-14): Bedrock's runtime in a region, Vertex AI's regional endpoint, and the wildcard .amazonaws.com, which covers every Bedrock host; the same refusal holds for an Anthropic API key or Claude Code token in the value, which names no field"
+    do: http.request
+    identity: page
+    with:
+      method: POST
+      path: "/api/credentials"
+      headers: { Origin: "${page.origin}" }
+      body: "${row.body}"
+    expect:
+      equal:
+        "$.status": 409
+        "$.headers.content-type": ["application/json; charset=utf-8"]
+        "$.body": "${row.answer}"
+    no_state_check: "refused with 409 by modelRefusal or the model-credential check inside Grants.checkCredential before SaveCredential reads or writes the credentials file, so the route changed nothing; /api/credentials isn't a declared read, since its op decides read or write"
+    columns: ["case", "body", "answer"]
+    rows:
+      - ["model_bedrock_runtime", { op: save, credential: { name: proctor-model, type: token, bound: "bedrock-runtime.us-east-1.amazonaws.com", variable: PROCTOR_TOKEN, value: proctor } }, { error: "model credential", field: bound, message: "bedrock-runtime.us-east-1.amazonaws.com reaches a model." }]
+      - ["model_vertex", { op: save, credential: { name: proctor-model, type: token, bound: "us-east5-aiplatform.googleapis.com", variable: PROCTOR_TOKEN, value: proctor } }, { error: "model credential", field: bound, message: "us-east5-aiplatform.googleapis.com reaches a model." }]
+      - ["model_aws_wildcard", { op: save, credential: { name: proctor-model, type: token, bound: ".amazonaws.com", variable: PROCTOR_TOKEN, value: proctor } }, { error: "model credential", field: bound, message: ".amazonaws.com reaches a model." }]
+      - ["model_anthropic_value", { op: save, credential: { name: proctor-model, type: token, bound: "registry.example.org", variable: PROCTOR_TOKEN, value: "sk-ant-proctor" } }, { error: "model credential", message: "That looks like an Anthropic API key or a Claude Code sign-in token. Software Factory never holds a model credential: sign Claude Code in on the page instead." }]
 
   - id: FLD-T41
     name: "Saving an action whose program is Docker's client, daemon, rootless launcher, runtime, Compose or Buildx, or a tool that sets up namespaces or firewall rules, is refused by its name, by a path in the image and from the session's files alike, since actions run in the session image, which carries Docker for Docker sessions"

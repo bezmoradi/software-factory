@@ -57,9 +57,13 @@ var FieldWords = map[CommitField]string{
 	FieldHeaders:        "other headers",
 }
 
+const gitTokenShapes = `gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,}|glpat-[A-Za-z0-9_-]{20,}`
+
+var gitTokenShape = regexp.MustCompile(`\b(` + gitTokenShapes + `)\b`)
+
 var (
 	flagName = regexp.MustCompile(`(?i)(^|/)([^/]+\.(pem|key|p12|pfx|keystore|jks|tfstate|tfstate\.backup)|id_(rsa|dsa|ecdsa|ed25519)|credentials[^/]*|\.claude/settings\.local\.json)$`)
-	flagText = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-ant-[A-Za-z0-9_-]{20,}|sk-(proj-)?[A-Za-z0-9_-]{32,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36,})\b|\bAIza[0-9A-Za-z_-]{35}`)
+	flagText = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(AKIA[0-9A-Z]{16}|` + gitTokenShapes + `|xox[baprs]-[A-Za-z0-9-]{10,}|sk-ant-[A-Za-z0-9_-]{20,}|sk-(proj-)?[A-Za-z0-9_-]{32,}|npm_[A-Za-z0-9]{36,})\b|\bAIza[0-9A-Za-z_-]{35}`)
 	flagCut  = regexp.MustCompile(`(\b(AKIA[0-9A-Z]*|gh[pousr]_[A-Za-z0-9]*|github_pat_[A-Za-z0-9_]*|xox[baprs]-[A-Za-z0-9-]*|sk-[A-Za-z0-9_-]*|glpat-[A-Za-z0-9_-]*|npm_[A-Za-z0-9]*)|\bAIza[0-9A-Za-z_-]*)$`)
 	flagURL  = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s/?#@:]*:[^\s/?#@]+@[^\s/?#@]`)
 	flagWhy  = map[FlagKind]string{

@@ -5,23 +5,20 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/bezmoradi/software-factory/internal/core/session"
 )
 
 var baseNames = []string{"PATH", "HOME", "LANG", "TERM", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy"}
 
-var keyNames = map[string]bool{
-	"ANTHROPIC_API_KEY": true, "ANTHROPIC_AUTH_TOKEN": true, "CLAUDE_CODE_OAUTH_TOKEN": true,
-	"GOOGLE_APPLICATION_CREDENTIALS": true, "GH_TOKEN": true, "GITHUB_TOKEN": true,
-	"AWS_ACCESS_KEY_ID": true, "AWS_SECRET_ACCESS_KEY": true, "AWS_SESSION_TOKEN": true, "AWS_BEARER_TOKEN_BEDROCK": true,
-	"NODE_OPTIONS": true, "SF_PUSH_TOKEN": true,
-}
+var keyNames = slices.Concat(session.ModelSignInVariables, session.GitTokenVariables, []string{"NODE_OPTIONS", "SF_PUSH_TOKEN"})
 
 var keyLike = regexp.MustCompile(`(?i)(API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|PRIVATE_KEY|ALLOW_ALL)`)
 
 var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 
 func KeyVariable(name string) bool {
-	return keyNames[strings.ToUpper(name)] || keyLike.MatchString(name)
+	return slices.Contains(keyNames, strings.ToUpper(name)) || keyLike.MatchString(name)
 }
 
 func Environment(own []string, pass []string, set map[string]string) []string {

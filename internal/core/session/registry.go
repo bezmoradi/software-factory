@@ -504,7 +504,7 @@ func (r *Registry) Register(g Registration) (Registered, error) {
 	if g.GateKnown {
 		r.lastGate[g.SID] = g.Controlled || g.Restored
 	}
-	r.lastMode[g.SID] = mode
+	r.modeSeen(g.SID, mode)
 	open := map[string]bool{}
 	for i, raw := range g.Cards {
 		if i >= MaxRegisterCards {
@@ -763,7 +763,7 @@ func (r *Registry) apply(c *conn, kind string, ev map[string]any, now time.Time)
 	case "mode":
 		if mode, ok := ev["mode"].(string); ok {
 			c.mode = clip(mode, 40)
-			r.lastMode[c.sid] = c.mode
+			r.modeSeen(c.sid, c.mode)
 			return true
 		}
 	case "control":

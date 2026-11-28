@@ -1072,6 +1072,72 @@
     - file: "internal/core/session/grantrisk.go"
       find: "\t\tif r.Level == RiskLow {\n\t\t\tr.Level = RiskMedium\n\t\t}\n\t\tunknown := "
       replace: "\t\tunknown := "
+- id: CORE-018
+  title: "A credential whose secret is shaped like a GitHub or GitLab token is saved: FLD-T13's token, vars and file rows are accepted instead of refused with 409 git host on value, vars or contents"
+  edits:
+    - file: "internal/core/session/credentials.go"
+      find: "\tif c.holdsGitToken(nil) {\n\t\treturn Credential{}, gitTokenRefusal(c)\n"
+      replace: "\tif false {\n\t\treturn Credential{}, gitTokenRefusal(c)\n"
+- id: CORE-019
+  title: "A credential's variable may be one git's tools read: FLD-T42's GITHUB_TOKEN and GH_TOKEN rows are accepted instead of refused with 400 on variable or vars"
+  edits:
+    - file: "internal/core/session/credentials.go"
+      find: "\tif slices.Contains(GitTokenVariables, name) {\n"
+      replace: "\tif false {\n"
+- id: CORE-020
+  title: "A credential's variable may start with GIT_, which git reads: FLD-T42's GIT_ASKPASS row is accepted instead of refused with 400 on variable"
+  edits:
+    - file: "internal/core/session/credentials.go"
+      find: "\tif strings.HasPrefix(name, gitVariablePrefix) {\n"
+      replace: "\tif false {\n"
+- id: CORE-021
+  title: "A credential's file may be one git's tools read: FLD-T42's ~/.git-credentials and ~/.config/gh rows are accepted instead of refused with 400 on path"
+  edits:
+    - file: "internal/core/session/credentials.go"
+      find: "\tfor _, r := range gitHomePaths {\n"
+      replace: "\tfor _, r := range gitHomePaths[:0] {\n"
+- id: CORE-022
+  title: "A credential's variable may be one Claude Code signs in to a model with: FLD-T42's AWS_BEARER_TOKEN_BEDROCK and GOOGLE_APPLICATION_CREDENTIALS rows are accepted instead of refused with 400 on variable or vars"
+  edits:
+    - file: "internal/core/session/credentials.go"
+      find: "\tif slices.Contains(ModelSignInVariables, name) {\n"
+      replace: "\tif false {\n"
+- id: CORE-023
+  title: "Bedrock's runtime host isn't a model's API, so FLD-T43's credential bound to bedrock-runtime.us-east-1.amazonaws.com is accepted instead of refused with 409 model credential"
+  edits:
+    - file: "internal/core/session/egresshosts.go"
+      find: "(l == \"bedrock\" || strings.HasPrefix(l, \"bedrock-\"))"
+      replace: "(l == \"bedrock\")"
+- id: CORE-024
+  title: "Vertex AI's hosts aren't a model's API, so FLD-T43's credential bound to us-east5-aiplatform.googleapis.com is accepted instead of refused with 409 model credential"
+  edits:
+    - file: "internal/core/session/egresshosts.go"
+      find: "\t\treturn slices.ContainsFunc(labels, func(l string) bool { return l == \"aiplatform\" || strings.HasSuffix(l, \"-aiplatform\") })\n"
+      replace: "\t\treturn false\n"
+- id: CORE-025
+  title: "A wildcard that covers Bedrock isn't refused, so FLD-T43's credential bound to .amazonaws.com is accepted instead of refused with 409 model credential"
+  edits:
+    - file: "internal/core/session/egresshosts.go"
+      find: "\t\treturn wild && !slices.ContainsFunc(parts,"
+      replace: "\t\treturn false && !slices.ContainsFunc(parts,"
+- id: CORE-026
+  title: "The audit records only the first switch to auto mode a session reports, so EVS-097 finds one mode-switch entry instead of two"
+  edits:
+    - file: "internal/core/session/permaudit.go"
+      find: "\tif mode == ModeAuto && (!known || was != ModeAuto) {\n"
+      replace: "\tif mode == ModeAuto && !known {\n"
+- id: CORE-027
+  title: "A credential equal to a saved git host token is saved (the hand check under No grant or credential opens a git host in gate-hand-checks.md: the dev git host's token saved as a credential is accepted instead of refused with 409 git host on value)"
+  edits:
+    - file: "internal/core/session/credentialpage.go"
+      find: "\tif c.holdsGitToken(tokens) {\n\t\tg.mu.Unlock()\n"
+      replace: "\tif c.holdsGitToken(nil) {\n\t\tg.mu.Unlock()\n"
+- id: CORE-028
+  title: "A saved credential that holds a git host token or reaches a model's API stays saved once a host token or the gateway makes it one (the hand check under No grant or credential opens a git host in gate-hand-checks.md: the credential and its grants stay instead of being dropped within 15 seconds)"
+  edits:
+    - file: "internal/core/session/grants.go"
+      find: "\tg.dropRefusedCredentials(ctx, targets)\n"
+      replace: ""
 - id: SESS-001
   title: "Agent files with control characters are accepted"
   edits:
@@ -2276,8 +2342,8 @@
   title: "gitlab.com is no longer a refused git host: a CONNECT to gitlab.com:443 is refused not_allowlisted instead of git_host, and an allowlist naming gitlab.com is accepted"
   edits:
     - file: "internal/adapters/egress/policy.go"
-      find: "var gitHosts = []string{\"github.com\", \"githubusercontent.com\", \"gitlab.com\", \"bitbucket.org\"}"
-      replace: "var gitHosts = []string{\"github.com\", \"githubusercontent.com\", \"bitbucket.org\"}"
+      find: "var gitHosts = []string{\"github.com\", \"githubusercontent.com\", \"githubcopilot.com\", \"ghe.com\", \"gitlab.com\", \"bitbucket.org\"}"
+      replace: "var gitHosts = []string{\"github.com\", \"githubusercontent.com\", \"githubcopilot.com\", \"ghe.com\", \"bitbucket.org\"}"
 - id: EGR-002
   title: "Egress accepts a CONNECT to port 22 as well as 443 (and tunnels it to the host's 443), so CONNECT api.anthropic.com:22 answers 200 instead of 403 port"
   edits:
@@ -2422,6 +2488,24 @@
     - file: "internal/adapters/egress/boxes.go"
       find: "\tfor _, c := range closing {\n\t\t_ = c.Conn.Close()\n\t}"
       replace: "\tfor range closing {\n\t}"
+- id: EGR-013
+  title: "githubcopilot.com is no longer a git host: FLD-T13's credential bound to api.githubcopilot.com is accepted and GATE-012's Access check of it gives a risk card instead of 409 git host, and egress allows a CONNECT to it once granted"
+  edits:
+    - file: "internal/adapters/egress/policy.go"
+      find: "\"githubusercontent.com\", \"githubcopilot.com\", \"ghe.com\","
+      replace: "\"githubusercontent.com\", \"ghe.com\","
+- id: EGR-014
+  title: "ghe.com is no longer a git host: FLD-T13's credential bound to proctor.ghe.com is accepted instead of refused with 409 git host"
+  edits:
+    - file: "internal/adapters/egress/policy.go"
+      find: "\"githubcopilot.com\", \"ghe.com\", \"gitlab.com\""
+      replace: "\"githubcopilot.com\", \"gitlab.com\""
+- id: EGR-015
+  title: "Egress's HTTPS path dials an allowed name that resolves to a git host's address (the hand check under Egress refuses git hosts and IP addresses in gate-hand-checks.md: the CONNECT answers 200 instead of 403 git_host)"
+  edits:
+    - file: "internal/adapters/egress/proxy.go"
+      find: "\t\tif slices.ContainsFunc(addrs, p.grants.known.gitAddress) {\n"
+      replace: "\t\tif false {\n"
 - id: STACK-001
   title: "The default allowlist also names example.org, so every session's agent can reach it through egress (the engine reads the same list, so the sandbox check still passes)"
   edits:

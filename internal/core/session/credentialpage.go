@@ -138,6 +138,15 @@ func (g *Grants) SaveCredential(ctx context.Context, raw Credential) (string, er
 		g.mu.Unlock()
 		return "", credentialsUnread()
 	}
+	tokens, err := g.cfg.HostTokens()
+	if err != nil {
+		g.mu.Unlock()
+		return "", conflict("tokens", "The engine couldn't read its git host tokens, so it saved nothing.")
+	}
+	if c.holdsGitToken(tokens) {
+		g.mu.Unlock()
+		return "", gitTokenRefusal(c)
+	}
 	at := -1
 	if c.ID != "" {
 		at = slices.IndexFunc(g.creds, func(x Credential) bool { return x.ID == c.ID })

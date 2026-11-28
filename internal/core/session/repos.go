@@ -431,6 +431,24 @@ func (c *Repos) GitHosts() []string {
 	return slices.Compact(out)
 }
 
+func (c *Repos) HostTokens() ([]string, error) {
+	hosts, err := c.cfg.Tokens.List()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(hosts))
+	for _, h := range hosts {
+		token, ok, err := c.cfg.Tokens.Token(h.Host)
+		if err != nil {
+			return nil, err
+		}
+		if ok && token != "" {
+			out = append(out, token)
+		}
+	}
+	return out, nil
+}
+
 func hostName(raw string) string {
 	if u, err := url.Parse(raw); err == nil && u.Hostname() != "" {
 		return strings.ToLower(u.Hostname())

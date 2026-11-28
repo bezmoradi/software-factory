@@ -104,6 +104,7 @@ var historyHeads = map[string]map[string]string{
 	AuditPack:                {ResultAdded: "Reviewer pack added", ResultRemoved: "Reviewer pack removed", ResultUsed: "Reviewer pack picked", "": "Reviewer pack changed"},
 	AuditHomeSettings:        {ResultApproved: "Changed agent settings approved", ResultRefused: "Changed agent settings refused, so the session stayed stopped", "": "Changed agent settings"},
 	AuditPermission:          {"": "Permission card answered"},
+	AuditModeSwitch:          {ModeAuto: "Switched to auto mode", "": "Permission mode switched"},
 	AuditPRFollow:            {ResultSent: "News from pull request{n} sent to the agent", ResultWithheld: "News from pull request{n} withheld", ResultNotSent: "News from pull request{n} not sent", ResultDone: "Session marked done after pull request{n} ended", "": "Pull request{n} followed"},
 	AuditPRReady:             {ResultReady: "Pull request{n} marked ready for review", ForgeFailed: "Pull request{n} not marked ready for review", "": "Pull request{n} ready for review"},
 	AuditAssign:              {ForgeFailed: "Not assigned{n} to the token's user", "": "Assigned{n} to the token's user"},
@@ -219,6 +220,7 @@ func historyTone(e AuditEntry) string {
 		push && (e.Result == ForgeHeld || e.PersonReason != ""),
 		e.Result == ResultGrantEnded && e.By == ByEngine,
 		e.Kind == AuditDocker && e.Result == ResultOn,
+		e.Kind == AuditModeSwitch,
 		slices.Contains(historySetAside, e.Kind):
 		return "warn"
 	}

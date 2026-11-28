@@ -6228,7 +6228,7 @@ scenarios:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
   - id: GATE-012
-    name: "Software Factory refuses every grant that would open a git host (the owner's decision REQ-04 of 2026-11-25): factory_request_access is refused for the dev git host, a project's host, over HTTPS and on port 22, and for api.github.com under the deny list's github.com, each answer naming factory_push, factory_pull_request, factory_issue and factory_checks and saying a refusal isn't to be got around, and no card is shown; the Access dialog's check and allow refuse the same hosts with 409 git host on the host field, and the session holds no grant"
+    name: "Software Factory refuses every grant that would open a git host (the owner's decision REQ-04 of 2026-11-25): factory_request_access is refused for the dev git host, a project's host, over HTTPS and on port 22, and for api.github.com under the deny list's github.com, each answer naming factory_push, factory_pull_request, factory_issue and factory_checks and saying a refusal isn't to be got around, and no card is shown; the Access dialog's check and allow refuse the same hosts with 409 git host on the host field, and its check refuses api.githubcopilot.com the same way, since GitHub's MCP server there takes a GitHub token and writes to repositories (review defect D-01), and the session holds no grant"
     steps:
       - id: start
         do: http.request
@@ -6335,6 +6335,20 @@ scenarios:
           path: "/api/access"
           headers: { Origin: "${page.origin}" }
           body: { op: allow, sid: "${sid}", host: api.github.com, scope: project, expires: never, confirmed: true }
+        expect:
+          equal:
+            "$.status": 409
+            "$.headers.content-type": ["application/json; charset=utf-8"]
+            "$.body": { error: "git host", field: host, message: "A git host: only Software Factory reaches it." }
+        no_state_check: "refused with 409 by gitRefusal in Grants.CheckAccess or Grants.AllowAccess before a card is built or makeGrant saves a grant, so nothing changed; /api/access isn't a declared read, since its op decides read or write, and no-grant reads the session's grants after it"
+      - id: check-copilot
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/access"
+          headers: { Origin: "${page.origin}" }
+          body: { op: check, sid: "${sid}", host: api.githubcopilot.com }
         expect:
           equal:
             "$.status": 409

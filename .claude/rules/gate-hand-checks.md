@@ -174,6 +174,42 @@ sf /api/remove-token '{"host":"example.org"}'
 - Restart the engine with a grant, preset, credential or action that opens a git host still in its state folder (as an older engine wrote them): it starts without them, `logs engine 'event=git-host-dropped'` shows one line at info for each, naming its kind, name and host and never a secret, and the files no longer hold them.
 - Docker Desktop's host: `acc x '"op":"check","host":"192.168.65.254","port":7799'` answers 409 `never` with "Never reachable: on one of Software Factory's own networks.", since the engine counts the Docker host's addresses among them, and egress refuses them at the dial whatever its lists hold (`own_network`). On Linux the same holds for the gateway of each network Software Factory's containers are on, not for other bridges' gateways such as `docker0`'s `172.17.0.1`.
 
+**A name that resolves to a git host's address is refused over HTTPS too** (review defect D-12). `GH` is an address `github.com` resolves to from your computer; egress refuses it only if its own lookup of `github.com` got it, so if the first `curl` gets 200, take an address from `logs egress 'host=github.com'` instead. `nip.io` answers any `<address>.nip.io` with that address.
+
+```bash
+GH=$(python3 -I -c 'import socket; print(socket.gethostbyname("github.com"))')
+acc x "\"op\":\"allow\",\"host\":\"$GH.nip.io\",\"scope\":\"session\",\"expires\":\"hour\""; acc x '"op":"allow","host":"example.org","scope":"session","expires":"hour"'
+docker exec "$(ctr x)" curl -sk -o /dev/null -w '%{http_connect} %{http_code}\n' -H 'Host: github.com' "https://$GH.nip.io/"
+docker exec "$(ctr x)" curl -sk -o /dev/null -w '%{http_connect} %{http_code}\n' "https://$(echo "$GH" | tr a-z A-Z).NIP.IO./"
+docker exec "$(ctr x)" curl -sS -o /dev/null -w '%{http_code}\n' https://example.org
+logs egress "event=refused reason=git_host host=$GH.nip.io"
+```
+
+- Both `nip.io` requests fail with `CONNECT tunnel failed, response 403`, each logged `egress event=refused reason=git_host host=<address>.nip.io side=agents`; `example.org` still gets a status from the host.
+
+**A credential that holds a git host token or reaches a model is refused, and one that comes to is deleted** (review defects D-01 and D-14). `make proctor`'s FLD-T13, FLD-T42 and FLD-T43 specify the refusals at save by shape, name, path and host; these need a saved host token, a grant or the gateway, which no specification can change. `x` is the session from above.
+
+```bash
+sf /api/credentials '{"op":"save","credential":{"name":"push-copy","type":"token","bound":"example.org","variable":"EX_TOKEN","value":"sf-dev-gitserver-token"}}'
+sf /api/credentials '{"op":"save","credential":{"name":"later","type":"token","bound":"example.com","variable":"EX_TOKEN","value":"sf-dev-later-token"}}'
+acc x '"op":"allow","credential":"later","scope":"session","expires":"hour","confirmed":true'; acc x '"op":"read"'
+sf /api/save-token '{"host":"example.org","token":"sf-dev-later-token"}'; sleep 16
+sf /api/credentials '{"op":"read"}'; acc x '"op":"read"'; logs engine 'credentials event=dropped'
+sf /api/remove-token '{"host":"example.org"}'
+sf /api/credentials '{"op":"save","credential":{"name":"npm-ci","type":"token","bound":"registry.npmjs.org","variable":"NPM_TOKEN","value":"sf-dev-npm-value"}}'
+sf /api/credentials '{"op":"save","credential":{"name":"kube","type":"file","bound":"k8s.example.org","path":".kube/config","mode":"0600","contents":"apiVersion: v1\n"}}'
+sf /api/credentials '{"op":"save","credential":{"name":"gw","type":"token","bound":"llm.example.com","variable":"EX_TOKEN","value":"sf-dev-ex-value"}}'
+sf /api/stop-session "{\"sid\":\"$(sid x)\"}"; sleep 5; sf /api/egress '{"op":"gateway","url":"https://llm.example.com"}'; sleep 16
+sf /api/credentials '{"op":"read"}'; logs engine 'credentials event=dropped'
+sf /api/credentials '{"op":"save","credential":{"name":"gw","type":"token","bound":"llm.example.com","variable":"EX_TOKEN","value":"sf-dev-ex-value"}}'
+sf /api/egress '{"op":"gateway","url":""}'
+```
+
+- `push-copy`, whose value is the dev git host's token, answers 409 `git host` on `value` with "Holds a git host token: only Software Factory reaches it." (mutant CORE-027); `later` saves, and `read` lists its grant.
+- Within 15 seconds of saving `later`'s value as `example.org`'s token, `later` is gone from the list, its grant is gone from `read`, the session's listing carries in `accessNotes` "Software Factory deleted the credential later and took back its grants: its secret is a git host token, and Software Factory refuses every grant and credential that would open a git host.", the history has the `taken-back` line by the engine, and the engine logs `credentials event=dropped name=later why=git-token` at info, with no secret (mutant CORE-028).
+- `npm-ci` and `kube` save. Within 15 seconds of setting the gateway, `gw` is gone, logged `why=model-api`, and saving it again answers 409 `model credential` on `bound` with "llm.example.com reaches the LLM gateway.". Delete `npm-ci` and `kube` afterwards.
+- Restart the engine with a credential in its state folder that holds a `ghp_` token, or is bound to `bedrock-runtime.us-east-1.amazonaws.com`, or uses `GITHUB_TOKEN` (as an older engine wrote it): it starts without it, its grants, presets and actions, and logs `credentials event=dropped` naming it and why.
+
 **An action whose target becomes a git host doesn't run.** After the check above, with the token removed again. `aid` prints the saved action's id. The fake agent's `factory_action <name>` asks to run it.
 
 ```bash

@@ -349,6 +349,17 @@ func (p *Proxy) connect(ctx context.Context, host string) (net.Conn, int, string
 			return nil, http.StatusForbidden, ReasonPrivateAddress
 		}
 	}
+	if p.grants != nil {
+		if !p.grants.known.wait(ctx) {
+			return nil, http.StatusBadGateway, ReasonResolveFailed
+		}
+		if slices.ContainsFunc(addrs, p.grants.ownNetwork) {
+			return nil, http.StatusForbidden, ReasonOwnNetwork
+		}
+		if slices.ContainsFunc(addrs, p.grants.known.gitAddress) {
+			return nil, http.StatusForbidden, ReasonGitHost
+		}
+	}
 	for _, addr := range addrs {
 		conn, err := p.dialer.DialContext(ctx, "tcp", netip.AddrPortFrom(addr.Unmap(), 443).String())
 		if err == nil {
