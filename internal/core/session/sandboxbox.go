@@ -238,15 +238,15 @@ func (d *Dispatcher) boxCheck(ctx context.Context, box string, listed map[string
 
 func (d *Dispatcher) round(ctx context.Context) {
 	d.retryStops(ctx)
-	d.sweepLeftovers(ctx)
-	d.dropPending(false)
 	var listed map[string]BoxInfo
 	listErr := errors.New("the engine has no box helper")
 	if d.boxed() {
 		if listed, listErr = d.listBoxes(ctx); listErr == nil {
 			d.pruneRoutes(listed)
+			d.sweepLeftovers(ctx, listed)
 		}
 	}
+	d.dropPending(false)
 	st := d.check(ctx)
 	if d.cfg.Sandbox == nil || st.Observation.Event != level.CheckPassed {
 		return

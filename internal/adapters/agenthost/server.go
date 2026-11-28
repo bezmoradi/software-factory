@@ -180,7 +180,7 @@ func New(cfg Config) (*Server, error) {
 		}
 		writeDockerConfig(cfg.Environ, log)
 		s.docker = d
-		go d.supervise()
+		log.Info("agent-host docker", "event", "held")
 	} else if s.nested {
 		log.Info("agent-host docker", "event", "clear-only")
 	}
@@ -327,6 +327,7 @@ var routes = map[string]string{
 	clearRoute:             http.MethodPost,
 	memoryRoute:            http.MethodPost,
 	dockerRoute:            http.MethodPost,
+	dockerStartRoute:       http.MethodPost,
 	handoverRoute:          http.MethodPost,
 }
 
@@ -576,6 +577,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.memoryEvents(w, r)
 	case dockerRoute:
 		s.dockerState(w, r)
+	case dockerStartRoute:
+		s.dockerStart(w, r)
 	case handoverRoute:
 		var q handoverJSON
 		if p := decodeWithin(w, r, &q, maxHandoverBody); p != nil {

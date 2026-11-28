@@ -9193,6 +9193,143 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+  - id: GATE-078
+    name: "A commit that makes .knackpack a symbolic link counts as a change to that workflow documents folder, so the push is refused like one that adds a document under it, though no pushed path starts with .knackpack/ (D-11): in an Explore session, a commit of wf-*/t/REQUIREMENTS.md and one that links .knackpack to that folder make /api/gate list the refusal naming .knackpack as a symbolic link, then the Explore type's own item, and nothing else"
+    steps:
+      - id: start
+        do: http.request
+        identity: page
+        timeout: 110s
+        with:
+          method: POST
+          path: "/api/dispatch"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, agent: dev-acp, name: "gate linked documents ${run.id}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body.ok": true
+          present: ["$.body.id", "$.body.sid"]
+        save: { sid: "$.body.sid", id: "$.body.id" }
+      - id: typed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/size"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", size: explore }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
+      - id: typed-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.chosen": true
+            "$.body.gate.workType": explore
+        save: { head: "$.body.gate.head" }
+      - id: linked
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/message"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", text: "say: gate linked documents ${run.id}\ncommit: wf-${run.id}/t/REQUIREMENTS.md\ncommit-link: .knackpack -> wf-${run.id}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: linked-listed
+        do: http.request
+        identity: page
+        eventually: { within: 60s, every: 500ms }
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.missing[0]": "a push the engine can make: this push carries workflow documents (.knackpack as a symbolic link, which counts as a change to that folder), which Software Factory never pushes: they belong in the session's documents folder, which $SF_DOCS names, outside the worktree; have the agent take them out of every commit on the branch, since deleting them in a new commit still pushes the earlier ones; a push that only deletes them, such as one that removes them from main, is allowed, and neither the person's Allow nor an allowed file changes this"
+            "$.body.gate.missing[1]": "a work type that pushes, picked on the page"
+          absent: ["$.body.gate.missing[2]", "$.body.gate.flagged[0]"]
+          differs: { "$.body.gate.head": "${head}" }
+      - id: committed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/changes"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.changes.commits": [{ subject: "Add wf-${run.id}/t/REQUIREMENTS.md" }, { subject: "Link .knackpack" }]
+          absent: ["$.body.changes.commits[2]"]
+      - id: stop
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: stopped
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 30s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.entries": { kind: session-stop, by: page, result: stopped, session: "${sid}", branch: "sf/${id}" }
+      - id: remove
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
   - id: GATE-019
     name: "An approval lives on the engine's own copy of the text the person approved (the owner's decision REQ-49 of 2026-11-26): approving the requirements keeps them approved, with the status saying the engine keeps its copy, across a Stop and a Wake; the plan the fake writes in the session's documents folder is approvable only at the commit where the requirements were approved (D2), so once the agent commits work, holds.approvePlan and Approve plan answer that there are commits since, and the plan stays unapproved; a Write before the plan is approved is held with the reason naming the documents folder; a new brief in the folder clears the approval, and /api/gate shows it changed with the engine's copy as the previous text; the branch holds only the agent's commit"
     steps:

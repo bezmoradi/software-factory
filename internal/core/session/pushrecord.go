@@ -3,7 +3,7 @@ package session
 import (
 	"cmp"
 	"context"
-	"encoding/json"
+	"errors"
 	"slices"
 	"time"
 
@@ -37,7 +37,12 @@ type PushRecordWork interface {
 	SavedApprovals(sid string) (req, plan *SavedApproval, workType string, ok bool)
 }
 
+type PushRecordEncoder interface {
+	Encode(PushRecordBody) ([]byte, error)
+}
+
 type PushRecordsConfig struct {
+	Encoder    PushRecordEncoder
 	Targets    func(sid string) (PushTarget, bool)
 	Audit      AuditReader
 	Reviews    func() (map[review.Key]ReviewEntry, error)
@@ -62,127 +67,130 @@ func NewPushRecords(cfg PushRecordsConfig) *PushRecords {
 	return &PushRecords{cfg: cfg}
 }
 
-type pushRecordJSON struct {
-	Format        string                `json:"format"`
-	About         string                `json:"about"`
-	Made          time.Time             `json:"made"`
-	Engine        string                `json:"engine"`
-	Project       string                `json:"project"`
-	Remote        string                `json:"remote"`
-	Branch        string                `json:"branch"`
-	Session       string                `json:"session"`
-	Commit        string                `json:"commit"`
-	Push          pushLineJSON          `json:"push"`
-	Allowed       *pushLineJSON         `json:"allowed"`
-	Reviews       []pushReviewJSON      `json:"reviews"`
-	Approvals     pushApprovalsJSON     `json:"approvals"`
-	Exceptions    []pushExceptionJSON   `json:"exceptions"`
-	AgentReported pushAgentReportedJSON `json:"agentReported"`
-	Verification  *pushVerificationJSON `json:"verification"`
-	Problems      []string              `json:"problems"`
+type PushRecordBody struct {
+	Format        string
+	About         string
+	Made          time.Time
+	Engine        string
+	Project       string
+	Remote        string
+	Branch        string
+	Session       string
+	Commit        string
+	Push          PushRecordLine
+	Allowed       *PushRecordLine
+	Reviews       []PushRecordReview
+	Approvals     PushRecordApprovals
+	Exceptions    []PushRecordException
+	AgentReported PushRecordAgentReported
+	Verification  *PushRecordVerification
+	Problems      []string
 }
 
-type pushLineJSON struct {
-	Time         time.Time `json:"time"`
-	By           string    `json:"by"`
-	Result       string    `json:"result"`
-	Request      string    `json:"request"`
-	Reason       string    `json:"reason"`
-	Missing      []string  `json:"missing"`
-	PersonReason string    `json:"personReason"`
+type PushRecordLine struct {
+	Time         time.Time
+	By           string
+	Result       string
+	Request      string
+	Reason       string
+	Missing      []string
+	PersonReason string
 }
 
-type pushReviewJSON struct {
-	Agent          string    `json:"agent"`
-	Role           string    `json:"role"`
-	Run            int       `json:"run"`
-	Provider       string    `json:"provider"`
-	State          string    `json:"state"`
-	Verdict        string    `json:"verdict"`
-	Override       string    `json:"override"`
-	Advisory       bool      `json:"advisory"`
-	Base           string    `json:"base"`
-	Since          string    `json:"since"`
-	Covers         string    `json:"covers"`
-	ApprovedDigest string    `json:"approvedDigest"`
-	TeamDigest     string    `json:"teamDigest"`
-	Pack           string    `json:"pack"`
-	PackVersion    string    `json:"packVersion"`
-	PackDigest     string    `json:"packDigest"`
-	PluginCommit   string    `json:"pluginCommit"`
-	ClaudeCode     string    `json:"claudeCode"`
-	Models         []string  `json:"models"`
-	RunModel       string    `json:"runModel"`
-	RunEffort      string    `json:"runEffort"`
-	Turns          int       `json:"turns"`
-	StartedAt      time.Time `json:"startedAt"`
-	EndedAt        time.Time `json:"endedAt"`
-	CostUSD        float64   `json:"costUsd"`
+type PushRecordReview struct {
+	Agent          string
+	Role           string
+	Run            int
+	Provider       string
+	State          string
+	Verdict        string
+	Override       string
+	Advisory       bool
+	Base           string
+	Since          string
+	Covers         string
+	ApprovedDigest string
+	TeamDigest     string
+	Pack           string
+	PackVersion    string
+	PackDigest     string
+	PluginCommit   string
+	ClaudeCode     string
+	Models         []string
+	RunModel       string
+	RunEffort      string
+	Turns          int
+	StartedAt      time.Time
+	EndedAt        time.Time
+	CostUSD        float64
 }
 
-type pushApprovalJSON struct {
-	Hash        string    `json:"hash"`
-	Commit      string    `json:"commit"`
-	Time        time.Time `json:"time"`
-	Text        string    `json:"text,omitempty"`
-	TextLeftOut bool      `json:"textLeftOut,omitempty"`
-	TextNotKept bool      `json:"textNotKept,omitempty"`
+type PushRecordApproval struct {
+	Hash        string
+	Commit      string
+	Time        time.Time
+	Text        string
+	TextLeftOut bool
+	TextNotKept bool
 }
 
-type pushApprovalsJSON struct {
-	WorkType     string            `json:"workType"`
-	Requirements *pushApprovalJSON `json:"requirements"`
-	Plan         *pushApprovalJSON `json:"plan"`
+type PushRecordApprovals struct {
+	WorkType     string
+	Requirements *PushRecordApproval
+	Plan         *PushRecordApproval
 }
 
-type pushExceptionJSON struct {
-	Kind         string    `json:"kind"`
-	Time         time.Time `json:"time"`
-	Commit       string    `json:"commit"`
-	Reviewer     string    `json:"reviewer,omitempty"`
-	Verdict      string    `json:"verdict,omitempty"`
-	Path         string    `json:"path,omitempty"`
-	PersonReason string    `json:"personReason"`
+type PushRecordException struct {
+	Kind         string
+	Time         time.Time
+	Commit       string
+	Reviewer     string
+	Verdict      string
+	Path         string
+	PersonReason string
 }
 
-type pushCheckJSON struct {
-	Kind     string     `json:"kind"`
-	Command  string     `json:"command"`
-	OK       bool       `json:"ok"`
-	Done     bool       `json:"done"`
-	Hidden   string     `json:"hidden,omitempty"`
-	At       time.Time  `json:"at"`
-	EditedAt *time.Time `json:"editedAt,omitempty"`
+type PushRecordCheck struct {
+	Kind     string
+	Command  string
+	OK       bool
+	Done     bool
+	Hidden   string
+	At       time.Time
+	EditedAt *time.Time
 }
 
-type pushAgentReportedJSON struct {
-	Note   string          `json:"note"`
-	Held   bool            `json:"held"`
-	Checks []pushCheckJSON `json:"checks"`
+type PushRecordAgentReported struct {
+	Note   string
+	Held   bool
+	Checks []PushRecordCheck
 }
 
-type pushVerificationJSON struct {
-	Run         string    `json:"run"`
-	Commit      string    `json:"commit"`
-	Kind        string    `json:"kind"`
-	State       string    `json:"state"`
-	Code        int       `json:"code"`
-	Reason      string    `json:"reason"`
-	By          string    `json:"by"`
-	Command     string    `json:"command"`
-	CommandHash string    `json:"commandHash"`
-	Image       string    `json:"image"`
-	ImageID     string    `json:"imageId"`
-	Started     time.Time `json:"started"`
-	Ended       time.Time `json:"ended"`
-	Tail        string    `json:"tail"`
-	Cut         bool      `json:"cut"`
-	Withheld    bool      `json:"withheld"`
+type PushRecordVerification struct {
+	Run         string
+	Commit      string
+	Kind        string
+	State       string
+	Code        int
+	Reason      string
+	By          string
+	Command     string
+	CommandHash string
+	Image       string
+	ImageID     string
+	Started     time.Time
+	Ended       time.Time
+	Tail        string
+	Cut         bool
+	Withheld    bool
 }
 
 func (p *PushRecords) PushRecord(ctx context.Context, sid, commit string) (PushRecord, error) {
 	if p.cfg.Targets == nil || p.cfg.Audit == nil {
 		return PushRecord{}, conflict("not started here", "Only a session this engine started has push records here.")
+	}
+	if p.cfg.Encoder == nil {
+		return PushRecord{}, errors.New("the engine has no push record encoder")
 	}
 	t, ok := p.cfg.Targets(sid)
 	if !ok {
@@ -199,9 +207,9 @@ func (p *PushRecords) PushRecord(ctx context.Context, sid, commit string) (PushR
 	if err := ctx.Err(); err != nil {
 		return PushRecord{}, err
 	}
-	out := pushRecordJSON{Format: PushRecordFormat, About: pushRecordHeader, Made: p.cfg.Now().UTC(), Engine: CleanLine(p.cfg.Version, pushRecordShort), Project: t.Name,
+	out := PushRecordBody{Format: PushRecordFormat, About: pushRecordHeader, Made: p.cfg.Now().UTC(), Engine: CleanLine(p.cfg.Version, pushRecordShort), Project: t.Name,
 		Remote: maskLines(pushed.Remote, true), Branch: t.Branch, Session: sid, Commit: commit, Push: pushLineOf(pushed),
-		Reviews: []pushReviewJSON{}, Exceptions: []pushExceptionJSON{}, Problems: []string{}}
+		Reviews: []PushRecordReview{}, Exceptions: []PushRecordException{}, Problems: []string{}}
 	if allowed, ok := allowedLine(lines, pushed); ok {
 		a := pushLineOf(allowed)
 		out.Allowed = &a
@@ -215,7 +223,7 @@ func (p *PushRecords) PushRecord(ctx context.Context, sid, commit string) (PushR
 	} else {
 		out.Problems = append(out.Problems, pushRecordNoRun)
 	}
-	text, err := fitRecord(&out)
+	text, err := fitRecord(p.cfg.Encoder, &out)
 	if err != nil {
 		return PushRecord{}, err
 	}
@@ -243,17 +251,17 @@ func allowedLine(lines []AuditEntry, pushed AuditEntry) (AuditEntry, bool) {
 	return AuditEntry{}, false
 }
 
-func pushLineOf(e AuditEntry) pushLineJSON {
+func pushLineOf(e AuditEntry) PushRecordLine {
 	e = e.masked()
 	missing := make([]string, 0, len(e.Missing))
 	for _, m := range e.Missing {
 		missing = append(missing, CleanLine(m, pushRecordLine))
 	}
-	return pushLineJSON{Time: e.Time.UTC(), By: e.By, Result: e.Result, Request: e.Request, Reason: CleanLine(e.Reason, maxPushReason), Missing: missing, PersonReason: CleanLine(e.PersonReason, maxPushReason)}
+	return PushRecordLine{Time: e.Time.UTC(), By: e.By, Result: e.Result, Request: e.Request, Reason: CleanLine(e.Reason, maxPushReason), Missing: missing, PersonReason: CleanLine(e.PersonReason, maxPushReason)}
 }
 
-func (p *PushRecords) reviews(t PushTarget, commit string, problems []string) ([]pushReviewJSON, []string) {
-	out := []pushReviewJSON{}
+func (p *PushRecords) reviews(t PushTarget, commit string, problems []string) ([]PushRecordReview, []string) {
+	out := []PushRecordReview{}
 	if p.cfg.Reviews == nil {
 		return out, append(problems, "The engine has no review records here.")
 	}
@@ -267,7 +275,7 @@ func (p *PushRecords) reviews(t PushTarget, commit string, problems []string) ([
 		}
 		out = append(out, reviewOf(k, e))
 	}
-	slices.SortFunc(out, func(a, b pushReviewJSON) int {
+	slices.SortFunc(out, func(a, b PushRecordReview) int {
 		return cmp.Or(cmp.Compare(a.Agent, b.Agent), cmp.Compare(a.Run, b.Run))
 	})
 	if len(out) == 0 {
@@ -276,12 +284,12 @@ func (p *PushRecords) reviews(t PushTarget, commit string, problems []string) ([
 	return out, problems
 }
 
-func reviewOf(k review.Key, e ReviewEntry) pushReviewJSON {
+func reviewOf(k review.Key, e ReviewEntry) PushRecordReview {
 	models := make([]string, 0, len(e.Models))
 	for _, m := range e.Models {
 		models = append(models, CleanLine(maskSecrets(m), pushRecordShort))
 	}
-	return pushReviewJSON{Agent: CleanLine(k.Agent, pushRecordShort), Role: CleanLine(string(e.Role), pushRecordShort), Run: k.Number(), Provider: CleanLine(e.Record.Provider, pushRecordShort),
+	return PushRecordReview{Agent: CleanLine(k.Agent, pushRecordShort), Role: CleanLine(string(e.Role), pushRecordShort), Run: k.Number(), Provider: CleanLine(e.Record.Provider, pushRecordShort),
 		State: string(e.Record.State), Verdict: CleanLine(maskSecrets(e.Record.Verdict), pushRecordLine), Override: CleanLine(maskCut(e.Record.Override), maxPushReason), Advisory: e.Record.Advisory,
 		Base: e.Base, Since: e.Since, Covers: e.Covers, ApprovedDigest: e.Approved, TeamDigest: e.Team,
 		Pack: CleanLine(maskSecrets(e.Pack), pushRecordShort), PackVersion: CleanLine(maskSecrets(e.PackVersion), pushRecordShort), PackDigest: CleanLine(e.PackDigest, pushRecordShort),
@@ -289,8 +297,8 @@ func reviewOf(k review.Key, e ReviewEntry) pushReviewJSON {
 		RunEffort: CleanLine(e.RunEffort, pushRecordShort), Turns: e.Turns, StartedAt: e.StartedAt.UTC(), EndedAt: e.EndedAt.UTC(), CostUSD: e.CostUSD}
 }
 
-func (p *PushRecords) approvals(lines []AuditEntry, sid string, at time.Time) pushApprovalsJSON {
-	var out pushApprovalsJSON
+func (p *PushRecords) approvals(lines []AuditEntry, sid string, at time.Time) PushRecordApprovals {
+	var out PushRecordApprovals
 	var req, plan *SavedApproval
 	if p.cfg.Work != nil {
 		r, pl, kind, ok := p.cfg.Work.SavedApprovals(sid)
@@ -298,7 +306,7 @@ func (p *PushRecords) approvals(lines []AuditEntry, sid string, at time.Time) pu
 			out.WorkType, req, plan = CleanLine(kind, pushRecordShort), r, pl
 		}
 	}
-	textOf := func(a *pushApprovalJSON, saved *SavedApproval, hash string) {
+	textOf := func(a *PushRecordApproval, saved *SavedApproval, hash string) {
 		if saved != nil && saved.Hash != "" && saved.Hash == hash && saved.Text != "" {
 			a.Text = maskSecrets(saved.Text)
 		} else {
@@ -309,7 +317,7 @@ func (p *PushRecords) approvals(lines []AuditEntry, sid string, at time.Time) pu
 		if e.Session != sid || e.Time.After(at) {
 			continue
 		}
-		a := &pushApprovalJSON{Hash: e.Hash, Commit: e.Commit, Time: e.Time.UTC()}
+		a := &PushRecordApproval{Hash: e.Hash, Commit: e.Commit, Time: e.Time.UTC()}
 		switch {
 		case e.Kind == AuditApproveRequirements && out.Requirements == nil:
 			textOf(a, req, e.Hash)
@@ -322,8 +330,8 @@ func (p *PushRecords) approvals(lines []AuditEntry, sid string, at time.Time) pu
 	return out
 }
 
-func exceptionsOf(lines []AuditEntry, at time.Time) []pushExceptionJSON {
-	out := []pushExceptionJSON{}
+func exceptionsOf(lines []AuditEntry, at time.Time) []PushRecordException {
+	out := []PushRecordException{}
 	for _, e := range slices.Backward(lines) {
 		if e.Time.After(at) {
 			continue
@@ -334,13 +342,13 @@ func exceptionsOf(lines []AuditEntry, at time.Time) []pushExceptionJSON {
 			continue
 		}
 		e = e.masked()
-		out = append(out, pushExceptionJSON{Kind: e.Kind, Time: e.Time.UTC(), Commit: e.Commit, Reviewer: CleanLine(e.Reviewer, pushRecordShort), Verdict: CleanLine(maskSecrets(e.Verdict), pushRecordLine),
+		out = append(out, PushRecordException{Kind: e.Kind, Time: e.Time.UTC(), Commit: e.Commit, Reviewer: CleanLine(e.Reviewer, pushRecordShort), Verdict: CleanLine(maskSecrets(e.Verdict), pushRecordLine),
 			Path: CleanLine(e.Path, pushRecordLine), PersonReason: CleanLine(e.PersonReason, maxPushReason)})
 	}
 	return out
 }
 
-func (p *PushRecords) agentReported(sid, commit string, at time.Time) pushAgentReportedJSON {
+func (p *PushRecords) agentReported(sid, commit string, at time.Time) PushRecordAgentReported {
 	var checks []AgentCheck
 	held := false
 	if p.cfg.CardChecks != nil {
@@ -355,11 +363,11 @@ func (p *PushRecords) agentReported(sid, commit string, at time.Time) pushAgentR
 		held = len(checks) > 0
 	}
 	if !held {
-		return pushAgentReportedJSON{Note: pushRecordNoCheck, Checks: []pushCheckJSON{}}
+		return PushRecordAgentReported{Note: pushRecordNoCheck, Checks: []PushRecordCheck{}}
 	}
-	out := pushAgentReportedJSON{Note: pushRecordChecked, Held: true, Checks: make([]pushCheckJSON, 0, len(checks))}
+	out := PushRecordAgentReported{Note: pushRecordChecked, Held: true, Checks: make([]PushRecordCheck, 0, len(checks))}
 	for _, c := range checks {
-		j := pushCheckJSON{Kind: string(c.Kind), Command: CleanLine(maskSecrets(c.Command), maxCheckCommand), OK: c.OK, Done: c.Done, Hidden: string(c.Hidden), At: c.At.UTC()}
+		j := PushRecordCheck{Kind: string(c.Kind), Command: CleanLine(maskSecrets(c.Command), maxCheckCommand), OK: c.OK, Done: c.Done, Hidden: string(c.Hidden), At: c.At.UTC()}
 		if !c.EditedAt.IsZero() {
 			edited := c.EditedAt.UTC()
 			j.EditedAt = &edited
@@ -369,25 +377,25 @@ func (p *PushRecords) agentReported(sid, commit string, at time.Time) pushAgentR
 	return out
 }
 
-func (p *PushRecords) verification(sid, commit string, at time.Time) (pushVerificationJSON, bool) {
+func (p *PushRecords) verification(sid, commit string, at time.Time) (PushRecordVerification, bool) {
 	if p.cfg.Verify == nil {
-		return pushVerificationJSON{}, false
+		return PushRecordVerification{}, false
 	}
 	r, command, ok := p.cfg.Verify(sid, commit, at)
 	if !ok || r.Commit != commit {
-		return pushVerificationJSON{}, false
+		return PushRecordVerification{}, false
 	}
 	tail := ""
 	if !r.Withheld && !secretText(r.Tail) {
 		tail = maskSecrets(r.Tail)
 	}
-	return pushVerificationJSON{Run: r.ID, Commit: r.Commit, Kind: string(r.Kind), State: r.State, Code: r.Code, Reason: CleanLine(maskSecrets(r.Reason), maxVerifyReason), By: r.By,
+	return PushRecordVerification{Run: r.ID, Commit: r.Commit, Kind: string(r.Kind), State: r.State, Code: r.Code, Reason: CleanLine(maskSecrets(r.Reason), maxVerifyReason), By: r.By,
 		Command: command, CommandHash: r.CommandHash, Image: CleanLine(r.Image, MaxVerifyImage), ImageID: CleanLine(r.ImageID, pushRecordShort), Started: r.Started.UTC(), Ended: r.Ended.UTC(),
 		Tail: tail, Cut: r.Cut, Withheld: r.Withheld || tail == "" && r.Tail != ""}, true
 }
 
-func fitRecord(out *pushRecordJSON) ([]byte, error) {
-	text, err := json.MarshalIndent(out, "", "  ")
+func fitRecord(enc PushRecordEncoder, out *PushRecordBody) ([]byte, error) {
+	text, err := enc.Encode(*out)
 	if err != nil || len(text) <= MaxPushRecord {
 		return text, err
 	}
@@ -438,7 +446,7 @@ func fitRecord(out *pushRecordJSON) ([]byte, error) {
 	out.Problems = append(out.Problems, "Parts of this record are left out, since the whole would be over 256 KiB; the fields that say so mark where.")
 	for _, step := range steps {
 		for step() {
-			text, err = json.MarshalIndent(out, "", "  ")
+			text, err = enc.Encode(*out)
 			if err != nil || len(text) <= MaxPushRecord {
 				return text, err
 			}

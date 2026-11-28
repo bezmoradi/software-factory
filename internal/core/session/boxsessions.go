@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -184,7 +185,6 @@ type boxBook struct {
 	seen      map[string]BoxInfo
 	seenAt    time.Time
 	sweepMu   sync.Mutex
-	swept     bool
 	synced    map[string]string
 	unsynced  map[string]syncFailure
 }
@@ -570,9 +570,9 @@ func (d *Dispatcher) wakeAs(ctx context.Context, box string, kind BoxKind) error
 	return d.upBox(bctx, box, kind)
 }
 
-func (d *Dispatcher) stopBox(ctx context.Context, box string) {
+func (d *Dispatcher) stopBox(ctx context.Context, box string) bool {
 	if !d.boxed() || box == "" {
-		return
+		return true
 	}
 	d.cfg.Routes.Down(box)
 	d.forgetSeen()
@@ -581,10 +581,63 @@ func (d *Dispatcher) stopBox(ctx context.Context, box string) {
 	if err := d.cfg.Boxes.Stop(bctx, box); err != nil && !errors.Is(err, ErrBoxUnknown) {
 		d.markUnstopped(box, true)
 		shared.For(ctx, d.cfg.Logger).Warn("boxes", "event", "not-stopped", "box", box)
-		return
+		return false
 	}
 	d.markUnstopped(box, false)
 	shared.For(ctx, d.cfg.Logger).Info("boxes", "event", "stopped", "box", box)
+	return true
+}
+
+func boxDown(state string) bool {
+	return state == "" || state == "stopped" || state == "exited" || state == "dead"
+}
+
+type listedStop struct {
+	before string
+	known  bool
+	left   string
+}
+
+func (d *Dispatcher) stopListed(ctx context.Context, box string) listedStop {
+	var out listedStop
+	if listed, err := d.seenBoxes(ctx); err == nil {
+		out.before, out.known = listed[box].State, true
+	}
+	if !d.stopBox(ctx, box) {
+		out.left = "the box helper couldn't stop its container, so the engine retries at every sandbox check"
+		return out
+	}
+	listed, err := d.listBoxes(ctx)
+	if err != nil {
+		out.left = "the box helper answered the stop, but the engine couldn't list its containers after it"
+		return out
+	}
+	if after := listed[box].State; !boxDown(after) {
+		d.markUnstopped(box, true)
+		out.left = "the box helper still lists its container as " + clip(after, 40) + " after the stop, so the engine retries at every sandbox check"
+	}
+	return out
+}
+
+func (s listedStop) unrouted() string {
+	was := ""
+	switch {
+	case !s.known:
+		was = "the engine had no route to its container and couldn't list it before the stop"
+	case boxDown(s.before):
+		was = "its container wasn't running"
+	case s.before == "running":
+		was = "its container was running at another address than the engine's route to it"
+	default:
+		was = "its container was " + clip(s.before, 40) + ", not running at the engine's route to it"
+	}
+	switch {
+	case s.left != "":
+		return was + "; " + s.left
+	case !s.known || !boxDown(s.before):
+		return was + "; the box helper stopped it"
+	}
+	return was
 }
 
 func (d *Dispatcher) clearBox(ctx context.Context, box string) {
@@ -734,35 +787,32 @@ func (d *Dispatcher) StopLeftovers(ctx context.Context) {
 	if !d.boxed() {
 		return
 	}
-	d.sweepLeftovers(ctx)
+	listed, err := d.listBoxes(ctx)
+	if err != nil {
+		shared.For(ctx, d.cfg.Logger).Warn("boxes", "event", "leftovers-not-listed")
+	} else {
+		d.sweepLeftovers(ctx, listed)
+	}
 	d.dropPending(true)
 	d.pruneExpectations()
 }
 
-func (d *Dispatcher) sweepLeftovers(ctx context.Context) {
+func (d *Dispatcher) sweepLeftovers(ctx context.Context, listed map[string]BoxInfo) {
 	if !d.boxed() {
 		return
 	}
 	d.boxes.sweepMu.Lock()
 	defer d.boxes.sweepMu.Unlock()
-	if d.boxes.swept {
-		return
-	}
-	list, err := d.cfg.Boxes.List(ctx)
-	if err != nil {
-		shared.For(ctx, d.cfg.Logger).Warn("boxes", "event", "leftovers-not-listed")
-		return
-	}
+	boxes := slices.Sorted(maps.Keys(listed))
 	stopped := 0
-	for _, b := range list {
-		if !ValidBox(b.Box) || b.State == "stopped" {
+	for _, box := range boxes {
+		if listed[box].State == "stopped" {
 			continue
 		}
-		if d.stopLeftover(ctx, b.Box) {
+		if d.stopLeftover(ctx, box) {
 			stopped++
 		}
 	}
-	d.boxes.swept = true
 	if stopped > 0 {
 		shared.For(ctx, d.cfg.Logger).Info("boxes", "event", "leftovers-stopped", "count", stopped)
 	}
@@ -788,7 +838,7 @@ func (d *Dispatcher) stopLeftover(ctx context.Context, box string) bool {
 		return true
 	}
 	waits := !owner.waitAt.IsZero() && d.reg.now().Sub(owner.waitAt) < PendingBoxFor
-	if owner.running || owner.busy || waits {
+	if owner.running || owner.busy || waits || d.starting {
 		d.mu.Unlock()
 		return false
 	}

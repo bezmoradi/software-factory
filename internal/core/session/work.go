@@ -568,22 +568,43 @@ func (w *Work) readTeam(r Repository) teamRead {
 	return out
 }
 
-func (w *Work) teamFor(r Repository, st WorkState) (*workflow.Team, bool, string) {
+type teamHold string
+
+const (
+	teamGone     teamHold = "isn't on the main branch any more"
+	teamUnread   teamHold = "can't be read on the main branch"
+	teamChanged  teamHold = "has changed on the main branch"
+	teamUnusable teamHold = "has problems now"
+)
+
+func (h teamHold) item() string {
+	if h == "" {
+		return ""
+	}
+	return "the team file " + TeamFile + " you approved, which " + string(h) + ", so its rules (verification runs, reviewers and file rules) don't apply: approve the main branch's version with Review the team file, stop using a team file there, or allow this push"
+}
+
+func (w *Work) teamFor(r Repository, st WorkState) (*workflow.Team, bool, string, teamHold) {
 	a, approved := st.Teams[r.Name]
 	t := w.readTeam(r)
-	switch {
-	case !t.present && approved:
-		return nil, false, "The team file you approved isn't on the main branch any more, so the built-in setup applies."
-	case !t.present:
-		return nil, false, ""
-	case !approved:
-		return nil, false, "This project has a team file you haven't approved, so the built-in setup applies. Review it to use it."
-	case a.SHA != t.sha:
-		return nil, false, "The team file changed since you approved it, so the built-in setup applies until you approve this version."
-	case t.team == nil:
-		return nil, false, "The approved team file can't be used now, so the built-in setup applies."
+	held := func(h teamHold) (*workflow.Team, bool, string, teamHold) {
+		return nil, false, "The team file you approved " + string(h) + ", so the built-in setup applies, and every push holds until you approve the main branch's version, stop using a team file, or allow the push.", h
 	}
-	return t.team, true, ""
+	switch {
+	case !t.present && approved && t.unread != "":
+		return held(teamUnread)
+	case !t.present && approved:
+		return held(teamGone)
+	case !t.present:
+		return nil, false, "", ""
+	case !approved:
+		return nil, false, "This project has a team file you haven't approved, so the built-in setup applies. Review it to use it.", ""
+	case a.SHA != t.sha:
+		return held(teamChanged)
+	case t.team == nil:
+		return held(teamUnusable)
+	}
+	return t.team, true, "", ""
 }
 
 type setupOf struct {
@@ -592,6 +613,7 @@ type setupOf struct {
 	problems []string
 	approved bool
 	note     string
+	held     teamHold
 	rounds   int
 	project  string
 }
@@ -608,7 +630,7 @@ func (w *Work) setupFor(name string) setupOf {
 	var team *workflow.Team
 	out := setupOf{}
 	if r, ok := w.repoByName(name); ok {
-		team, out.approved, out.note = w.teamFor(r, st)
+		team, out.approved, out.note, out.held = w.teamFor(r, st)
 	}
 	out.setup, out.problems = workflow.SetupOf(team, personal, workflow.Knackpack)
 	out.setup.Catalog = w.cfg.Catalog()
@@ -952,6 +974,9 @@ func (w *Work) gather(ctx context.Context, sid string, ws workSession, t PushTar
 	}
 	for _, p := range g.setup.problems {
 		g.items = append(g.items, "a setup the gate can read: "+p)
+	}
+	if held := g.setup.held.item(); held != "" {
+		g.items = append(g.items, held)
 	}
 	return g
 }

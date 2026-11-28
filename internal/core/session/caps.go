@@ -123,6 +123,7 @@ type LimitsConfig struct {
 	Targets   func(sid string) (PushTarget, bool)
 	Doubled   func(sid string) bool
 	Stop      func(ctx context.Context, sid string) error
+	Halt      func(ctx context.Context, sid, why string) error
 	Wake      func(ctx context.Context, sid string) error
 	Reviewer  func() (SignIn, bool)
 	Continued func(ctx context.Context, sid string, findings bool)
@@ -149,6 +150,7 @@ type limitsSession struct {
 	agent   string
 	box     string
 	running bool
+	turn    bool
 	signIn  *SignIn
 }
 
@@ -178,6 +180,7 @@ type Limits struct {
 	shown          Fields
 	diskRound      bool
 	diskTurn       chan struct{}
+	halting        map[string]*capHalt
 }
 
 func newLimits(r *Registry) *Limits {
@@ -185,7 +188,7 @@ func newLimits(r *Registry) *Limits {
 		reg: r, now: r.now, cfg: LimitsConfig{Logger: quiet{}},
 		projects: map[string]Caps{}, sessions: map[string]*capSession{}, known: map[string]limitsSession{},
 		meter: map[meterKey]*meterSide{}, acks: map[usageAck]time.Time{}, loops: map[string]*loopTrack{},
-		tokens: map[string]time.Time{}, wakes: map[string]time.Time{}, diskTurn: make(chan struct{}, 1),
+		tokens: map[string]time.Time{}, wakes: map[string]time.Time{}, diskTurn: make(chan struct{}, 1), halting: map[string]*capHalt{},
 	}
 }
 

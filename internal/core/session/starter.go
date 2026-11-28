@@ -402,6 +402,12 @@ func (d *Dispatcher) launch(ctx context.Context, r *run, q Dispatch, kept *bool)
 		*kept = d.holdForAnswer(r, q, err)
 		return Started{}, err
 	}
+	if err := d.startDocker(ctx, r); err != nil {
+		d.mu.Lock()
+		d.started = time.Time{}
+		d.mu.Unlock()
+		return Started{}, err
+	}
 	d.homeBaseline(ctx, r)
 	d.reservePorts(r)
 	var err error
@@ -808,7 +814,7 @@ func (d *Dispatcher) stopAs(ctx context.Context, sid, by, why string) error {
 	if !d.liveBox(r.box) {
 		err := d.stopGone(sid, r)
 		if err == nil {
-			d.lifecycle(ctx, AuditSessionStop, r, by, ResultStopped, stopReason(why, "its container wasn't running"))
+			d.lifecycle(ctx, AuditSessionStop, r, by, ResultStopped, stopReason(why, d.stopListed(ctx, r.box).unrouted()))
 		}
 		return err
 	}
@@ -819,13 +825,20 @@ func (d *Dispatcher) stopAs(ctx context.Context, sid, by, why string) error {
 	}
 	d.waitStopped(r)
 	live := d.liveBox(r.box)
-	d.stopBox(ctx, r.box)
+	left := d.stopListed(ctx, r.box).left
 	d.reg.WaitSignIn(sid, false)
 	if err != nil && live {
-		d.lifecycle(ctx, AuditSessionStop, r, by, ResultStopped, stopReason(why, "the agent had already stopped; its container was stopped"))
+		said := "the agent had already stopped; its container was stopped"
+		if left != "" {
+			said = "the agent had already stopped; " + left
+		}
+		d.lifecycle(ctx, AuditSessionStop, r, by, ResultStopped, stopReason(why, said))
 		return nil
 	}
 	if err == nil {
+		if left != "" {
+			why = stopReason(why, left)
+		}
 		d.lifecycle(ctx, AuditSessionStop, r, by, ResultStopped, why)
 	}
 	return err
@@ -1012,6 +1025,9 @@ func (d *Dispatcher) wakeFor(ctx context.Context, sid string, consent Consent, b
 	d.mu.Lock()
 	r.homeClear, r.waitAt = false, time.Time{}
 	d.mu.Unlock()
+	if err := d.startDocker(ctx, r); err != nil {
+		return err
+	}
 	if d.cfg.Work != nil && !d.cfg.Work.Has(sid) {
 		d.cfg.Work.Begin(sid, r.repo, r.typ)
 	}

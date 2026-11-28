@@ -89,7 +89,7 @@ Set a variable before the command (`SF_PORT=8080 docker compose up -d --remove-o
 
 ### Team file
 
-`software-factory.json` at the root of the main branch holds team rules. Only main's version counts. It counts only after you approve it with **Review the team file** in the Execution path panel, and again after each change. It's strict JSON with `"version": 1` and these optional keys:
+`software-factory.json` at the root of the main branch holds team rules. Only main's version counts. It counts only after you approve it with **Review the team file** in the Execution path panel, and again after each change. While the file you approved has changed on main, is gone from it, can't be read or has problems, none of its rules apply, the built-in setup does, and every push holds, naming the file, until you approve main's version, press **Stop using a team file**, or allow the push. It's strict JSON with `"version": 1` and these optional keys:
 
 | Key | Effect |
 |---|---|
@@ -367,7 +367,7 @@ A browser check runs the project's **Browser command** (empty is off) like a ver
 | Turns | Turns | 10,000 |
 | Disk | GiB in the session's folder, measured every 2 minutes | 4,096 |
 
-You get a warning at 75% and 90%. At a cap the turn is interrupted and automatic work waits until you press **Raise the cap** or **Stop**. At the disk cap, delete files with `docker exec`, then press **Check again**. **The spending and disk caps are soft:** an agent can report less than it spends, write fast between measurements, or hide files in a folder the engine can't read. Each cap reached goes in the audit file.
+You get a warning at 75% and 90%. At a cap the engine interrupts the turn, and again every second while it runs. If it can't send the interrupt, because the session is read-only on the page, or has no connection to the engine for 30 seconds, it stops the session instead; **Wake** continues it, and the cap still holds. Automatic work waits until you press **Raise the cap** or **Stop**. The audit's line for the cap says which of these happened. At the disk cap, delete files with `docker exec`, then press **Check again**. **The spending and disk caps are soft:** an agent can report less than it spends, write fast between measurements, or hide files in a folder the engine can't read. Each cap reached goes in the audit file.
 
 #### Docker in sessions
 
@@ -376,7 +376,7 @@ Off by default, and only for the projects you turn it on for. With it on, each s
 - **Turn it on** here: tick **Docker in this project's sessions**. The page shows the **High risk** notice; tick **I accept this risk for this project** and press **Save**. The engine refuses to turn it on without that tick, and says so by the box. To turn it off, untick it and press **Save**; that asks nothing. **Save** with nothing changed, Docker already on included, asks nothing and answers **No change**. An [import](#export-and-import) turns it off.
 - **Each change is in the audit:** turning it on, with the risk you accepted, and turning it off. The history of every session of the project lists it as **Docker in sessions**.
 - **It takes effect at each session's next start or wake.** A running session keeps the container it started in. A session woken after you turn Docker off gets an ordinary container, and the engine stops telling its agent about Docker. Its Docker data stays until you delete the session.
-- The daemon runs rootless, as the agent's own user, inside the session's container. agent-host starts it with the container and starts it again, after a pause, if it stops. A Docker session has a **Docker** tag in the session list, and [Session settings](#session-settings) shows the daemon's state: ready, starting, or not running, with how often it restarted.
+- The daemon runs rootless, as the agent's own user, inside the session's container. agent-host starts it only once the engine has checked the agent's settings and the start-up files and you've approved any change, so images and nested containers the session left, ones started with `--restart=always` included, don't run while a Wake's question waits; it then starts it again, after a pause, if it stops. Once the daemon starts, such containers come back as Docker restarts them. A Docker session has a **Docker** tag in the session list, and [Session settings](#session-settings) shows the daemon's state: ready, starting, not running, or waiting for those checks, with how often it restarted.
 - At each start and wake, the agent gets a note: Docker works here, publish apps on the session's ports for the [Preview](#preview), images come from Docker Hub only, and nested containers share the session's memory.
 - **Images come from Docker Hub only**, once you add its hosts on [Network access](#network-access). Nested containers reach the internet the same way the agent does: only through the proxy, and only to allowed hosts.
 - Images, containers, volumes and the build cache are kept in the volume `<project>-docker-<box>`, one per session. It stays across Stop and Wake and is deleted with the session. Nothing is shared between sessions, so each session pulls and builds on its own.
@@ -499,7 +499,7 @@ Type to the agent; Enter sends. Follow its work in the side panel (execution pat
 
 #### Stopping and deleting
 
-**Stop session** removes the container and keeps the home, folder and conversation; **Wake** makes the container again. Opening a stopped session wakes it; stopping the session you're looking at doesn't wake it again, but going back to it later does. Claude's scratch folder (its notes, briefs, plans, checkpoints and drafts, and its commands' temporary files: `$TMPDIR`) is `/t/<first 8 characters of the session id>/`, on the workspace volume and outside the worktree, so it survives Stop, Wake and a rebuild, and it counts toward the session's disk cap. **Delete session** removes everything. **If the branch has unpushed work, the page offers to discard it: that work is lost.** If the worktree has changes that aren't committed, or the session's container couldn't remove it so they couldn't be checked, the page says so and offers to delete the worktree anyway, with whatever it holds. Both ask first, and a choice offered before a Wake or a **Restore branch** no longer counts after it: pressing it says so, and Delete asks again.
+**Stop session** removes the container and keeps the home, folder and conversation; **Wake** makes the container again. Stop removes a container that stopped answering too, an unhealthy one included, and the audit says what the container was before and whether anything is left; if the box helper can't remove it, the engine retries at every sandbox check, and Wake waits until it has. Opening a stopped session wakes it; stopping the session you're looking at doesn't wake it again, but going back to it later does. Claude's scratch folder (its notes, briefs, plans, checkpoints and drafts, and its commands' temporary files: `$TMPDIR`) is `/t/<first 8 characters of the session id>/`, on the workspace volume and outside the worktree, so it survives Stop, Wake and a rebuild, and it counts toward the session's disk cap. **Delete session** removes everything. **If the branch has unpushed work, the page offers to discard it: that work is lost.** If the worktree has changes that aren't committed, or the session's container couldn't remove it so they couldn't be checked, the page says so and offers to delete the worktree anyway, with whatever it holds. Both ask first, and a choice offered before a Wake or a **Restore branch** no longer counts after it: pressing it says so, and Delete asks again.
 
 #### Trust levels
 
@@ -520,7 +520,7 @@ If one session's check fails, that session is held and stopped. If the stack-wid
 | **Setup**, **Check** | The last runs of the project's commands; **Show all output** opens a run's whole output |
 | **Caps** | Use against the caps, and this session's caps |
 | **Ports** | 10 ports from 41000; Claude Code gets the first in `PORT` and `SF_PORT_BASE` |
-| **Docker** | In a [Docker session](#docker-in-sessions), whether its daemon is ready, starting or not running, and how often it restarted |
+| **Docker** | In a [Docker session](#docker-in-sessions), whether its daemon is ready, starting, not running or waiting for the start's checks, and how often it restarted |
 | **Locked tests** | Claude Code's file tools ask before each write to committed test files (up to 2,000), and the push card shows locked files that changed. A shell command doesn't ask, and neither holds a push |
 | **Backup of its commits** | The engine's copy of the branch: 256 MiB per session, 2 GiB in all |
 
@@ -738,7 +738,7 @@ The "don't ask again" rules Claude Code saved, from the worktree's and clone fol
 | Explore | Implement only, which the path shows as one line rather than a step | Never reviews or pushes; **Draft issues** turns findings into issues |
 
 - The agent saves the requirements brief, the plan and the root cause in the session's documents folder, `/workspace/s/<box>/docs/<folder id>/` (`$SF_DOCS`; the folder id can differ from the session's id), outside the worktree. They're never committed, and they're deleted with the session. A file tool's write under `.knackpack/` or the pack's documents folder is denied.
-- **A push that adds or changes a file under `.knackpack/` or the pack's documents folder is refused, with no Allow**, even if a later commit deletes it. A push that only deletes such files passes.
+- **A push that adds or changes a file under `.knackpack/` or the pack's documents folder is refused, with no Allow**, even if a later commit deletes it. A commit that makes the folder itself a symbolic link counts as such a change. A push that only deletes such files passes.
 - With no type yet, the first file change waits on a card where you pick one. Define's brief, outside the worktree, doesn't wait, so Define can finish first. **The card sees only Claude Code's file tools; a shell write isn't held.**
 - With no pack that writes requirements, there are no Define or Plan steps.
 - Only the step the agent works on reads **Working**, or else the next step reads **Now**. If the agent works on a later step first, for example a plan started by a typed command, the earlier step reads **Waiting for your approval** (or **Not done**). The step card names the step the agent works on in one short line, with the full sentence in the expanded view, and its bar fills one segment per finished step and half of the step it names.
@@ -953,7 +953,7 @@ Before an engine changes a store's format, it saves the old file in `backup/<old
 
 ### Clean up after a hard stop
 
-The next start removes leftover containers. To remove them now (use your project name):
+The engine removes leftover session containers, ones no running session uses, at start and every 5 minutes. To remove them now (use your project name):
 
 ```bash
 docker rm -f $(docker ps -aq --filter label=dev.software-factory.stack=software-factory)

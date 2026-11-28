@@ -541,6 +541,8 @@ func scripted(id json.RawMessage, text string) bool {
 			update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": callID, "title": "Commit " + rel, "kind": "edit", "status": status, "rawInput": map[string]any{"file_path": file}})
 		case "remove":
 			removeLine(callID, value)
+		case "commit-link":
+			commitLink(callID, value)
 		case "agent", "agent-fail", "agent-bg":
 			subagent(callID, key, value)
 		case "bg", "bg-fail", "watch":
@@ -687,6 +689,26 @@ func growFile(file string, size int64) bool {
 	}
 	grown := f.Truncate(size) == nil
 	return f.Close() == nil && grown
+}
+
+func commitLink(callID, value string) {
+	name, target, _ := strings.Cut(value, "->")
+	rel := strings.TrimPrefix(filepath.Clean("/"+strings.TrimSpace(name)), "/")
+	target = strings.TrimSpace(target)
+	file := filepath.Join(worktreeTop(), rel)
+	first, _, _ := strings.Cut(rel, "/")
+	status := "completed"
+	switch {
+	case rel == "" || target == "" || strings.EqualFold(first, ".git"):
+		status = "failed"
+	case os.MkdirAll(filepath.Dir(file), 0o755) != nil || os.Symlink(target, file) != nil:
+		status = "failed"
+	default:
+		if _, ok := commitFiles("Link "+rel, rel); !ok {
+			status = "failed"
+		}
+	}
+	update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": callID, "title": "ln -s " + target + " " + rel, "kind": "execute", "status": status, "rawInput": map[string]any{"command": "ln -s " + target + " " + rel}})
 }
 
 func removeLine(callID, value string) {

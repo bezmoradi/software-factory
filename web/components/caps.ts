@@ -377,7 +377,7 @@ class SfSessionLimits extends HTMLElement {
     const kind = kindOf(s.reached)
     const k = KINDS.find(x => x.kind === kind)
     if (!kind || !k) {
-      box.append(el('p', '', 'This session reached a cap. The engine interrupted its turn, holds its automatic reviews and Send findings, and passes on no message until you answer.'), stop)
+      box.append(el('p', '', 'This session reached a cap. The engine interrupts its turn, or stops the session if it can’t, holds its automatic reviews and Send findings, and passes on no message until you answer.'), stop)
       return box
     }
     const cap = s.caps ? capOf(kind, s.caps) : 0
@@ -386,10 +386,10 @@ class SfSessionLimits extends HTMLElement {
     if (kind === 'disk') {
       const least = s.used?.diskMore ? 'at least ' : ''
       const measured = s.used?.diskAt ? `the engine measured ${least}${usedAmount(kind, used)} in the session’s folder at ${when(s.used.diskAt)}` : 'the engine hasn’t measured the session’s folder since it started'
-      box.append(el('p', '', `This session reached its disk cap of ${amount(kind, cap)}${at}: ${measured}. The engine interrupted its turn, holds its automatic reviews and Send findings, and passes on no message. Delete files from the session’s folder, for example with docker exec, then press Check again, or press Raise the cap.`))
+      box.append(el('p', '', `This session reached its disk cap of ${amount(kind, cap)}${at}: ${measured}. The engine interrupts its turn, or stops the session if it can’t, holds its automatic reviews and Send findings, and passes on no message. Delete files from the session’s folder, for example with docker exec, then press Check again, or press Raise the cap.`))
       if (s.used?.diskMore) box.append(el('p', 'small', 'Part of the folder couldn’t be counted, so Check again lets the session go on only once the whole folder can be counted and is under the cap.'))
     } else {
-      box.append(el('p', '', `This session reached its ${capName(kind)} of ${amount(kind, cap)}${at}: ${usedAmount(kind, used)} used. The engine interrupted its turn, holds its automatic reviews and Send findings, and passes on no message until you answer.`))
+      box.append(el('p', '', `This session reached its ${capName(kind)} of ${amount(kind, cap)}${at}: ${usedAmount(kind, used)} used. The engine interrupts its turn, or stops the session if it can’t, holds its automatic reviews and Send findings, and passes on no message until you answer.`))
     }
     let raise = this.#raise.get(s.sid + s.reached)
     if (!raise) {

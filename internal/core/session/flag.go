@@ -167,6 +167,7 @@ type scanned struct {
 	linkOver bool
 	failed   bool
 	paths    []string
+	links    map[string]bool
 	cut      bool
 }
 
@@ -290,6 +291,12 @@ func scanPushed(set PushedSet, specs bool) scanned {
 		if !linked && !listed[f.Path] {
 			listed[f.Path] = true
 			paths = append(paths, f.Path)
+		}
+		if f.Mode == push.ModeSymlink {
+			if out.links == nil {
+				out.links = map[string]bool{}
+			}
+			out.links[f.Path] = true
 		}
 		if !linked && f.Data == nil && f.Size >= 0 && f.Size <= MaxFlaggedFile && !secretName(f.Path) && !secretText(f.Path) {
 			out.complete = false

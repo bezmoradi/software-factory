@@ -1184,6 +1184,238 @@ scenarios:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
 
+  - id: SES-015
+    name: "A cap reached while a turn runs in a session that's read-only on the page can't be interrupted, so the engine stops the session instead: the audit's cap line says it couldn't send the interrupt (read-only) and stopped the session, a session-stop line by the engine gives the cap as the reason, and the session's container is gone, rather than a cap line claiming an interrupt that was never sent while the turn runs on"
+    steps:
+      - id: open
+        do: http.open
+        identity: page
+        as: events
+        with:
+          path: "/api/events"
+          headers: { Origin: "${page.origin}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.open": true
+      - id: start
+        do: http.request
+        identity: page
+        timeout: 110s
+        with:
+          method: POST
+          path: "/api/dispatch"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, agent: dev-acp, name: "read-only cap ${run.id}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body.ok": true
+          present: ["$.body.id", "$.body.sid"]
+        save: { sid: "$.body.sid", id: "$.body.id" }
+      - id: audited
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": session-start
+            "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
+      - id: typed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/size"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", size: explore }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
+      - id: typed-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.chosen": true
+            "$.body.gate.workType": explore
+      - id: grow
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/message"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", text: "say: read-only cap ${run.id}\ngrow-for: 90 1100 proctor-${run.id}.bin" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: grown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/file-check"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", paths: ["proctor-${run.id}.bin"] }
+        eventually: { within: 30s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { found: ["proctor-${run.id}.bin"] }
+      - id: first-turn-ended
+        do: http.frames
+        on: events
+        eventually: { within: 30s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: idle, json.sid: "${sid}" }
+      - id: stall
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/message"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", text: "stall" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+        no_state_check: "this message's only effect is a turn that never ends, which writes no file and only the event stream shows; the stalled step below waits for its prompt frame, but it is an http.frames step, which Proctor doesn't count as an http request's state check"
+        waive: { FIX-05: "stall is the fake agent's fixed word for a turn that runs until it's stopped and can't carry ${run.id}; the stalled step reads the prompt frame of the session saved from this scenario's dispatch" }
+      - id: stalled
+        do: http.frames
+        on: events
+        eventually: { within: 30s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: prompt, json.sid: "${sid}", json.text: stall }
+      - id: read-only
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/control"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", on: false, confirm: true }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+        no_state_check: "who controls a session is shown only by the event stream; the read-only-shown step below waits for its control frame, but it is an http.frames step, which Proctor doesn't count as an http request's state check"
+      - id: read-only-shown
+        do: http.frames
+        on: events
+        eventually: { within: 30s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: control, json.sid: "${sid}", json.on: false }
+      - id: disk-cap
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/limits"
+          headers: { Origin: "${page.origin}" }
+          body: { op: session, sid: "${sid}", money: 5, minutes: 600, turns: 50, disk: 1 }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.message": "Saved. This session runs with these caps."
+            "$.body.tone": ok
+      - id: stopped-at-cap
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 60s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": cap-reached
+            "$.body.entries[0].by": engine
+            "$.body.entries[0].result": disk
+            "$.body.entries[0].session": "${sid}"
+          matches:
+            "$.body.entries[0].reason": "the session reached its disk cap of 1 GiB \\(.* used\\), so the engine holds its automatic reviews and automatic Send findings, and passes on no message until the engine measures the session's folder under the cap again, the person raises the cap, or the person stops the session; the engine couldn't send the agent an interrupt \\(read-only\\), so it stopped the session"
+          any:
+            "$.body.entries": { kind: session-stop, by: engine, result: stopped, session: "${sid}", branch: "sf/${id}", reason: "the session reached its disk cap of 1 GiB and the engine couldn't send the agent an interrupt (read-only)" }
+      - id: box-gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-dirty
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": dirty
+            "$.body.offer": { flag: worktree, value: "sf-${id}" }
+      - id: not-yet-removed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.branch": "sf/${id}"
+      - id: remove
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", flag: worktree, value: "sf-${id}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+
   - id: SES-002
     name: "A wake asks before it loads the agent settings its agent changed in the container's home: a new plugin file asks and is listed on its plugin's own line, before the settings file, which can run programs, and the agent file, which gives instructions, an approve answer or an earlier digest doesn't answer it, Don't wake stops the container and leaves the question as it was, the digest wakes it, a message to the stopped session asks the same, and a wake with nothing changed asks nothing; its fourth registration of the session waits out the minute that allows three (registerOne in registry.go)"
     steps:
@@ -2570,7 +2802,7 @@ scenarios:
             "$.body": { check: "", setup: "", image: "", browser: "", max: 300, maxImage: 300, message: "No change: these commands are already saved.", tone: warn }
 
   - id: SES-008
-    name: "Docker in a project's sessions stays off until the person accepts its risk: /api/project refuses op docker on without confirmed true, with confirmed false, with a confirmed that isn't true or false and with another field, and /api/projects shows the option off with its risk card, titled High risk like every risk notice; once accepted, /api/project answers Saved, and turning it on again answers No change, with confirmed true or without it, since nothing is turned on; the acceptance is an audit line of kind docker with no branch, naming the risk accepted, that the session's audit lists; a session starts in a Docker box (the docker label, SETGID and SETUID only, one seccomp profile and no no-new-privileges, /dev/net/tun, a tmpfs for the daemon's socket and a data volume at ~/.local/share/docker), /api/session-work shows the daemon's state in one of the states agent-host reports, the sessions frame says docker, and the first message carries the Docker note naming the session's own ports, which the fake agent's reply echoes in one text frame (the engine joins an agent's text chunks that come within 100 ms) before the ports note and the work type note, in the order of their sources, and its own words; the data volume is kept across Stop and removed with the session, and turning the option off needs no confirmation and answers Saved. The nested daemon isn't required to be ready, since rootless Docker inside a container is unverified on the CI runner"
+    name: "Docker in a project's sessions stays off until the person accepts its risk: /api/project refuses op docker on without confirmed true, with confirmed false, with a confirmed that isn't true or false and with another field, and /api/projects shows the option off with its risk card, titled High risk like every risk notice; once accepted, /api/project answers Saved, and turning it on again answers No change, with confirmed true or without it, since nothing is turned on; the acceptance is an audit line of kind docker with no branch, naming the risk accepted, that the session's audit lists; a session starts in a Docker box (the docker label, SETGID and SETUID only, one seccomp profile and no no-new-privileges, /dev/net/tun, a tmpfs for the daemon's socket and a data volume at ~/.local/share/docker), /api/session-work shows the daemon, which the engine starts once the start's checks pass, in one of the states agent-host reports for a started daemon (starting, ready or down, never held), the sessions frame says docker, and the first message carries the Docker note naming the session's own ports, which the fake agent's reply echoes in one text frame (the engine joins an agent's text chunks that come within 100 ms) before the ports note and the work type note, in the order of their sources, and its own words; the data volume is kept across Stop and removed with the session, and turning the option off needs no confirmation and answers Saved. The nested daemon isn't required to be ready, since rootless Docker inside a container is unverified on the CI runner"
     steps:
       - id: open
         do: http.open
@@ -3081,7 +3313,7 @@ scenarios:
             "$.body.tone": "ok|warn"
 
   - id: SES-009
-    name: "A session's box follows the project's Docker setting at each wake, not the kind it started with: started with Docker on and stopped, it keeps its Docker data volume; with the option turned off, its wake gives an ordinary box (no docker label, no added capability, no-new-privileges, no tun device, no daemon tmpfs or data volume mounted), /api/session-work has no docker field, the sessions frame doesn't say docker, and the Docker note its start left waiting is dropped, while the ports note still reaches the agent, so the reply's text frame echoes the ports note and the work type note and no Docker note; with the option on again, the next wake gives a Docker box again and its first message carries the Docker note once, its reply's text frame echoing only that note, since the others were delivered already. Turning the option off and on again each writes an audit line of kind docker that the stopped session's audit and history list first, as Docker in sessions, the history line with its time in epoch milliseconds. Three registrations of the session in all, the most a minute allows (registerOne in registry.go)"
+    name: "A session's box follows the project's Docker setting at each wake, not the kind it started with: started with Docker on and stopped, it keeps its Docker data volume; with the option turned off, its wake gives an ordinary box (no docker label, no added capability, no-new-privileges, no tun device, no daemon tmpfs or data volume mounted), /api/session-work has no docker field, the sessions frame doesn't say docker, and the Docker note its start left waiting is dropped, while the ports note still reaches the agent, so the reply's text frame echoes the ports note and the work type note and no Docker note; with the option on again, the next wake gives a Docker box again, whose daemon the engine starts once the Wake's checks pass, so /api/session-work's docker state is starting, ready or down, never held, and its first message carries the Docker note once, its reply's text frame echoing only that note, since the others were delivered already. Turning the option off and on again each writes an audit line of kind docker that the stopped session's audit and history list first, as Docker in sessions, the history line with its time in epoch milliseconds. Three registrations of the session in all, the most a minute allows (registerOne in registry.go)"
     steps:
       - id: off-before
         do: http.request
@@ -3499,6 +3731,24 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { found: ["docker-${run.id}.txt"] }
+      - id: docker-started-again
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/session-work"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read, sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+          keys: { "$.body.docker": [state, restarts, said] }
+          matches:
+            "$.body.docker.state": "starting|ready|down"
+            "$.body.docker.restarts": "[0-9]+"
+            "$.body.docker.said.tone": "ok|muted|warn"
+            "$.body.docker.said.label": "(Docker is ready\\.|Docker is starting\\.|Docker's daemon isn't running; agent-host starts it again\\.)( Its daemon has restarted [0-9]+ times? since the session's container started\\.)?"
+        no_state_check: "op read changes nothing; /api/session-work isn't declared a read, since its queue and model ops change the session; it shows the woken session's daemon started by the engine after the Wake's checks, not held"
       - id: ports
         do: http.request
         identity: page

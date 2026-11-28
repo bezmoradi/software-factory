@@ -4,6 +4,8 @@ import (
 	"context"
 	"strconv"
 	"time"
+
+	"github.com/bezmoradi/software-factory/internal/core/shared"
 )
 
 const (
@@ -11,6 +13,7 @@ const (
 	DockerReady       = "ready"
 	DockerDown        = "down"
 	DockerOff         = "off"
+	DockerHeld        = "held"
 	DockerUnknown     = "unknown"
 	dockerReadFor     = 2 * time.Second
 	maxDockerRestarts = 1 << 20
@@ -23,6 +26,7 @@ type DockerState struct {
 
 type DockerHost interface {
 	DockerState(ctx context.Context, box string) (DockerState, error)
+	StartDocker(ctx context.Context, box string) (DockerState, error)
 }
 
 type SessionDocker struct {
@@ -36,6 +40,7 @@ var dockerSaid = map[string]Said{
 	DockerStarting: {"Docker is starting.", "muted"},
 	DockerDown:     {"Docker's daemon isn't running; agent-host starts it again.", "warn"},
 	DockerOff:      {"agent-host in the session's container runs no Docker daemon.", "bad"},
+	DockerHeld:     {"Docker starts once the agent's settings and start-up files are checked and approved.", "muted"},
 	DockerUnknown:  {"agent-host didn't say whether Docker is ready.", "warn"},
 }
 
@@ -78,6 +83,24 @@ func (d *Dispatcher) readDocker(ctx context.Context, box string) DockerState {
 	}
 	st.Restarts = min(max(st.Restarts, 0), maxDockerRestarts)
 	return st
+}
+
+func (d *Dispatcher) startDocker(ctx context.Context, r *run) error {
+	if !d.dockerBox(r.box) {
+		return nil
+	}
+	h, ok := d.hostFor(r.box).(DockerHost)
+	if !ok {
+		return conflict("docker", "The engine can't reach agent-host in the session's container to start its Docker daemon, so the session didn't start.")
+	}
+	sctx, cancel := context.WithTimeout(ctx, dockerReadFor)
+	defer cancel()
+	if _, err := h.StartDocker(sctx, r.box); err != nil {
+		shared.For(ctx, d.cfg.Logger).Warn("agent session", "event", "docker-not-started", "box", r.box)
+		return conflict("docker", "agent-host couldn't start the session's Docker daemon, so the session didn't start: "+hostMessage(err))
+	}
+	shared.For(ctx, d.cfg.Logger).Info("agent session", "event", "docker-started", "box", r.box)
+	return nil
 }
 
 func (w *SessionWork) Docker(ctx context.Context, sid string) *SessionDocker {

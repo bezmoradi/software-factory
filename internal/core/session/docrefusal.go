@@ -29,12 +29,16 @@ func (w *Work) carriedDocs(g gathered) []string {
 	folders := w.docFolders(g.sid, g.ws.repo)
 	var docs []string
 	for _, p := range g.scan.paths {
-		if workflow.DocumentFolder(p, folders) != "" {
+		if workflow.DocumentFolder(p, folders) != "" || g.scan.links[p] && folderLink(p, folders) {
 			docs = append(docs, p)
 		}
 	}
 	slices.Sort(docs)
 	return docs
+}
+
+func folderLink(p string, folders []string) bool {
+	return slices.ContainsFunc(folders, func(f string) bool { return f != "" && strings.EqualFold(p, f) })
 }
 
 func (w *Work) docsRefusal(g gathered) string {
@@ -53,7 +57,11 @@ func (w *Work) docsRefusal(g gathered) string {
 	}
 	shown := make([]string, 0, docsShown)
 	for _, p := range docs[:min(len(docs), docsShown)] {
-		shown = append(shown, Escape([]byte(maskLines(p, true))))
+		said := Escape([]byte(maskLines(p, true)))
+		if !strings.Contains(p, "/") {
+			said += " as a symbolic link, which counts as a change to that folder"
+		}
+		shown = append(shown, said)
 	}
 	more := ""
 	if len(docs) > docsShown {

@@ -1138,6 +1138,60 @@
     - file: "internal/core/session/grants.go"
       find: "\tg.dropRefusedCredentials(ctx, targets)\n"
       replace: ""
+- id: CORE-050
+  title: "A team file you approved that main changed, deleted or broke adds no item to a push, so its verification runs, reviewers and file rules stop applying and the push isn't held (D-03)"
+  edits:
+    - file: "internal/core/session/work.go"
+      find: "\tif held := g.setup.held.item(); held != \"\" {\n"
+      replace: "\tif held := g.setup.held.item(); false && held != \"\" {\n"
+- id: CORE-051
+  title: "A team file you approved that changed on main since counts as held by nothing, so pushes go out under the built-in setup until you approve the new version (D-03)"
+  edits:
+    - file: "internal/core/session/work.go"
+      find: "\tcase a.SHA != t.sha:\n\t\treturn held(teamChanged)\n"
+      replace: "\tcase a.SHA != t.sha:\n\t\treturn nil, false, \"\", \"\"\n"
+- id: CORE-052
+  title: "Stop of a session whose container the engine no longer routes, such as an unhealthy one, never asks the box helper to stop it and says it wasn't running (D-06)"
+  edits:
+    - file: "internal/core/session/starter.go"
+      find: "stopReason(why, d.stopListed(ctx, r.box).unrouted())"
+      replace: "stopReason(why, \"its container wasn't running\")"
+- id: CORE-053
+  title: "The sandbox check's round no longer stops containers no running session owns, so one whose route dropped keeps running until the engine restarts (D-06)"
+  edits:
+    - file: "internal/core/session/sandboxbox.go"
+      find: "\t\t\td.pruneRoutes(listed)\n\t\t\td.sweepLeftovers(ctx, listed)\n"
+      replace: "\t\t\td.pruneRoutes(listed)\n"
+- id: CORE-054
+  title: "A cap reached while a turn runs in a read-only session only says the engine will try again, and never stops the session, so the turn runs past the cap and SES-015 sees no stop (D-07)"
+  edits:
+    - file: "internal/core/session/capsrun.go"
+      find: "\tcase code != \"read-only\" && since < LiveFor:\n"
+      replace: "\tcase true:\n"
+- id: CORE-055
+  title: "While a cap holds, the engine no longer sends the interrupt again each second to a turn still running, nor stops a session whose connection stays gone, so only the first try counts (D-07)"
+  edits:
+    - file: "internal/core/session/capsrun.go"
+      find: "\t\tgo l.interrupt(c.sid, c.kind, c.since)\n"
+      replace: ""
+- id: CORE-056
+  title: "A new Docker session's daemon is never started, so agent-host holds it and SES-008's /api/session-work shows docker state held (D-18)"
+  edits:
+    - file: "internal/core/session/starter.go"
+      find: "\tif err := d.startDocker(ctx, r); err != nil {\n\t\td.mu.Lock()\n\t\td.started = time.Time{}\n"
+      replace: "\tif err := error(nil); err != nil {\n\t\td.mu.Lock()\n\t\td.started = time.Time{}\n"
+- id: CORE-057
+  title: "A woken Docker session's daemon is never started, so agent-host holds it and SES-009's /api/session-work after the Wake shows docker state held (D-18)"
+  edits:
+    - file: "internal/core/session/starter.go"
+      find: "\tif err := d.startDocker(ctx, r); err != nil {\n\t\treturn err\n\t}\n"
+      replace: ""
+- id: CORE-058
+  title: "A commit that makes .knackpack, or a pack's documents folder, a symbolic link no longer counts as carrying workflow documents, so GATE-078's push isn't refused (D-11)"
+  edits:
+    - file: "internal/core/session/docrefusal.go"
+      find: " || g.scan.links[p] && folderLink(p, folders)"
+      replace: ""
 - id: SESS-001
   title: "Agent files with control characters are accepted"
   edits:
@@ -1238,8 +1292,8 @@
   title: "At start the engine doesn't stop session containers left running"
   edits:
     - file: "internal/core/session/boxsessions.go"
-      find: "\td.sweepLeftovers(ctx)\n\td.dropPending(true)"
-      replace: "\td.dropPending(true)"
+      find: "\t\td.sweepLeftovers(ctx, listed)\n\t}\n\td.dropPending(true)"
+      replace: "\t}\n\td.dropPending(true)"
 - id: SESS-018
   title: "The engine uses any worktree path agent-host answers"
   edits:
@@ -3662,8 +3716,8 @@
   title: "The scan for workflow documents finds none of the paths a push carries"
   edits:
     - file: "internal/core/session/docrefusal.go"
-      find: "if workflow.DocumentFolder(p, folders) != \"\" {"
-      replace: "if false && workflow.DocumentFolder(p, folders) != \"\" {"
+      find: "if workflow.DocumentFolder(p, folders) != \"\" || g.scan.links[p] && folderLink(p, folders) {"
+      replace: "if false && (workflow.DocumentFolder(p, folders) != \"\" || g.scan.links[p] && folderLink(p, folders)) {"
 - id: SESS-768
   title: "A push of more than 1,000 commits, of which the engine read only the first, isn't refused for the commits it couldn't check"
   edits:
@@ -4402,6 +4456,12 @@
     - file: "internal/adapters/sandbox/boxes/ops.go"
       find: "\tif err := h.dropVolume(ctx, dockerPrefix, box); err != nil {\n\t\treturn recipe, err\n\t}\n"
       replace: ""
+- id: BOX-068
+  title: "agent-host starts a Docker session's nested daemon with its container again, so containers left with --restart=always run while the Wake's question waits, before the settings check and the start-up files' approval (D-18)"
+  edits:
+    - file: "internal/adapters/agenthost/server.go"
+      find: "\t\ts.docker = d\n\t\tlog.Info(\"agent-host docker\", \"event\", \"held\")\n"
+      replace: "\t\ts.docker = d\n\t\td.begin()\n"
 - id: BOX-039
   title: "A Docker box's seccomp profile allows keyctl again, so every Docker session shares the kernel's keyrings and key quota for the agent's user"
   edits:

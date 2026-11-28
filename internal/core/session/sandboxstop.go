@@ -57,6 +57,16 @@ func (d *Dispatcher) StopEvery(ctx context.Context, why string) {
 	d.stopRunning(ctx, why)
 }
 
+func (d *Dispatcher) StopForCap(ctx context.Context, sid, why string) error {
+	d.reg.stoppedFor(sid, why)
+	if err := d.stopAs(ctx, sid, ByEngine, why); err != nil {
+		d.reg.stoppedFor(sid, "")
+		return err
+	}
+	d.reg.NoteFor("stopped")(sid, StoppedNote(d.reg.now(), why))
+	return nil
+}
+
 func (d *Dispatcher) stopRunning(ctx context.Context, why string) {
 	for _, s := range d.reg.Sessions() {
 		if s.Live && !s.Verified && s.Controlled {

@@ -42,7 +42,9 @@ arch-check:
 	printf '%s\n' "$$out"; \
 	if [ $$rc -ne 0 ]; then exit $$rc; fi; \
 	printf '%s\n' "$$out" | grep -Eq '^[[:space:]]*On \| Base: component imports' || { echo 'arch-check: component-imports linter is OFF — refusing to pass'; exit 1; }; \
-	printf '%s\n' "$$out" | grep -Eq '^[[:space:]]*On \| Advanced: vendor imports' || { echo 'arch-check: vendor-import lock is OFF (core purity unguarded) — refusing to pass'; exit 1; }
+	printf '%s\n' "$$out" | grep -Eq '^[[:space:]]*On \| Advanced: vendor imports' || { echo 'arch-check: vendor-import lock is OFF (core purity unguarded) — refusing to pass'; exit 1; }; \
+	tags="$$(grep -rn --include='*.go' 'json:"' internal/core)"; \
+	if [ -n "$$tags" ]; then printf '%s\n' "$$tags"; echo 'arch-check: a serialization tag (json:"...") in internal/core; wire formats belong to the adapters (dependency-rule.md)'; exit 1; fi
 
 
 

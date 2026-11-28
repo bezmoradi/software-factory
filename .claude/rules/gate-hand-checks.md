@@ -443,11 +443,13 @@ start kb; commit kb .KNACKPACK/u/PLAN.md ok; docker exec -w "$(wt kb)" "$(ctr kb
 docker compose -f compose.yaml -f compose.dev.yaml exec -T gitserver sh -c 'rm -rf /tmp/m && git clone -q /srv/git/demo.git /tmp/m && cd /tmp/m && mkdir -p .knackpack/old && echo old > .knackpack/old/REQUIREMENTS.md && git add -A && git -c user.name=Dev -c user.email=dev@example.invalid commit -qm brief && git push -q origin HEAD:main'
 start kc; docker exec -w "$(wt kc)" "$(ctr kc)" sh -c 'git rm -rq .knackpack && git -c user.name=Dev -c user.email=dev@example.invalid commit -qm remove'; reviewed kc; push kc; sleep 3; audit; remote | grep "$(branch kc)"
 docker compose -f compose.yaml -f compose.dev.yaml exec -T gitserver sh -c 'rm -rf /tmp/m && git clone -q /srv/git/demo.git /tmp/m && cd /tmp/m && git rm -rq .knackpack && git -c user.name=Dev -c user.email=dev@example.invalid commit -qm unbrief && git push -q origin HEAD:main'
+start ks; docker exec -w "$(wt ks)" "$(ctr ks)" sh -c 'mkdir -p wf/t && echo x > wf/t/REQUIREMENTS.md && ln -s wf .Knackpack && git add -A && git -c user.name=Dev -c user.email=dev@example.invalid commit -qm link'; push ks; apush ks; sleep 3; audit; gate ks
 ```
 
 - `ka`: the page's Push answers `{"error":"push waits","message":"The engine can't push this commit, even with your Allow: the list under Push says why."} 409`; the agent's push is refused before any review, `push event=refused by=agent` and `"result":"refused"`, with `this push carries workflow documents (.knackpack/t/REQUIREMENTS.md), which Software Factory never pushes: they belong in the session's documents folder, which $SF_DOCS names, outside the worktree; …`, and `gate ka` lists the item `a push the engine can make: this push carries workflow documents …`. The card has no Allow.
 - `kb`: the agent's push is refused the same way, naming `.KNACKPACK/u/PLAN.md`, though the branch's last commit no longer holds it, since its first commit still pushes the text.
 - `kc`: the reviews pass and the push logs `push event=pushed by=page`; the git host has `$(branch kc)`. The last command takes `.knackpack/` off main again.
+- `ks`, a symbolic link at the folder itself, in another letter case: the page's Push and the agent's push are refused the same way, naming `.Knackpack as a symbolic link, which counts as a change to that folder`, though no pushed path starts with `.knackpack/`. The refusal reads every commit the push sends, so it holds for each way files reach the session's branch: the agent's own commits (this row and `ka`), a helper copy's branch merged into it (H5 in [Hand checks with Compose](compose-hand-checks.md), with the real Claude Code: commit the link in the helper, merge, push), and **Restore branch**, which puts back commits the engine kept (restore a branch whose kept head holds the link, then push). Repeat each with a pack whose manifest names a documents folder, the link named like that folder: the same refusal names it. `make proctor`'s GATE-078 pins the agent's commit of `.knackpack` as a link; mutant CORE-058 breaks it.
 
 **A pass counts only for the team rules it was given.** `team` is the Setup's.
 
@@ -787,6 +789,22 @@ docker volume ls -q --filter "name=software-factory-dev-docker-$(box dk)"
 
 - The first line answers `{"message":"Saved. Each session of this project gets an ordinary container at its next start or wake.","ok":true,"tone":"ok"} 200` with no confirmation, and the audit gains a `docker` line `off`; each session of the project lists both lines, as **Docker in sessions**, in its history. The woken container prints `[] [no-new-privileges:true] []` and an empty label; `docker info` prints `exit=1`, since agent-host started no daemon and the container has no `DOCKER_HOST`; `/api/session-work` has no `docker` field (`0`), and the session list drops its **Docker** tag. The Docker volume is still listed, unmounted, until the session is deleted. The next message's notes carry no Docker note. Turn the option on again and Wake once more: the container has the Docker recipe again and the daemon comes back with the images pulled before.
 
+A Wake runs no nested daemon until its checks pass. agent-host in a Docker box holds the daemon (`agent-host docker event=held`) until the engine sends `/v1/docker/start` after the agent's settings check and the start-up files' approval, so a nested container left with `--restart=always` doesn't run while the Wake's question waits. In a new session `dk` with Docker on, with `hset`, `wk` and `dig` from the wake check:
+
+```bash
+start dk; until din 'docker info >/dev/null 2>&1'; do sleep 1; done
+din 'docker run -d --restart=always --name dk-writer -v "$PWD":/w alpine:3 sh -c "while true; do date >> /w/wake.log; sleep 1; done"'; sleep 3
+sf /api/stop-session "{"sid":"$(sid dk)"}"; sleep 6; hset dk 'echo {} > ~/.claude/settings.json'
+D=$(wk dk | tee /dev/stderr | dig); sf /api/session-work "{"op":"read","sid":"$(sid dk)"}" | grep -o '"docker":{[^}]*}'
+for i in 1 2; do docker exec -w "$(wt dk)" "$(ctr dk)" sh -c 'pgrep -a dockerd; wc -l < wake.log'; sleep 3; done
+wk dk ",\"home\":\"$D\""; until din 'docker info >/dev/null 2>&1'; do sleep 1; done; din 'docker ps --format "{{.Names}}"; sleep 3; wc -l < wake.log'
+docker logs "$(ctr dk)" 2>&1 | grep 'agent-host docker'; logs engine 'event=docker-started'
+```
+
+- While the question waits, the session's container runs, `/api/session-work` shows `"docker":{"state":"held",…}` with "Docker starts once the agent's settings and start-up files are checked and approved.", `pgrep` finds no `dockerd`, and `wake.log`'s count doesn't grow. **Don't wake** stops the container, as before.
+- After the approval the box log has `agent-host docker event=held`, then `event=begun` and `event=started`, the engine logs `agent session event=docker-started`, `docker.state` is `ready`, and `dk-writer` runs again (its restart policy, which the engine doesn't clear yet), so `wake.log` grows.
+- A Wake that asks nothing and a new session's start get the daemon the same way, once their start-up files are approved; a start the start-up files' question holds has no daemon until it's answered. Mutants BOX-068 and CORE-056 break this rule.
+
 **A restart: the waiting push, the Reviews panel and the update check.** One restart during the reviews an agent's push started, 5 seconds after the engine logs both reviewer containers `event=started` with their snapshot, so the stop lands past their start and sandbox probe, while the fake reviewers run. The fake release is set a minute before it: in the development image an engine whose stored check is under a minute old logs `update check event=reused` at start and checks when that minute runs out, so by the restart the engine has either checked since the release or checks at start. `h` from above has a passing review.
 
 ```bash
@@ -821,6 +839,10 @@ for c in 'sleep 120' 'dd if=/dev/zero of=/dev/null bs=700M count=1' 'exit 3' 'ki
 check 'sleep 60; exit 0'; vstart v; sleep 10; restart; vread v; logs engine 'msg=verify'
 team '{"version":1,"verify":["check"]}'; check 'exit 1'; reviewed v; push v; vseen v; vwait v; push v
 check 'true'; push v; vseen v; vwait v; push v; logs helper 'msg=verifier'
+unteam() { printf '%s' "$1" | docker compose -f compose.yaml -f compose.dev.yaml exec -T gitserver sh -c 'rm -rf /tmp/m && git clone -q /srv/git/demo.git /tmp/m && cd /tmp/m && cat > software-factory.json && { [ -s software-factory.json ] || rm software-factory.json; } && git add -A && git -c user.name=Dev -c user.email=dev@example.invalid commit -qm unteam && git push -q origin HEAD:main'; sf /api/team '{"path":"/workspace/base/demo","op":"read"}'; }
+commit v held.txt one; unteam '{"version":1}'; gate v; apush v; sleep 3; audit
+team '{"version":1,"verify":["check"]}'; commit v held2.txt two; unteam ''; gate v; apush v; sleep 3; audit
+team '{"version":1,"verify":["check"]}'
 ```
 
 - The first run is `passed`; after `commit v other.txt x` the panel has no current run and says the last run was of another commit. Changing the check command or the image makes `why` say the last run ran another one.
@@ -828,6 +850,7 @@ check 'true'; push v; vseen v; vwait v; push v; logs helper 'msg=verifier'
 - `sleep 120` is `timed-out`, the `dd` is `oom`, `exit 3` is `failed` with code 3, `kill -9 $$` `failed` with 137, and the token-shaped output is withheld; none is a pass, and no verification container is left afterwards.
 - The restart leaves the run `interrupted` with "the engine restarted while it ran", the engine logs `verify event=leftover-removed`, and no pass appears.
 - With the team rule, the push is held with `a passing verification run (check) of commit …: …`, first "to finish, which the engine started for this push", then "the last one didn't pass; the session's verification panel on the page shows why", with no exit code (the panel shows 1); after `check 'true'` the push starts a new run itself, the refreshed card says `commit … now has everything the push needs; …press Push to push it`, and the push after it pushes.
+- A team file you approved that main then changes without your approval, or deletes, holds every push (`unteam` commits one without approving it, and deletes it when given nothing): `gate v` lists `the team file software-factory.json you approved, which has changed on the main branch, so its rules (verification runs, reviewers and file rules) don't apply: …`, then `… which isn't on the main branch any more, …`, the team note says every push holds, and the agent's push is held, not pushed, with that item; `team` approves again and the item goes. Mutants CORE-050 and CORE-051 break this rule.
 - An agent's push waits for both its reviews and its run, whichever ends last, also while its reviews are queued: fill the reviewer slots (two sessions with `SLOW-REVIEW 120` reviewing), then `check 'true'`, commit and send `factory_push`; the run ends first and logs `push event=wait-kept`, the queued reviews start when a slot frees (`push resume event=review-started`), and the push goes out `by="agent, after reviews"`.
 - An image whose environment sets `GH_PAT=x` and `DATABASE_URL=postgres://u:p@h/db` (`printf 'FROM %s\nENV GH_PAT=x DATABASE_URL=postgres://u:p@h/db\n' "$IMG" | docker build -q -t sf-env -`, used by its image ID) runs with both empty (`check 'test -z "$GH_PAT" && test -z "$DATABASE_URL"'` passes).
 - Stop during the file writing (a large commit, or `Stop` right after `vstart`) records `stopped`, and `docker ps -a --filter label=dev.software-factory.verifier` never lists a container for that run.
@@ -857,6 +880,18 @@ Browser checks need the development image, `software-factory:dev`, which has Chr
 - A Review press that refuses after taking the session's reviewer slot (every reviewer already has a verdict) while a waiting agent push's run ends still has the push decided: the refusal settles it (`Reviews.OnRefused`), and the push goes out.
 - The helper logs `verifier action=start` and `action=remove` with the run, the digest and the recipe hash, never the command.
 - A tree the hash-checked reader refuses, such as a commit with `Clash.txt` and `clash.txt`, or a symbolic link to `/etc/passwd`, is `error` with the reader's reason.
+
+**A cap that can't interrupt the turn stops the session.** `make proctor`'s SES-015 pins a disk cap reached during a stalled turn of a development ACP session made read-only on the page: the audit's `cap-reached` line ends `the engine couldn't send the agent an interrupt (read-only), so it stopped the session`, and a `session-stop` line by the engine names the cap. These stay by hand. `limit <name> <json>` sets that session's caps.
+
+```bash
+limit() { sf /api/limits "{\"op\":\"session\",\"sid\":\"$(sid $1)\",$2}"; }
+start cl; sf /api/message "{\"sid\":\"$(sid cl)\",\"text\":\"stall\"}"; sleep 2; limit cl '"minutes":1'; sleep 90; audit; logs engine 'msg=limits'
+```
+
+- `cl`, controlled: at a minute the `cap-reached` line ends `the engine sent the agent an interrupt for its turn`, the fake's stalled turn ends (`idle` with `reason` `cancelled` in the event stream), and the session keeps running with its messages refused. A turn that starts while the cap holds is interrupted again.
+- With the real Claude Code (`make up`), whose connection runs through agent-host (a development ACP session's runs inside the engine, so it doesn't drop): ask for a long `sleep 600` in Bash, freeze agent-host (`docker exec software-factory-box-<box> sh -c 'kill -STOP $(pgrep -f agent-host)'`, after checking the name with `ps`) and set a 1-minute time cap once the connection has been gone 30 seconds: the line ends `couldn't send the agent an interrupt (offline), so it stopped the session`, the engine logs `limits event=cap-stopped`, and the audit has a `session-stop` line by the engine naming the cap. A cap reached in the 3 seconds after agent-host registers again (`disputed`) or after a cancelled poll ends `… so it tries again every second and stops the session if it still can't 30 seconds after the cap`, and an interrupt that goes through in those 30 seconds keeps the session running.
+- With the real Claude Code, a turn cap reached in a session made read-only with **Make it read-only** stops the session the same way, since the plugin ignores an interrupt while it isn't controlled, and a session with no turn running at the cap isn't stopped: its line says no turn was running.
+- Mutants CORE-054 and CORE-055 break this rule; SES-015 kills CORE-054.
 
 **The check-only key goes only to the bundled fake.** The engine mints it only when `SF_DEV_ACP_AGENT` is exactly `/usr/local/bin/sf-fake-acp`. `/proc/self/root/usr/local/bin/sf-fake-acp` is a symbolic link to that same file under another path, so the fake runs and shows what it was given; `/usr/local/bin/sf-fake-claude` is another binary, and a value with arguments is one file name the agent-host can't find. Recreating the engine stops every session, so run this last.
 

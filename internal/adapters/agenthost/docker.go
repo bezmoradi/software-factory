@@ -19,6 +19,7 @@ import (
 
 const (
 	dockerRoute         = "/v1/docker"
+	dockerStartRoute    = "/v1/docker/start"
 	dockerVariable      = "SF_DOCKER"
 	dockerClearOnly     = "clear"
 	dockerLauncher      = "/usr/local/bin/dockerd-rootless.sh"
@@ -33,6 +34,7 @@ const (
 	dockerStopWait      = 5 * time.Second
 	dockerPingWait      = 2 * time.Second
 	dockerStateOff      = "off"
+	dockerStateHeld     = "held"
 	dockerStateStarting = "starting"
 	dockerStateReady    = "ready"
 	dockerStateDown     = "down"
@@ -66,6 +68,7 @@ type dockerDaemon struct {
 	mu       sync.Mutex
 	pid      int
 	starts   int
+	begun    bool
 	stopping bool
 }
 
@@ -126,6 +129,17 @@ func (d *dockerDaemon) command() (*exec.Cmd, *os.File, error) {
 	cmd.Stdout, cmd.Stderr = out, out
 	ownGroup(cmd)
 	return cmd, out, nil
+}
+
+func (d *dockerDaemon) begin() {
+	d.mu.Lock()
+	start := !d.begun && !d.stopping
+	d.begun = true
+	d.mu.Unlock()
+	if start {
+		d.log.Info("agent-host docker", "event", "begun")
+		go d.supervise()
+	}
 }
 
 func (d *dockerDaemon) supervise() {
@@ -203,6 +217,12 @@ func (d *dockerDaemon) Close() {
 	}
 	d.stopping = true
 	close(d.stop)
+	if !d.begun {
+		d.begun = true
+		close(d.done)
+		d.mu.Unlock()
+		return
+	}
 	pid := d.pid
 	d.mu.Unlock()
 	if pid > 0 {
@@ -223,9 +243,12 @@ func (d *dockerDaemon) Close() {
 
 func (d *dockerDaemon) state(ctx context.Context) dockerReply {
 	d.mu.Lock()
-	running := d.pid > 0
+	begun, running := d.begun, d.pid > 0
 	restarts := max(d.starts-1, 0)
 	d.mu.Unlock()
+	if !begun {
+		return dockerReply{State: dockerStateHeld}
+	}
 	if !running {
 		return dockerReply{State: dockerStateDown, Restarts: restarts}
 	}
@@ -275,11 +298,37 @@ func (s *Server) dockerState(w http.ResponseWriter, r *http.Request) {
 	send(w, http.StatusOK, s.docker.state(r.Context()))
 }
 
+func (s *Server) dockerStart(w http.ResponseWriter, r *http.Request) {
+	var q clearJSON
+	if p := decode(w, r, &q); p != nil {
+		refuse(w, p)
+		return
+	}
+	if p := s.sameBox(q.Box); p != nil {
+		refuse(w, p)
+		return
+	}
+	if s.docker == nil {
+		refuse(w, fail(http.StatusConflict, "no docker", "agent-host in this container runs no Docker daemon."))
+		return
+	}
+	s.docker.begin()
+	send(w, http.StatusOK, s.docker.state(r.Context()))
+}
+
 var _ session.DockerHost = (*Client)(nil)
 
 func (c *Client) DockerState(ctx context.Context, box string) (session.DockerState, error) {
 	var out dockerReply
 	if err := c.call(ctx, http.MethodPost, dockerRoute, clearJSON{Box: box}, &out); err != nil {
+		return session.DockerState{}, err
+	}
+	return session.DockerState{State: out.State, Restarts: out.Restarts}, nil
+}
+
+func (c *Client) StartDocker(ctx context.Context, box string) (session.DockerState, error) {
+	var out dockerReply
+	if err := c.call(ctx, http.MethodPost, dockerStartRoute, clearJSON{Box: box}, &out); err != nil {
 		return session.DockerState{}, err
 	}
 	return session.DockerState{State: out.State, Restarts: out.Restarts}, nil
