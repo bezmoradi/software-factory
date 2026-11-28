@@ -8,6 +8,8 @@ specifications:
     path: specs/navigation.yaml
   - id: events-stream
     path: specs/events-stream.yaml
+  - id: preview
+    path: specs/preview.yaml
   - id: page-security
     path: specs/page-security.yaml
   - id: bodies

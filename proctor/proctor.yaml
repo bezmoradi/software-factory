@@ -25,6 +25,8 @@ drivers:
         - { method: POST, path: /api/packs }
         - { method: POST, path: /api/remove-repo }
         - { method: POST, path: /api/remove-session }
+      shows:
+        - { host: "{}.localhost", path: /.sf-preview, acts: [/api/preview] }
       max_body_bytes: 268435457
   http_misdirected:
     official: http
@@ -32,7 +34,10 @@ drivers:
   http_preview:
     official: http
     policy_from: http
-  http_preview_box:
+  http_preview_dot:
+    official: http
+    policy_from: http
+  http_preview_upper:
     official: http
     policy_from: http
   docker:

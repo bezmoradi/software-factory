@@ -99,10 +99,28 @@ sed -n 's/^  - act: { driver: http, target: \([^ ,}]*\) }$/\1/p' "$work/relation
 	exit 1
 }
 sort -u "$work/related-all" >"$work/related"
-[ "$(sed '/^relations:$/,/^[^ ]/d' "$config" | grep -c 'shows:')" -eq "$(wc -l <"$work/shows" | tr -d ' ')" ] || {
+[ "$(sed '/^relations:$/,/^[^ ]/d' "$config" | grep -v '^      shows:$' | grep -c 'shows:')" -eq "$(wc -l <"$work/shows" | tr -d ' ')" ] || {
 	say "proctor/proctor.yaml has a shows list this script can't read; write each on its reads entry's line, as { method: POST, path: <route>, shows: [<route>, ...] }"
 	exit 1
 }
+policy_list shows >"$work/get-shows-block"
+sed -n 's/^        - { host: "{}\.localhost", path: \([^ ,}]*\), acts: \[\([^]]*\)\] }$/\1 \2/p' "$work/get-shows-block" >"$work/get-shows"
+[ "$(grep -c '^        - ' "$work/get-shows-block")" -eq "$(wc -l <"$work/get-shows" | tr -d ' ')" ] || {
+	say "proctor/proctor.yaml has a GET shows entry this script can't read; write each as { host: \"{}.localhost\", path: <preview path>, acts: [<route>, ...] }"
+	exit 1
+}
+preview_code_path=$(sed -n 's/^[[:space:]]*previewCodePath[[:space:]]*=[[:space:]]*"\([^"]*\)".*$/\1/p' "$pagedir/preview.go")
+[ -n "$preview_code_path" ] || {
+	say "can't find previewCodePath in $pagedir/preview.go"
+	exit 1
+}
+while read -r path acts; do
+	[ "$path" = "$preview_code_path" ] || {
+		say "proctor/proctor.yaml says a GET of $path at a session's host shows an act, but the code swap at $preview_code_path is the only request there that reads what an act wrote"
+		failed=1
+	}
+	printf '%s\n' "$acts" >>"$work/shows"
+done <"$work/get-shows"
 tr ',' '\n' <"$work/shows" | tr -d ' ' | sort -u >"$work/shown"
 for r in $(comm -13 "$work/code" "$work/reads"); do
 	say "proctor/proctor.yaml declares POST $r a read, but the page serves no such route"

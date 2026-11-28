@@ -4849,6 +4849,42 @@
     - file: "internal/core/session/preview.go"
       find: "\tif p.sid == sid && p.box == offer.Box {\n\t\toffer.Port = p.port\n\t}\n"
       replace: ""
+- id: PAGE-263
+  title: "A new preview open keeps the cookie of the open before it, so an older preview tab goes on loading the app after the preview moves to another port"
+  edits:
+    - file: "internal/core/session/preview.go"
+      find: "\tp.code, p.until, p.cookie = offer.Code, p.now().Add(PreviewCodeFor), \"\"\n"
+      replace: "\tp.code, p.until = offer.Code, p.now().Add(PreviewCodeFor)\n"
+- id: PAGE-264
+  title: "The preview's cookie loses HttpOnly, so the session's app reads it with document.cookie"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "Path: \"/\", HttpOnly: true,"
+      replace: "Path: \"/\", HttpOnly: false,"
+- id: PAGE-265
+  title: "A preview code swaps more than once, so a code seen in a tab's history or a log opens the preview again"
+  edits:
+    - file: "internal/core/session/preview.go"
+      find: "\tp.code = \"\"\n\tp.cookie = randomHex(32)\n"
+      replace: "\tp.cookie = randomHex(32)\n"
+- id: PAGE-266
+  title: "The preview takes a session host with a trailing dot as the session's own, an origin the page never opens"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "\tbox, ok := previewBox(r.Host, public)\n"
+      replace: "\tbox, ok := previewBox(strings.Replace(r.Host, \".:\", \":\", 1), public)\n"
+- id: PAGE-267
+  title: "The preview folds its host to lower case, so a box written in upper case is taken as the session's own, an origin the page never opens"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "box, ok := strings.CutSuffix(host, previewHost"
+      replace: "box, ok := strings.CutSuffix(strings.ToLower(host), previewHost"
+- id: PAGE-268
+  title: "The preview takes a host with labels before the box as the box's own, so x.<box>.localhost, an origin the page never opens, reaches the session"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "\treturn box, ok && session.ValidBox(box)\n"
+      replace: "\tbox = box[strings.LastIndex(box, \".\")+1:]\n\treturn box, ok && session.ValidBox(box)\n"
 - id: SESS-972
   title: "Wake is offered while a stop of the session is still running, so pressing it is refused with 429 busy"
   edits:

@@ -1,0 +1,945 @@
+version: 2
+suite: preview
+scenarios:
+  - id: PRV-001
+    name: "The preview's code swap (REQ-18, REQ-21): /api/preview's open answers a tab at the session's own box on the preview's port; its code, kept secret, swaps at that host for 200 with a page whose meta refresh loads /, never a 303 or a Location (mutant PAGE-238), with no-store, nosniff, no-referrer and frame-ancestors 'none', and one cookie, sf-preview, host-only, HttpOnly, not Secure, not partitioned, SameSite=Strict (PAGE-237), path / and no expiry, so it lasts the browser session; the same code a second time answers 403 and sets no cookie; with the cookie the preview relays to the session's port and, since nothing answers there, says so with 502 and the port; once the session is stopped the cookie gets 502 saying the session is stopped"
+    steps:
+      - id: open
+        do: http.open
+        identity: page
+        as: events
+        with:
+          path: "/api/events"
+          headers: { Origin: "${page.origin}" }
+        expect:
+          equal: { "$.status": 200, "$.open": true, "$.format": ndjson }
+      - id: hello
+        do: http.frames
+        on: events
+        eventually: { within: 5s, every: 100ms }
+        expect:
+          equal:
+            "$.frames[0].json.type": hello
+            "$.frames[0].json.sessions": []
+      - id: start
+        do: http.request
+        identity: page
+        timeout: 110s
+        with:
+          method: POST
+          path: "/api/dispatch"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, agent: dev-acp, name: "proctor preview swap ${run.id}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body.ok": true
+          present: ["$.body.id", "$.body.sid"]
+        save: { sid: "$.body.sid", id: "$.body.id" }
+      - id: audited
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": session-start
+            "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
+      - id: preview-offered
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, "json.sessions[0].sid": "${sid}", "json.sessions[0].running": true, "json.sessions[0].actions.preview": "" }
+      - id: opened
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/preview"
+          headers: { Origin: "${page.origin}" }
+          body: { op: open, sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+          contains: { "$.body.tab": "http://${box}.localhost:${page.preview_port}/.sf-preview?code=" }
+          matches:
+            "$.body.tab": "http://[0-9a-f]{16}\\.localhost:[0-9]+/\\.sf-preview\\?code=[0-9a-f]{64}"
+            "$.body.port": "4[0-9]{4}"
+          absent: ["$.body.url"]
+        save:
+          port: "$.body.port"
+          tab_box: { from: "$.body.tab", capture: "^http://([0-9a-f]{16})\\.localhost:" }
+          code: { from: "$.body.tab", capture: "[?]code=([0-9a-f]{64})$", secret: true }
+      - id: swap
+        do: http_preview.request
+        identity: anonymous
+        as: tab
+        with:
+          method: GET
+          host: "${tab_box}.localhost"
+          path: "/.sf-preview"
+          query: { code: "${code}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.headers.content-type": ["text/html; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.headers.x-content-type-options": ["nosniff"]
+            "$.headers.referrer-policy": ["no-referrer"]
+            "$.headers.content-security-policy": ["default-src 'none'; frame-ancestors 'none'"]
+            "$.set_cookies[0].name": sf-preview
+            "$.set_cookies[0].host_only": true
+            "$.set_cookies[0].http_only": true
+            "$.set_cookies[0].secure": false
+            "$.set_cookies[0].partitioned": false
+            "$.set_cookies[0].same_site": Strict
+            "$.set_cookies[0].path": "/"
+            "$.body_text": "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"0;url=/\"><title>Preview</title></head><body><p><a href=\"/\">Open the app</a></p></body></html>\n"
+          absent: ["$.headers.location", "$.set_cookies[0].domain", "$.set_cookies[0].expires", "$.set_cookies[0].max_age", "$.set_cookies[1]"]
+      - id: swap-again
+        do: http_preview.request
+        identity: anonymous
+        as: spent
+        with:
+          method: GET
+          host: "${tab_box}.localhost"
+          path: "/.sf-preview"
+          query: { code: "${code}" }
+        expect:
+          equal:
+            "$.status": 403
+            "$.headers.content-type": ["text/plain; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.headers.x-content-type-options": ["nosniff"]
+            "$.headers.content-security-policy": ["default-src 'none'; frame-ancestors 'none'"]
+            "$.body_text": "Open the preview from Software Factory's page.\n"
+          absent: ["$.headers.location", "$.set_cookies"]
+      - id: relayed
+        do: http_preview.request
+        identity: anonymous
+        on: tab
+        with:
+          method: GET
+          host: "${tab_box}.localhost"
+          path: "/"
+        expect:
+          equal:
+            "$.status": 502
+            "$.headers.content-type": ["text/plain; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.headers.x-content-type-options": ["nosniff"]
+            "$.headers.content-security-policy": ["default-src 'none'; frame-ancestors 'none'"]
+            "$.body_text": "Nothing answers on port ${port} in the session. Start the app on that port and listen on all addresses (for Vite: --host).\n"
+      - id: stop
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: stopped
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 30s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.entries": { kind: session-stop, by: page, result: stopped, session: "${sid}", branch: "sf/${id}" }
+      - id: relayed-stopped
+        do: http_preview.request
+        identity: anonymous
+        on: tab
+        with:
+          method: GET
+          host: "${tab_box}.localhost"
+          path: "/"
+        expect:
+          equal:
+            "$.status": 502
+            "$.headers.content-type": ["text/plain; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.headers.x-content-type-options": ["nosniff"]
+            "$.headers.content-security-policy": ["default-src 'none'; frame-ancestors 'none'"]
+            "$.body_text": "The session is stopped.\n"
+      - id: not-yet-removed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.branch": "sf/${id}"
+      - id: remove
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+
+  - id: PRV-002
+    name: "The preview's code and cookie belong to their session's own host (REQ-21): the code sent at another well-formed session host answers 403 with words and sets no cookie, and still swaps at its own host afterwards (mutant SESS-975); the cookie the swap sets isn't sent at another session's host, which answers 403; at its own host the cookie relays to the session's port (502, nothing answers there), and a service worker's script request with the cookie is refused with 403 and words rather than relayed (PAGE-233)"
+    steps:
+      - id: open
+        do: http.open
+        identity: page
+        as: events
+        with:
+          path: "/api/events"
+          headers: { Origin: "${page.origin}" }
+        expect:
+          equal: { "$.status": 200, "$.open": true, "$.format": ndjson }
+      - id: hello
+        do: http.frames
+        on: events
+        eventually: { within: 5s, every: 100ms }
+        expect:
+          equal:
+            "$.frames[0].json.type": hello
+            "$.frames[0].json.sessions": []
+      - id: start
+        do: http.request
+        identity: page
+        timeout: 110s
+        with:
+          method: POST
+          path: "/api/dispatch"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, agent: dev-acp, name: "proctor preview hosts ${run.id}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body.ok": true
+          present: ["$.body.id", "$.body.sid"]
+        save: { sid: "$.body.sid", id: "$.body.id" }
+      - id: audited
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": session-start
+            "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
+      - id: preview-offered
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, "json.sessions[0].sid": "${sid}", "json.sessions[0].running": true, "json.sessions[0].actions.preview": "" }
+      - id: opened
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/preview"
+          headers: { Origin: "${page.origin}" }
+          body: { op: open, sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+          contains: { "$.body.tab": "http://${box}.localhost:${page.preview_port}/.sf-preview?code=" }
+          matches:
+            "$.body.tab": "http://[0-9a-f]{16}\\.localhost:[0-9]+/\\.sf-preview\\?code=[0-9a-f]{64}"
+            "$.body.port": "4[0-9]{4}"
+          absent: ["$.body.url"]
+        save:
+          port: "$.body.port"
+          tab_box: { from: "$.body.tab", capture: "^http://([0-9a-f]{16})\\.localhost:" }
+          code: { from: "$.body.tab", capture: "[?]code=([0-9a-f]{64})$", secret: true }
+      - id: code-elsewhere
+        do: http_preview.request
+        identity: anonymous
+        as: elsewhere
+        with:
+          method: GET
+          host: "0000000000000000.localhost"
+          path: "/.sf-preview"
+          query: { code: "${code}" }
+        expect:
+          equal:
+            "$.status": 403
+            "$.headers.content-type": ["text/plain; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.headers.x-content-type-options": ["nosniff"]
+            "$.headers.content-security-policy": ["default-src 'none'; frame-ancestors 'none'"]
+            "$.body_text": "Open the preview from Software Factory's page.\n"
+          absent: ["$.headers.location", "$.set_cookies"]
+      - id: swap
+        do: http_preview.request
+        identity: anonymous
+        as: tab
+        with:
+          method: GET
+          host: "${tab_box}.localhost"
+          path: "/.sf-preview"
+          query: { code: "${code}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.set_cookies[0].name": sf-preview
+            "$.set_cookies[0].host_only": true
+            "$.body_text": "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"0;url=/\"><title>Preview</title></head><body><p><a href=\"/\">Open the app</a></p></body></html>\n"
+          absent: ["$.headers.location", "$.set_cookies[1]"]
+      - id: cookie-elsewhere
+        do: http_preview.request
+        identity: anonymous
+        on: tab
+        with:
+          method: GET
+          host: "0000000000000000.localhost"
+          path: "/"
+        expect:
+          equal:
+            "$.status": 403
+            "$.headers.content-type": ["text/plain; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.headers.x-content-type-options": ["nosniff"]
+            "$.headers.content-security-policy": ["default-src 'none'; frame-ancestors 'none'"]
+            "$.body_text": "Open the preview from Software Factory's page.\n"
+      - id: relayed
+        do: http_preview.request
+        identity: anonymous
+        on: tab
+        with:
+          method: GET
+          host: "${tab_box}.localhost"
+          path: "/"
+        expect:
+          equal:
+            "$.status": 502
+            "$.headers.content-type": ["text/plain; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.headers.x-content-type-options": ["nosniff"]
+            "$.headers.content-security-policy": ["default-src 'none'; frame-ancestors 'none'"]
+            "$.body_text": "Nothing answers on port ${port} in the session. Start the app on that port and listen on all addresses (for Vite: --host).\n"
+      - id: worker-refused
+        do: http_preview.request
+        identity: anonymous
+        on: tab
+        with:
+          method: GET
+          host: "${tab_box}.localhost"
+          path: "/sw.js"
+          headers: { Service-Worker: script }
+        expect:
+          equal:
+            "$.status": 403
+            "$.headers.content-type": ["text/plain; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.headers.x-content-type-options": ["nosniff"]
+            "$.headers.content-security-policy": ["default-src 'none'; frame-ancestors 'none'"]
+            "$.body_text": "The preview runs no service worker: one would go on answering for this app after the preview moves to another port or session.\n"
+      - id: stop
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: stopped
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 30s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.entries": { kind: session-stop, by: page, result: stopped, session: "${sid}", branch: "sf/${id}" }
+      - id: not-yet-removed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.branch": "sf/${id}"
+      - id: remove
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+
+  - id: PRV-003
+    name: "A read of /api/preview changes nothing the preview holds, and an open ends the cookie before it (REQ-21): after an open, a read answers the open port with no tab, and the open's code still swaps (mutant SESS-977); after another read the cookie still relays (502, nothing answers there; SESS-976); a new open ends that cookie, which then answers 403 with words (PAGE-263), and the new open's code swaps for a cookie that relays"
+    steps:
+      - id: open
+        do: http.open
+        identity: page
+        as: events
+        with:
+          path: "/api/events"
+          headers: { Origin: "${page.origin}" }
+        expect:
+          equal: { "$.status": 200, "$.open": true, "$.format": ndjson }
+      - id: hello
+        do: http.frames
+        on: events
+        eventually: { within: 5s, every: 100ms }
+        expect:
+          equal:
+            "$.frames[0].json.type": hello
+            "$.frames[0].json.sessions": []
+      - id: start
+        do: http.request
+        identity: page
+        timeout: 110s
+        with:
+          method: POST
+          path: "/api/dispatch"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, agent: dev-acp, name: "proctor preview reads ${run.id}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body.ok": true
+          present: ["$.body.id", "$.body.sid"]
+        save: { sid: "$.body.sid", id: "$.body.id" }
+      - id: audited
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": session-start
+            "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
+      - id: preview-offered
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, "json.sessions[0].sid": "${sid}", "json.sessions[0].running": true, "json.sessions[0].actions.preview": "" }
+      - id: opened
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/preview"
+          headers: { Origin: "${page.origin}" }
+          body: { op: open, sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+          contains: { "$.body.tab": "http://${box}.localhost:${page.preview_port}/.sf-preview?code=" }
+          matches:
+            "$.body.tab": "http://[0-9a-f]{16}\\.localhost:[0-9]+/\\.sf-preview\\?code=[0-9a-f]{64}"
+            "$.body.port": "4[0-9]{4}"
+          absent: ["$.body.url"]
+        save:
+          port: "$.body.port"
+          tab_box: { from: "$.body.tab", capture: "^http://([0-9a-f]{16})\\.localhost:" }
+          code: { from: "$.body.tab", capture: "[?]code=([0-9a-f]{64})$", secret: true }
+      - id: read
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/preview"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read, sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.port": "${port}"
+          absent: ["$.body.tab", "$.body.url"]
+      - id: swap-after-read
+        do: http_preview.request
+        identity: anonymous
+        as: first
+        with:
+          method: GET
+          host: "${tab_box}.localhost"
+          path: "/.sf-preview"
+          query: { code: "${code}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.set_cookies[0].name": sf-preview
+            "$.set_cookies[0].host_only": true
+            "$.body_text": "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"0;url=/\"><title>Preview</title></head><body><p><a href=\"/\">Open the app</a></p></body></html>\n"
+          absent: ["$.headers.location", "$.set_cookies[1]"]
+      - id: read-again
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/preview"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read, sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.port": "${port}"
+          absent: ["$.body.tab", "$.body.url"]
+      - id: first-after-read
+        do: http_preview.request
+        identity: anonymous
+        on: first
+        with:
+          method: GET
+          host: "${tab_box}.localhost"
+          path: "/"
+        expect:
+          equal:
+            "$.status": 502
+            "$.headers.content-type": ["text/plain; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.headers.x-content-type-options": ["nosniff"]
+            "$.headers.content-security-policy": ["default-src 'none'; frame-ancestors 'none'"]
+            "$.body_text": "Nothing answers on port ${port} in the session. Start the app on that port and listen on all addresses (for Vite: --host).\n"
+      - id: reopened
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/preview"
+          headers: { Origin: "${page.origin}" }
+          body: { op: open, sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+          contains: { "$.body.tab": "http://${box}.localhost:${page.preview_port}/.sf-preview?code=" }
+          matches:
+            "$.body.tab": "http://[0-9a-f]{16}\\.localhost:[0-9]+/\\.sf-preview\\?code=[0-9a-f]{64}"
+            "$.body.port": "4[0-9]{4}"
+          absent: ["$.body.url"]
+        save:
+          code_again: { from: "$.body.tab", capture: "[?]code=([0-9a-f]{64})$", secret: true }
+      - id: first-ended
+        do: http_preview.request
+        identity: anonymous
+        on: first
+        with:
+          method: GET
+          host: "${tab_box}.localhost"
+          path: "/"
+        expect:
+          equal:
+            "$.status": 403
+            "$.headers.content-type": ["text/plain; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.headers.x-content-type-options": ["nosniff"]
+            "$.headers.content-security-policy": ["default-src 'none'; frame-ancestors 'none'"]
+            "$.body_text": "Open the preview from Software Factory's page.\n"
+      - id: swap-reopened
+        do: http_preview.request
+        identity: anonymous
+        as: second
+        with:
+          method: GET
+          host: "${tab_box}.localhost"
+          path: "/.sf-preview"
+          query: { code: "${code_again}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.set_cookies[0].name": sf-preview
+            "$.set_cookies[0].host_only": true
+            "$.body_text": "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"0;url=/\"><title>Preview</title></head><body><p><a href=\"/\">Open the app</a></p></body></html>\n"
+          absent: ["$.headers.location", "$.set_cookies[1]"]
+      - id: second-relays
+        do: http_preview.request
+        identity: anonymous
+        on: second
+        with:
+          method: GET
+          host: "${tab_box}.localhost"
+          path: "/"
+        expect:
+          equal:
+            "$.status": 502
+            "$.headers.content-type": ["text/plain; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.headers.x-content-type-options": ["nosniff"]
+            "$.headers.content-security-policy": ["default-src 'none'; frame-ancestors 'none'"]
+            "$.body_text": "Nothing answers on port ${port} in the session. Start the app on that port and listen on all addresses (for Vite: --host).\n"
+      - id: stop
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: stopped
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 30s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.entries": { kind: session-stop, by: page, result: stopped, session: "${sid}", branch: "sf/${id}" }
+      - id: not-yet-removed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.branch": "sf/${id}"
+      - id: remove
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+
+  - id: PRV-004
+    name: "The preview's port refuses a session host with a trailing dot, 0000000000000000.localhost., which names the same machine (mutant PAGE-266) with 421 and words naming the session's own address, as plain text with no-store, nosniff and frame-ancestors 'none', and sets no cookie"
+    steps:
+      - id: trailing-dot
+        do: http_preview_dot.request
+        identity: anonymous
+        with:
+          method: GET
+          path: "/"
+        expect:
+          equal:
+            "$.status": 421
+            "$.headers.content-type": ["text/plain; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.headers.x-content-type-options": ["nosniff"]
+            "$.headers.content-security-policy": ["default-src 'none'; frame-ancestors 'none'"]
+            "$.body_text": "The preview answers only at its session's own address, http://<session>.localhost:${page.preview_port}, which Software Factory's page opens.\n"
+          absent: ["$.headers.set-cookie", "$.set_cookies"]
+
+  - id: PRV-005
+    name: "The preview's port refuses a session host whose box has upper-case letters, ABCDEF0123456789.localhost, since a box is 16 lower-case hex digits (mutant PAGE-267) with 421 and words naming the session's own address, as plain text with no-store, nosniff and frame-ancestors 'none', and sets no cookie"
+    steps:
+      - id: upper-case
+        do: http_preview_upper.request
+        identity: anonymous
+        with:
+          method: GET
+          path: "/"
+        expect:
+          equal:
+            "$.status": 421
+            "$.headers.content-type": ["text/plain; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.headers.x-content-type-options": ["nosniff"]
+            "$.headers.content-security-policy": ["default-src 'none'; frame-ancestors 'none'"]
+            "$.body_text": "The preview answers only at its session's own address, http://<session>.localhost:${page.preview_port}, which Software Factory's page opens.\n"
+          absent: ["$.headers.set-cookie", "$.set_cookies"]
+
+  - id: PRV-006
+    name: "The preview's port refuses localhost alone, with no box with 421 and words naming the session's own address, as plain text with no-store, nosniff and frame-ancestors 'none', and sets no cookie"
+    steps:
+      - id: localhost-alone
+        do: http_preview.request
+        identity: anonymous
+        with:
+          method: GET
+          host: "localhost"
+          path: "/"
+        expect:
+          equal:
+            "$.status": 421
+            "$.headers.content-type": ["text/plain; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.headers.x-content-type-options": ["nosniff"]
+            "$.headers.content-security-policy": ["default-src 'none'; frame-ancestors 'none'"]
+            "$.body_text": "The preview answers only at its session's own address, http://<session>.localhost:${page.preview_port}, which Software Factory's page opens.\n"
+          absent: ["$.headers.set-cookie", "$.set_cookies"]
+
+  - id: PRV-007
+    name: "The preview's port refuses a session host with an extra label before the box, x.0000000000000000.localhost (mutant PAGE-268) with 421 and words naming the session's own address, as plain text with no-store, nosniff and frame-ancestors 'none', and sets no cookie"
+    steps:
+      - id: extra-label
+        do: http_preview.request
+        identity: anonymous
+        with:
+          method: GET
+          host: "x.0000000000000000.localhost"
+          path: "/"
+        expect:
+          equal:
+            "$.status": 421
+            "$.headers.content-type": ["text/plain; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.headers.x-content-type-options": ["nosniff"]
+            "$.headers.content-security-policy": ["default-src 'none'; frame-ancestors 'none'"]
+            "$.body_text": "The preview answers only at its session's own address, http://<session>.localhost:${page.preview_port}, which Software Factory's page opens.\n"
+          absent: ["$.headers.set-cookie", "$.set_cookies"]

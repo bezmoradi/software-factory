@@ -4799,6 +4799,7 @@ scenarios:
             "$.body.tab": "http://[0-9a-f]{16}\\.localhost:[0-9]+/\\.sf-preview\\?code=[0-9a-f]{64}"
             "$.body.ports[9]": "4[0-9]{4}"
           absent: ["$.body.ports[10]", "$.body.url"]
+        save: { code: { from: "$.body.tab", capture: "[?]code=([0-9a-f]{64})$", secret: true } }
         no_state_check: "the code and the preview's target are kept in memory and read only by the preview listener on its own port; read-after-open's read of the same route shows the target's port, but the route isn't a declared read, since its op decides between reading and opening"
       - id: read-after-open
         do: http.request
@@ -4843,10 +4844,11 @@ scenarios:
             "$.body_text": "The preview answers only at its session's own address, http://<session>.localhost:${page.preview_port}, which Software Factory's page opens.\n"
           absent: ["$.headers.set-cookie", "$.headers.location"]
       - id: preview-no-cookie
-        do: http_preview_box.request
+        do: http_preview.request
         identity: anonymous
         with:
           method: GET
+          host: "0000000000000000.localhost"
           path: "/"
         expect:
           equal:
@@ -4857,10 +4859,11 @@ scenarios:
             "$.headers.content-security-policy": ["default-src 'none'; frame-ancestors 'none'"]
             "$.body_text": "Open the preview from Software Factory's page.\n"
       - id: preview-worker-no-cookie
-        do: http_preview_box.request
+        do: http_preview.request
         identity: anonymous
         with:
           method: GET
+          host: "0000000000000000.localhost"
           path: "/sw.js"
           headers: { Service-Worker: script }
         expect:
@@ -4869,10 +4872,11 @@ scenarios:
             "$.headers.cache-control": ["no-store"]
             "$.body_text": "Open the preview from Software Factory's page.\n"
       - id: preview-unknown-code
-        do: http_preview_box.request
+        do: http_preview.request
         identity: anonymous
         with:
           method: GET
+          host: "0000000000000000.localhost"
           path: "/.sf-preview"
           query: { code: "0000000000000000000000000000000000000000000000000000000000000000" }
         expect:

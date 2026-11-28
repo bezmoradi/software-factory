@@ -65,7 +65,7 @@ else
 fi
 say "Proctor $("$proctor_bin" version 2>/dev/null || echo unknown) at $proctor_bin"
 
-needed="app_logs app_logs.logfmt approved_logs cleanup cleanup.eventually cleanup.unless_passed docker drivers.restart exe09.related_guard exe09.waivers_guard_nothing exe11.fact_paths http.body_base64 http.body_fill http.body_fill_fast http.destructive http.reads http.shows http.stream invariants matchers.differs matchers.excludes matchers.matches matchers.matches_numbers matchers.overflow mutants.validate_edits policy_from relations report.always step.timeout tables.covers time14.accumulates transcripts waive.rows"
+needed="app_logs app_logs.logfmt approved_logs cleanup cleanup.eventually cleanup.unless_passed docker drivers.restart exe09.related_guard exe09.waivers_guard_nothing exe11.fact_paths http.body_base64 http.body_fill http.body_fill_fast http.cookies http.destructive http.reads http.set_cookies http.shows http.stream http.virtual_hosts invariants matchers.differs matchers.excludes matchers.matches matchers.matches_numbers matchers.overflow mutants.validate_edits policy_from relations report.always save.capture save.secret step.timeout tables.covers time14.accumulates transcripts waive.rows"
 if ! features=$("$proctor_bin" version --features 2>/dev/null); then
 	say "this Proctor build can't list its features (proctor version --features), so it is older than the specifications need; set PROCTOR to a newer build, one with the features $needed (.claude/rules/proctor.md)"
 	exit 2
@@ -129,6 +129,18 @@ if [ -n "$leaked" ]; then
 	[ "$code" -ne 0 ] || code=1
 else
 	say "scrub check passed: no credential of this run in $state/report.json or $state/engine.log"
+fi
+shown=""
+for f in "$state/report.json" "$state/engine.log"; do
+	if [ -f "$f" ] && [ -n "$(grep -oE 'code=[0-9a-f]{64}' "$f" | grep -vx 'code=0\{64\}')" ]; then
+		shown="$shown $f"
+	fi
+done
+if [ -n "$shown" ]; then
+	say "a preview code the engine issued is in:$shown; save it with secret: true in the step that answers it (.claude/rules/proctor.md, Preview)"
+	[ "$code" -ne 0 ] || code=1
+else
+	say "scrub check passed: no preview code in $state/report.json or $state/engine.log"
 fi
 errors=$(grep -c 'level=ERROR' "$state/engine.log" 2>/dev/null || true)
 say "the engine logged ${errors:-0} level=ERROR lines ($state/engine.log), a count beside Proctor's app-log check, which fails the scenario during which a line was written"

@@ -289,8 +289,12 @@ printf '%s\n' "$key" "$replaced" "$unknown" "$basic" "$token" "$git_token" >"$st
 	printf '  http_preview:\n'
 	printf '    base_url: "http://127.0.0.1:%s"\n' "$preview_port"
 	printf '    user_agent: "proctor-software-factory/1"\n'
-	printf '  http_preview_box:\n'
-	printf '    base_url: "http://0000000000000000.localhost:%s"\n' "$preview_port"
+	printf '    virtual_hosts: [%s, %s, %s]\n' "'[0-9a-f]{16}\.localhost'" "'localhost'" "'x\.[0-9a-f]{16}\.localhost'"
+	printf '  http_preview_dot:\n'
+	printf '    base_url: "http://0000000000000000.localhost.:%s"\n' "$preview_port"
+	printf '    user_agent: "proctor-software-factory/1"\n'
+	printf '  http_preview_upper:\n'
+	printf '    base_url: "http://ABCDEF0123456789.localhost:%s"\n' "$preview_port"
 	printf '    user_agent: "proctor-software-factory/1"\n'
 	printf '  docker:\n'
 	printf '    socket: "%s"\n' "$docker_socket"
