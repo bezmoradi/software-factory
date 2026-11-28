@@ -19,7 +19,7 @@ const (
 	maxClearListed = 10000
 	maxClearDepth  = 64
 	nestedUnshare  = "/usr/bin/unshare"
-	nestedRemove   = "/usr/bin/rm"
+	nestedFind     = "/usr/bin/find"
 	nestedClearFor = 2 * time.Minute
 )
 
@@ -49,7 +49,7 @@ func (s *Server) clearWorkspace(ctx context.Context) (int, *problem) {
 		if s.docker != nil {
 			s.docker.Close()
 		}
-		s.clearNested(ctx, names)
+		s.clearNested(ctx)
 		if names, p = clearNames(root); p != nil {
 			return 0, p
 		}
@@ -84,16 +84,10 @@ func clearAll(root *os.Root, names []string) int {
 	return left
 }
 
-func (s *Server) clearNested(ctx context.Context, names []string) {
-	if len(names) == 0 {
-		return
-	}
+func (s *Server) clearNested(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, nestedClearFor)
 	defer cancel()
-	args := append(append([]string{}, nestedMaps...), "--", nestedRemove, "-rf", "--one-file-system", "--")
-	for _, name := range names {
-		args = append(args, filepath.Join(s.cfg.Workspace, name))
-	}
+	args := append(append([]string{}, nestedMaps...), "--", nestedFind, "-P", s.cfg.Workspace, "-xdev", "-mindepth", "1", "-delete")
 	cmd := exec.CommandContext(ctx, nestedUnshare, args...)
 	cmd.Dir = "/"
 	cmd.Env = Environment(s.cfg.Environ, nil, nil)

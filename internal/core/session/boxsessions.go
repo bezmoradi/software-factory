@@ -537,10 +537,21 @@ func (d *Dispatcher) upBox(ctx context.Context, box string, kind BoxKind) error 
 }
 
 func (d *Dispatcher) wakeBox(ctx context.Context, project, box string) error {
+	return d.wakeAs(ctx, box, d.kindOf(project))
+}
+
+func (d *Dispatcher) wakeForGit(ctx context.Context, box string) error {
+	return d.wakeAs(ctx, box, d.clearKind(box))
+}
+
+func (d *Dispatcher) wakeAs(ctx context.Context, box string, kind BoxKind) error {
 	if !d.boxed() {
 		return conflict("no agent-host", "This engine has no box helper to start sessions' containers in.")
 	}
-	if d.liveBox(box) {
+	if d.liveBox(box) && kind == BoxClear {
+		d.cfg.Routes.Down(box)
+		d.forgetSeen()
+	} else if d.liveBox(box) {
 		err := d.ConfirmBox(ctx, box)
 		if err == nil || d.liveBox(box) {
 			return err
@@ -556,7 +567,7 @@ func (d *Dispatcher) wakeBox(ctx context.Context, project, box string) error {
 	}
 	bctx, cancel := context.WithTimeout(ctx, boxCallFor)
 	defer cancel()
-	return d.upBox(bctx, box, d.kindOf(project))
+	return d.upBox(bctx, box, kind)
 }
 
 func (d *Dispatcher) stopBox(ctx context.Context, box string) {

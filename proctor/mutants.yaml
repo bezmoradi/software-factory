@@ -4337,8 +4337,8 @@
   title: "A wake keeps the kind of box the session last ran in instead of following the project's current Docker setting"
   edits:
     - file: "internal/core/session/boxsessions.go"
-      find: "\treturn d.upBox(bctx, box, d.kindOf(project))"
-      replace: "\tkind, _ := d.recordedKind(box)\n\treturn d.upBox(bctx, box, kind)"
+      find: "\treturn d.wakeAs(ctx, box, d.kindOf(project))"
+      replace: "\tkind, _ := d.recordedKind(box)\n\treturn d.wakeAs(ctx, box, kind)"
 - id: SESS-964
   title: "A start in a Docker box gives the agent no Docker note"
   edits:

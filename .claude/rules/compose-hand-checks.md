@@ -43,7 +43,7 @@ docker inspect software-factory-box-<box>                    # a Docker session'
 docker network inspect software-factory-box-<box>            # internal, no IPv6, gateway_mode_ipv4=isolated, engine .2, egress .3, box .4
 docker exec software-factory-box-<box> curl -sS --noproxy '*' -m 3 https://helper:8099/healthz   # doesn't resolve: the helper shares no network with a session
 docker compose stop helper && docker ps --filter label=dev.software-factory.stack=software-factory   # no session container left
-docker compose logs helper | grep -E 'action=(create|start|stop|remove)'   # each operation with box, recipe hash and outcome, never a key; a Docker session's create and start log as create_docker and start_docker, and those of a container made only to remove a Docker session's nested users' files at Delete as create_clear and start_clear
+docker compose logs helper | grep -E 'action=(create|start|stop|remove)'   # each operation with box, recipe hash and outcome, never a key; a Docker session's create and start log as create_docker and start_docker, and those of a container started only to delete a Docker session or restore its branch as create_clear and start_clear
 docker volume ls --filter label=dev.software-factory.stack=software-factory   # a <project>-home-<box> per session, and a <project>-docker-<box> per session started with Docker, kept across Stop and removed with its session or by the helper's sweep with its box
 docker ps -a --filter label=dev.software-factory.verifier    # during a verification run one software-factory-verify-<run>, none after it
 docker inspect software-factory-verify-<run>                 # NetworkMode none, read-only root, CapDrop ALL, user 10006:10006, the one mount /in (read-only), the tmpfs /work and /tmp

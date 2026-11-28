@@ -1102,7 +1102,7 @@ func (d *Dispatcher) Remove(ctx context.Context, sid string, given *Offer) (*Off
 		return nil, conflict("offer", "That choice is no longer the one offered. Try Delete again.")
 	}
 	boxGone, woken, dropped := false, false, false
-	if err := d.wakeBox(ctx, r.repo, r.box); err != nil {
+	if err := d.wakeForGit(ctx, r.box); err != nil {
 		var e *Error
 		if !errors.As(err, &e) || e.Reason != "box unknown" {
 			return nil, err
@@ -1174,7 +1174,12 @@ func (d *Dispatcher) Remove(ctx context.Context, sid string, given *Offer) (*Off
 			d.setOffer(r, o)
 			return o, conflict("dirty", "The worktree "+r.name+" has changes that aren't committed. Choose to delete it anyway to discard them; the branch "+r.branch+" goes with the session's container, apart from what was pushed.")
 		}
-		shared.For(ctx, d.cfg.Logger).Warn("delete", "event", "worktree-not-removed", "worktree", r.name)
+		shared.For(ctx, d.cfg.Logger).Warn("delete", "event", "worktree-not-removed", "worktree", r.name, "forced", force)
+		if !force {
+			o := &Offer{Flag: "worktree", Value: r.name}
+			d.setOffer(r, o)
+			return o, conflict("unchecked", "The session's container couldn't remove the worktree "+r.name+" ("+clip(hostMessage(err), 200)+"), so what is left in it wasn't checked for changes that aren't committed. Choose to delete it anyway to discard whatever it holds; the branch "+r.branch+" goes with the session's container, apart from what was pushed.")
+		}
 	}
 	d.mu.Lock()
 	folder := r.aside
