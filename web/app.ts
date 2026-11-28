@@ -12,6 +12,7 @@ import { paintPath, paintSteps } from './lib/path.ts'
 import { placeMenu } from './lib/menu.ts'
 import { offered, tooltip } from './lib/tooltip.ts'
 import { isRecord } from './lib/json.ts'
+import { CHEAP_EVERY_MS, whileOpen } from './lib/refresh.ts'
 import { isDialog } from './lib/dialog-docs.ts'
 import type { CardHost, Changes, Check, Expect, GateEvent, HistoryLine, Project, ProjectsView, PushPanelView, ForgePanelView, Reviewer, ReviewerView, ReviewsView, SessionInfo, SessionReview, SettingsSection, StreamEvent, TeamView } from './types.ts'
 import './components/changes.ts'
@@ -910,7 +911,6 @@ async function loadProjects(force = false) {
     byId<HTMLElementTagNameMap['sf-projects']>('projects').view = body
     askForSetup()
   }
-  if (body) byId('helper-notice').hidden = body.helper !== 'unreachable'
   if (body) {
     reviewer = body.reviewer ?? null
     starterNames = new Map((body.starters ?? []).map(a => [a.id, a.name]))
@@ -1616,6 +1616,7 @@ onNotifyOpen(sid => {
   if (sessions.has(sid)) go(`s/${sid}`)
 })
 paint()
+whileOpen({ root: byId('home'), everyMs: CHEAP_EVERY_MS, open: () => state.connected && byId('home').checkVisibility(), read: () => request('/api/projects'), show: a => { if (a.ok) byId('helper-notice').hidden = a.body.helper !== 'unreachable' } })
 initPrefs(body => request('/api/prefs', body))
 initUpdates(request)
 addEventListener('pagehide', () => {
