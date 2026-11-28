@@ -2570,7 +2570,7 @@ scenarios:
             "$.body": { check: "", setup: "", image: "", browser: "", max: 300, maxImage: 300, message: "No change: these commands are already saved.", tone: warn }
 
   - id: SES-008
-    name: "Docker in a project's sessions stays off until the person accepts its risk: /api/project refuses op docker on without confirmed true, with confirmed false, with a confirmed that isn't true or false and with another field, and /api/projects shows the option off with its risk card, titled High risk like every risk notice; once accepted, /api/project answers Saved, and turning it on again answers No change, with confirmed true or without it, since nothing is turned on; the acceptance is an audit line of kind docker with no branch, naming the risk accepted, that the session's audit lists; a session starts in a Docker box (the docker label, SETGID and SETUID only, one seccomp profile and no no-new-privileges, /dev/net/tun, a tmpfs for the daemon's socket and a data volume at ~/.local/share/docker), /api/session-work shows the daemon's state in one of the states agent-host reports, the sessions frame says docker, and the first message carries the Docker note naming the session's own ports; the data volume is kept across Stop and removed with the session, and turning the option off needs no confirmation and answers Saved. The nested daemon isn't required to be ready, since rootless Docker inside a container is unverified on the CI runner"
+    name: "Docker in a project's sessions stays off until the person accepts its risk: /api/project refuses op docker on without confirmed true, with confirmed false, with a confirmed that isn't true or false and with another field, and /api/projects shows the option off with its risk card, titled High risk like every risk notice; once accepted, /api/project answers Saved, and turning it on again answers No change, with confirmed true or without it, since nothing is turned on; the acceptance is an audit line of kind docker with no branch, naming the risk accepted, that the session's audit lists; a session starts in a Docker box (the docker label, SETGID and SETUID only, one seccomp profile and no no-new-privileges, /dev/net/tun, a tmpfs for the daemon's socket and a data volume at ~/.local/share/docker), /api/session-work shows the daemon's state in one of the states agent-host reports, the sessions frame says docker, and the first message carries the Docker note naming the session's own ports, which the fake agent's reply echoes in one text frame (the engine joins an agent's text chunks that come within 100 ms) before the ports note and the work type note, in the order of their sources, and its own words; the data volume is kept across Stop and removed with the session, and turning the option off needs no confirmation and answers Saved. The nested daemon isn't required to be ready, since rootless Docker inside a container is unverified on the CI runner"
     steps:
       - id: open
         do: http.open
@@ -3037,7 +3037,7 @@ scenarios:
         on: events
         expect:
           count:
-            "$.frames": { where: { json.type: text, json.sid: "${sid}", json.text: "The fake agent got a note: This session has a Docker daemon of its own: docker, docker build and docker compose work here, and only this session reaches it. To show an app in the preview, publish it on this session's ports: docker run -p \"${p0}:<app port>\" or, in a Compose file, ports: [\"${p0}:<app port>\"]; for more apps use ${p1} to ${p9}. No other published port reaches the preview or the person's computer. Images come from Docker Hub only, once the person allows its hosts on Network access. Nested containers have no memory limits of their own and share this session's memory, so a runaway one stops the session.\n\n" }, is: 1 }
+            "$.frames": { where: { json.type: text, json.sid: "${sid}", json.text: "The fake agent got a note: This session has a Docker daemon of its own: docker, docker build and docker compose work here, and only this session reaches it. To show an app in the preview, publish it on this session's ports: docker run -p \"${p0}:<app port>\" or, in a Compose file, ports: [\"${p0}:<app port>\"]; for more apps use ${p1} to ${p9}. No other published port reaches the preview or the person's computer. Images come from Docker Hub only, once the person allows its hosts on Network access. Nested containers have no memory limits of their own and share this session's memory, so a runaway one stops the session.\n\nThe fake agent got a note: This session has the ports ${p0} to ${p9} to itself, and other sessions running at the same time have their own. Start any server you run on one of them, beginning with ${p0}, rather than on a default port such as 3000 or 8080.\n\nThe fake agent got a note: The developer set this session's work type to Explore on the software factory page: change files freely; this session never pushes.\n\nproctor docker ${run.id}\n" }, is: 1 }
       - id: off
         do: http.request
         identity: page
@@ -3081,7 +3081,7 @@ scenarios:
             "$.body.tone": "ok|warn"
 
   - id: SES-009
-    name: "A session's box follows the project's Docker setting at each wake, not the kind it started with: started with Docker on and stopped, it keeps its Docker data volume; with the option turned off, its wake gives an ordinary box (no docker label, no added capability, no-new-privileges, no tun device, no daemon tmpfs or data volume mounted), /api/session-work has no docker field, the sessions frame doesn't say docker, and the Docker note its start left waiting is dropped, while the ports note still reaches the agent; with the option on again, the next wake gives a Docker box again and its first message carries the Docker note once. Turning the option off and on again each writes an audit line of kind docker that the stopped session's audit and history list first, as Docker in sessions. Three registrations of the session in all, the most a minute allows (registerOne in registry.go)"
+    name: "A session's box follows the project's Docker setting at each wake, not the kind it started with: started with Docker on and stopped, it keeps its Docker data volume; with the option turned off, its wake gives an ordinary box (no docker label, no added capability, no-new-privileges, no tun device, no daemon tmpfs or data volume mounted), /api/session-work has no docker field, the sessions frame doesn't say docker, and the Docker note its start left waiting is dropped, while the ports note still reaches the agent, so the reply's text frame echoes the ports note and the work type note and no Docker note; with the option on again, the next wake gives a Docker box again and its first message carries the Docker note once, its reply's text frame echoing only that note, since the others were delivered already. Turning the option off and on again each writes an audit line of kind docker that the stopped session's audit and history list first, as Docker in sessions, the history line with its time in epoch milliseconds. Three registrations of the session in all, the most a minute allows (registerOne in registry.go)"
     steps:
       - id: off-before
         do: http.request
@@ -3291,7 +3291,10 @@ scenarios:
             "$.body.entries[0].branch": ""
             "$.body.entries[0].req": "${off_req}"
             "$.body.entries[0].reason": "the developer turned Docker off for demo's sessions on the page: each session gets an ordinary container from its next start or wake"
-            "$.body.history[0]": { text: "Docker in sessions turned off, from the page", tone: "" }
+            "$.body.history[0].text": "Docker in sessions turned off, from the page"
+            "$.body.history[0].tone": ""
+          keys: { "$.body.history[0]": [text, time, tone] }
+          matches: { "$.body.history[0].time": "[0-9]{13}" }
       - id: wake-ordinary
         do: http.request
         identity: page
@@ -3437,7 +3440,10 @@ scenarios:
             "$.body.entries[0].branch": ""
             "$.body.entries[0].req": "${on_req}"
             "$.body.entries[0].reason": "the developer turned Docker on for demo's sessions on the page and accepted its high risk (I accept this risk for this project): each session gets a Docker daemon of its own from its next start or wake"
-            "$.body.history[0]": { text: "Docker in sessions turned on, from the page: high risk accepted", tone: warn }
+            "$.body.history[0].text": "Docker in sessions turned on, from the page: high risk accepted"
+            "$.body.history[0].tone": warn
+          keys: { "$.body.history[0]": [text, time, tone] }
+          matches: { "$.body.history[0].time": "[0-9]{13}" }
       - id: wake-docker
         do: http.request
         identity: page
@@ -3605,9 +3611,9 @@ scenarios:
         on: events
         expect:
           any:
-            "$.frames": { json.type: text, json.sid: "${sid}", json.text: "The fake agent got a note: This session has the ports ${p0} to ${p9} to itself, and other sessions running at the same time have their own. Start any server you run on one of them, beginning with ${p0}, rather than on a default port such as 3000 or 8080.\n\n" }
+            "$.frames": { json.type: text, json.sid: "${sid}", json.text: "The fake agent got a note: This session has the ports ${p0} to ${p9} to itself, and other sessions running at the same time have their own. Start any server you run on one of them, beginning with ${p0}, rather than on a default port such as 3000 or 8080.\n\nThe fake agent got a note: The developer set this session's work type to Explore on the software factory page: change files freely; this session never pushes.\n\nproctor ordinary ${run.id}\n" }
           count:
-            "$.frames": { where: { json.type: text, json.sid: "${sid}", json.text: "The fake agent got a note: This session has a Docker daemon of its own: docker, docker build and docker compose work here, and only this session reaches it. To show an app in the preview, publish it on this session's ports: docker run -p \"${p0}:<app port>\" or, in a Compose file, ports: [\"${p0}:<app port>\"]; for more apps use ${p1} to ${p9}. No other published port reaches the preview or the person's computer. Images come from Docker Hub only, once the person allows its hosts on Network access. Nested containers have no memory limits of their own and share this session's memory, so a runaway one stops the session.\n\n" }, is: 1 }
+            "$.frames": { where: { json.type: text, json.sid: "${sid}", json.text: "The fake agent got a note: This session has a Docker daemon of its own: docker, docker build and docker compose work here, and only this session reaches it. To show an app in the preview, publish it on this session's ports: docker run -p \"${p0}:<app port>\" or, in a Compose file, ports: [\"${p0}:<app port>\"]; for more apps use ${p1} to ${p9}. No other published port reaches the preview or the person's computer. Images come from Docker Hub only, once the person allows its hosts on Network access. Nested containers have no memory limits of their own and share this session's memory, so a runaway one stops the session.\n\nproctor docker again ${run.id}\n" }, is: 1 }
       - id: off-end
         do: http.request
         identity: page

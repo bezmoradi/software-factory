@@ -4651,3 +4651,9 @@
     - file: "internal/adapters/http/page/workflow.go"
       find: "Available: o.Reason == \"\" && o.TypeOff == \"\","
       replace: "Available: o.Reason == \"\","
+- id: PAGE-262
+  title: "/api/audit's history lines carry no time, so the page shows a history line without when it happened"
+  edits:
+    - file: "internal/adapters/http/page/audit.go"
+      find: "historyLineJSON{Time: millis(l.Time), Text: l.Text, Tone: l.Tone}"
+      replace: "historyLineJSON{Text: l.Text, Tone: l.Tone}"

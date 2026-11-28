@@ -80,6 +80,15 @@ steps:
             agents: []
             autoFindings: false
             branch: "main"
+            docker: false
+            dockerRisk:
+              accept: "I accept this risk for this project"
+              expires: "never"
+              label: "High risk"
+              level: "high"
+              says:
+                - "Each session gets its own Docker daemon the agent controls; to run it, the session's sandbox allows user namespaces, mounts and an unmasked /proc, so a Linux kernel bug reachable from there would let the agent take over the machine Docker runs on, Docker Desktop's virtual machine or, on Linux without it, your computer itself, which holds your git host tokens, saved credentials and every other session."
+              scope: "project"
             hold:
               afterBlock: false
               maxFiles: 0
