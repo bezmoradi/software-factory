@@ -185,7 +185,7 @@ func (v *Verifier) CommitRuns(sid, commit string, at time.Time) []VerifyRun {
 	if !ok {
 		return nil
 	}
-	id, _, known := v.project(t.Name)
+	id, cmds, known := v.project(t.Name)
 	if !known {
 		return nil
 	}
@@ -196,6 +196,9 @@ func (v *Verifier) CommitRuns(sid, commit string, at time.Time) []VerifyRun {
 		for _, r := range slices.Backward(v.runs) {
 			if r.Project == id && r.Commit == commit && r.Kind == kind && !r.Started.After(at) {
 				out = append(out, r)
+				if f, kept := v.failedLocked(id, commit, kind, cmds); kept && f.ID != r.ID && !f.Started.After(at) {
+					out = append(out, f)
+				}
 				break
 			}
 		}

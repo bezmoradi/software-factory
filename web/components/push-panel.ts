@@ -366,7 +366,7 @@ class SfPushPanel extends HTMLElement {
       const reason = input.value
       this.#unrefuse(input)
       this.#answered = allow ? 'allow' : 'deny'
-      emit(this, 'sf-push-answer', { card: p.card, commit: p.commit, allow, reason })
+      emit(this, 'sf-push-answer', { card: p.card, commit: p.commit, version: p.version, allow, reason })
     }
     const answer = (allow: boolean) => async () => {
       if (off) return

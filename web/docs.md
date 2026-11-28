@@ -343,6 +343,7 @@ A verification run runs the check command on a clean copy of one commit, in a co
 - A push starts a run only when it could go out: not after Allow or Deny, not for a work type that doesn't push, and not while it waits for your approval. A push you pressed stays held: press **Push** again after the run passes.
 - A run cut off by a restart isn't restarted: press **Verify this commit**.
 - It counts only for that commit, command and image. **A failure, timeout, out-of-memory, restart or stop is never a pass, and a pass doesn't prove the tests are good: the agent wrote them.**
+- A run that failed, timed out or ran out of memory holds the push for that commit, command and image even after a later run passes: only a new commit, or your Allow with a reason, clears it. A run cut off by a restart, stopped, or that couldn't run doesn't.
 
 #### Browser checks
 
@@ -756,13 +757,13 @@ The "don't ask again" rules Claude Code saved, from the worktree's and clone fol
 
 ### Reviews and the push gate
 
-**Review** runs the required reviewers on the latest commit, each in its own container, on a read-only copy. Reviewers can't run commands or write files, and they don't follow commit messages. Each gives its whole report in its reply. Only committed work is reviewed; **Run all again** gets fresh verdicts. **What this review was given** shows the prompt.
+**Review** runs the required reviewers on the latest commit, each in its own container, on a read-only copy. Reviewers can't run commands or write files, and they don't follow commit messages. Each gives its whole report in its reply. Only committed work is reviewed; **Run all again** gets fresh verdicts, except from a reviewer that blocked the commit: a block stays for its commit until the agent commits a fix or you override it. **What this review was given** shows the prompt.
 
 While the agent works, **Review**, **Run all again** and **Push** are greyed, with the reason in their tooltip: the agent's own push starts the reviews. **Review** is filled green only when it's the next step: Implement is done and a required review has no verdict on the latest commit.
 
 With knackpack, the reviewers are the bug hunter, the simplicity checker, reviewers for the changed files (chosen by knackpack's catalog when it has one), and the team file's agents.
 
-**Outcomes:** pass, block, no verdict or failed. Over 20 minutes, a read outside its folder, a pass in one turn without reading, or a pass listing a Critical or High finding count as not passed. The panel shows 4,000 characters of the report; 64 KiB are kept.
+**Outcomes:** pass, block, no verdict or failed. A reply has a verdict only when its last line is the verdict line (`knackpack-verdict/1: pass` or `block`, or `Verdict: pass` or `block` for a pack or your own agent); anything else is no verdict, never a pass. Over 20 minutes, a read outside its folder, a pass in one turn without reading, or a pass listing a Critical or High finding count as not passed. A knackpack reviewer's pass also counts only when its `## Findings table` has no row that blocks and agrees with the `knackpack-findings/1` line just above the verdict line. The 20 minutes start when the run gets its reviewer container, so a run waiting for one of the 8 doesn't time out. The panel shows 4,000 characters of the report; 64 KiB are kept.
 
 - Later rounds review only what changed.
 - A pass stops counting after a new approval, a team rules change, or a new minimum reviewer version.
@@ -774,7 +775,7 @@ With knackpack, the reviewers are the bug hunter, the simplicity checker, review
 
 | Action | What it does |
 |---|---|
-| **Allow** | Pushes anyway, with a reason, once, for that commit, within 15 minutes. While a review the card lists is still running, it first asks whether to push before its verdict. **Never while the sandbox check fails** |
+| **Allow** | Pushes anyway, with a reason, once, for that commit, within 15 minutes, and only while what's missing is what the card showed: if it changed, nothing is pushed and the card is drawn again. While a review the card lists is still running, it first asks whether to push before its verdict. **Never while the sandbox check fails** |
 | **Deny** | Ends the request; reviews that finish later don't push it. Remembered for the newest 20 commits |
 | **Override** | Counts a block as a pass for that commit, with a reason |
 | **Allow it** | Allows a flagged file version or commit field, with a reason |

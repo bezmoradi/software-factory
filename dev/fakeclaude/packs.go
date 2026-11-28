@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -66,6 +67,9 @@ func pluginAgent(plugin, agent string) (string, error) {
 
 func packReply(text string) string {
 	text = strings.Replace(text, "knackpack-verdict/1: ", "Pack agent from the reviewer's copy of the plugin\nVerdict: ", 1)
+	text = strings.Join(slices.DeleteFunc(strings.Split(text, "\n"), func(l string) bool {
+		return strings.HasPrefix(l, "knackpack-findings/1:") || strings.HasPrefix(l, "knackpack-finding/1 ")
+	}), "\n")
 	if !has(noVerdictFile) {
 		return text
 	}

@@ -147,9 +147,9 @@ func missingItem(records map[Key]Record, k Key, offer *Offer, withVerdict bool) 
 			return "a review by " + k.Agent + " that counts (" + why + ")"
 		}
 		if RuleFor(k.Agent) != nil {
-			return "a verdict the gate recognizes from " + k.Agent + ": it finished, but its reply had no verdict the gate knows"
+			return "a verdict line from " + k.Agent + ": it finished, but its reply's last line wasn't knackpack-verdict/1: pass or knackpack-verdict/1: block, so it counts as no verdict"
 		}
-		return "a line \"Verdict: pass\" or \"Verdict: block\" among the last three of " + k.Agent + "'s reply: it finished without one"
+		return "a verdict line from " + k.Agent + ": it finished, but its reply's last line wasn't Verdict: pass or Verdict: block, so it counts as no verdict"
 	}
 	return "a review by " + k.Agent + " that finishes: the last one failed or timed out, so it counts as not passed"
 }
@@ -167,5 +167,6 @@ var heldBy = map[Channel]string{
 	Shallow:    "it passed in one turn without reading a file, which counts as no verdict: press Review again",
 	DeniedRead: "it tried to read outside its review folder, so the code may have steered it, which counts as no verdict: read its reply, then press Review again or decide yourself",
 	SeverePass: "it passed while its own report lists a Critical, High or blocking finding, which counts as no verdict: read the finding, then have the agent fix it, press Review again or allow the push with your reason",
+	Uncounted:  "it passed, but the engine couldn't count the findings table and findings line knackpack's reviewers end with, which counts as no verdict: read its reply, then press Review again or allow the push with your reason",
 	Withheld:   "its reply held a token-shaped string, so the engine didn't keep it, which counts as no verdict: press Review again",
 }

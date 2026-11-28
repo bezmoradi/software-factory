@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -26,6 +27,21 @@ func version(args []string) bool {
 		}
 	}
 	fmt.Println(v + " (Claude Code)")
+	return true
+}
+
+var headCommit = regexp.MustCompile(`head/ holds commit ([0-9a-f]{40})`)
+
+func firstBlock(agent, prompt string) bool {
+	m := headCommit.FindStringSubmatch(prompt)
+	if m == nil {
+		return true
+	}
+	mark := filepath.Join(os.Getenv("HOME"), ".sf-fake-blocked-"+strings.NewReplacer(":", "-", "/", "-").Replace(agent)+"-"+m[1])
+	if _, err := os.Lstat(mark); err == nil {
+		return false
+	}
+	_ = os.WriteFile(mark, nil, 0o600)
 	return true
 }
 

@@ -69,7 +69,11 @@ func (s ReviewScope) skips(e ReviewEntry) bool {
 	case ScopeUnfinished:
 		return settled(e)
 	}
-	return false
+	return blockStays(e)
+}
+
+func blockStays(e ReviewEntry) bool {
+	return e.Record.State == review.Block && e.Record.Override == ""
 }
 
 func settled(e ReviewEntry) bool {

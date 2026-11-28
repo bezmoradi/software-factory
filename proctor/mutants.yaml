@@ -716,8 +716,8 @@
   title: "The gate drops every other item (flags, approvals, file lists) from what a push needs"
   edits:
     - file: "internal/core/gate/decision.go"
-      find: "missing := append([]string{}, f.Items...)"
-      replace: "missing := []string{}"
+      find: "\t\tmissing = append(missing, it.Text)\n"
+      replace: ""
 - id: GATE-019
   title: "The developer's answer is read backwards: Deny lets the push through and Allow denies it"
   edits:
@@ -740,8 +740,8 @@
   title: "Off-by-one: a push with exactly one missing item is allowed"
   edits:
     - file: "internal/core/gate/decision.go"
-      find: "if len(missing) == 0 {\n\t\treturn Decision{Result: Allowed}\n\t}\n\treturn"
-      replace: "if len(missing) <= 1 {\n\t\treturn Decision{Result: Allowed}\n\t}\n\treturn"
+      find: "if len(missing) == 0 {\n\t\treturn Decision{Result: Allowed}\n\t}\n\td := held"
+      replace: "if len(missing) <= 1 {\n\t\treturn Decision{Result: Allowed}\n\t}\n\td := held"
 - id: GATE-023
   title: "A # inside a word starts a comment, so `echo x#; git push` hides the push"
   edits:
@@ -874,6 +874,12 @@
     - file: "internal/core/gate/hazard.go"
       find: "|\\b(?:drop|truncate|dropdb)\\b|` + claudeWord)"
       replace: "|\\b(?:drop|truncate|dropdb)\\b|\\bclaude\\b`)"
+- id: GATE-089
+  title: "A held push's Allow pushes whatever is missing when it arrives, not only the list the card showed, so REV-004's Allow sent with the card's first version pushes"
+  edits:
+    - file: "internal/core/gate/decision.go"
+      find: "\t\tif f.Answer.Version != version {\n"
+      replace: "\t\tif false {\n"
 - id: FLOW-001
   title: "Approving the requirements no longer checks the approved text's hash, so a stale approval counts"
   edits:
@@ -1192,6 +1198,48 @@
     - file: "internal/core/session/docrefusal.go"
       find: " || g.scan.links[p] && folderLink(p, folders)"
       replace: ""
+- id: CORE-030
+  title: "A reply whose pass line isn't its last line counts as a pass again, so REV-001's LATE-PASS reply, which concludes that changes are required, passes"
+  edits:
+    - file: "internal/core/review/verdict.go"
+      find: "\t\t}\n\t}\n\treturn Verdict{State: Unknown}\n}\n\nfunc ClosingPass"
+      replace: "\t\t}\n\t}\n\tfor _, l := range lines {\n\t\tif machineLine.MatchString(l) {\n\t\t\treturn Verdict{State: stateOf(machines[0]), Verdict: clip(l, 200), Channel: Machine}\n\t\t}\n\t}\n\treturn Verdict{State: Unknown}\n}\n\nfunc ClosingPass"
+- id: CORE-031
+  title: "A knackpack pass whose findings table the engine couldn't count, or that disagrees with its findings line, counts as a pass, so REV-002's bolded blocking High row under a findings line that counts none passes"
+  edits:
+    - file: "internal/core/session/reviewrole.go"
+      find: "\tcase review.Uncounted:\n"
+      replace: "\tcase review.Withheld:\n"
+- id: CORE-032
+  title: "A findings line that counts fewer findings than the findings table goes unnoticed, so REV-002's reason names a severe finding instead of the two counts"
+  edits:
+    - file: "internal/core/review/table.go"
+      find: "\tif said != table {\n"
+      replace: "\tif false {\n"
+- id: CORE-033
+  title: "Run all again runs a reviewer that blocked the commit again, so REV-003's block is replaced by the later pass"
+  edits:
+    - file: "internal/core/session/reviewretry.go"
+      find: "\treturn blockStays(e)\n}"
+      replace: "\treturn false\n}"
+- id: CORE-034
+  title: "A findings-table row's severity is read with Markdown's emphasis left on, so PCK-004's pack reviewers pass with a bolded High row"
+  edits:
+    - file: "internal/core/review/severity.go"
+      find: "severeRow.MatchString(severityMarkup.Replace(l))"
+      replace: "severeRow.MatchString(l)"
+- id: CORE-035
+  title: "A pack's or your own reviewer's pass that lists a Critical or High finding counts again, so PCK-004's pack reviewers pass"
+  edits:
+    - file: "internal/core/session/reviewrole.go"
+      find: "\t\tcase review.SevereFinding(text):\n"
+      replace: "\t\tcase false:\n"
+- id: CORE-036
+  title: "A later passing verification run of the same commit, command and image clears a failed one, so the push goes out (D-21, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/verify.go"
+      find: "\tcase failedOnce:\n"
+      replace: "\tcase failedOnce && false:\n"
 - id: SESS-001
   title: "Agent files with control characters are accepted"
   edits:
@@ -1766,8 +1814,8 @@
   title: "The gate is never told the requirements or plan still need approval"
   edits:
     - file: "internal/core/session/pushes.go"
-      find: "f.Type, f.Required, f.Items, f.NeedsApproval = wf.Type, wf.Required, slices.Clone(wf.Items), wf.NeedsApproval"
-      replace: "f.Type, f.Required, f.Items, f.NeedsApproval = wf.Type, wf.Required, slices.Clone(wf.Items), false"
+      find: "f.Type, f.Required, f.Items, f.NeedsApproval = wf.Type, wf.Required, gate.Items(wf.Items...), wf.NeedsApproval"
+      replace: "f.Type, f.Required, f.Items, f.NeedsApproval = wf.Type, wf.Required, gate.Items(wf.Items...), false"
 - id: SESS-515
   title: "Passed and overridden reviews are counted the wrong way round"
   edits:

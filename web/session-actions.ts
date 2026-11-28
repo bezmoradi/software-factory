@@ -24,7 +24,7 @@ export interface SessionActions {
   answerForge: (s: Session | null, answer: { card: string; approve: boolean; draft?: boolean; confirmed?: boolean; refused?: (a: EngineAnswer) => boolean }) => Promise<void>
   sessionAsk: (s: Session | null, route: string, body: Record<string, unknown>, title: string, done: string, refused?: (a: EngineAnswer) => boolean) => Promise<void>
   startPush: (s: Session | null) => Promise<void>
-  answerPush: (s: Session | null, answer: { card: string; commit: string; allow: boolean; reason: string }, refused?: (a: EngineAnswer) => boolean) => Promise<void>
+  answerPush: (s: Session | null, answer: { card: string; commit: string; version: string; allow: boolean; reason: string }, refused?: (a: EngineAnswer) => boolean) => Promise<void>
   startReview: (s: Session | null, all: boolean) => Promise<void>
   startTestList: (s: Session | null) => Promise<void>
   startAside: (s: Session | null, route: string, asking: Set<string>, running: boolean, what: string, body: Record<string, unknown>) => Promise<void>
@@ -202,7 +202,7 @@ export function startSessionActions({ loadGate, starterNames, identityAction, si
     if (!ok) toast({ id: `push:${s.sid}`, title: "The push didn't start.", description: message, tone: 'bad' })
   }
 
-  async function answerPush(s: Session | null, answer: { card: string; commit: string; allow: boolean; reason: string }, refused?: (a: EngineAnswer) => boolean) {
+  async function answerPush(s: Session | null, answer: { card: string; commit: string; version: string; allow: boolean; reason: string }, refused?: (a: EngineAnswer) => boolean) {
     if (!s || answerAsking.has(s.sid)) return
     answerAsking.add(s.sid)
     schedulePaint()

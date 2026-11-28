@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bezmoradi/software-factory/internal/core/gate"
 	"github.com/bezmoradi/software-factory/internal/core/shared"
 )
 
@@ -1026,90 +1027,123 @@ func (v *Verifier) forgetLocked(match func(VerifyRun) bool) {
 	v.dropFiles(gone)
 }
 
-func (v *Verifier) Items(ctx context.Context, sid string, t PushTarget, head string, kinds []string, ask VerifyAsk) []string {
-	var out []string
+func (v *Verifier) Items(ctx context.Context, sid string, t PushTarget, head string, kinds []string, ask VerifyAsk) []gate.Item {
+	var out []gate.Item
 	for _, k := range kinds {
 		if !slices.Contains(VerifyKinds, VerifyKind(k)) {
-			out = append(out, "a verification run of a kind this engine doesn't run ("+clip(oneWord(k), 20)+"), which the approved team file requires")
+			out = append(out, gate.Items("a verification run of a kind this engine doesn't run ("+clip(oneWord(k), 20)+"), which the approved team file requires")...)
 			continue
 		}
-		if item := v.item(ctx, sid, t, head, VerifyKind(k), ask); item != "" {
-			out = append(out, item)
+		if item, class := v.item(ctx, sid, t, head, VerifyKind(k), ask); item != "" {
+			out = append(out, gate.Item{Text: item, Key: "verify\x00" + k + "\x00" + class})
 		}
 	}
 	return out
 }
 
-func (v *Verifier) item(ctx context.Context, sid string, t PushTarget, head string, kind VerifyKind, ask VerifyAsk) string {
+func keptFailure(state string) bool {
+	switch state {
+	case RunFailed, RunTimedOut, VerifyOOM:
+		return true
+	}
+	return false
+}
+
+func (v *Verifier) failedLocked(id ProjectID, commit string, kind VerifyKind, cmds ProjectCommands) (VerifyRun, bool) {
+	hash, digest := commandHash(verifyCommand(kind, cmds)), VerifyDigest(cmds.Image)
+	for _, r := range slices.Backward(v.runs) {
+		if r.SID != "" && r.Project == id && r.Commit == commit && r.Kind == kind && r.CommandHash == hash && digest != "" && VerifyDigest(r.Image) == digest && keptFailure(r.State) {
+			return r, true
+		}
+	}
+	return VerifyRun{}, false
+}
+
+func (v *Verifier) item(ctx context.Context, sid string, t PushTarget, head string, kind VerifyKind, ask VerifyAsk) (string, string) {
 	of := "a passing verification run (" + string(kind) + ") of commit " + shortSHA(head)
 	pending := of + ", which the engine doesn't have yet; the session's verification panel on the page shows the run's state, and the engine decides an automatic push again when a run it started or queued ends"
 	id, cmds, known := v.project(t.Name)
 	switch {
 	case !known:
-		return of + ": the engine has no record of this project"
+		return of + ": the engine has no record of this project", "unknown-project"
 	case kind == VerifyCheck && cmds.Check == "":
-		return "a check command for this project, which the approved team file requires a verification run of: set it under Check and setup commands"
+		return "a check command for this project, which the approved team file requires a verification run of: set it under Check and setup commands", "no-command"
 	case kind == VerifyBrowser && cmds.Browser == "":
-		return "a browser command for this project, which the approved team file requires a verification run of: set it under Check and setup commands"
+		return "a browser command for this project, which the approved team file requires a verification run of: set it under Check and setup commands", "no-command"
 	case VerifyDigest(cmds.Image) == "":
-		return "an image for this project's verification runs, which the approved team file requires: set one pinned by digest under Check and setup commands"
+		return "an image for this project's verification runs, which the approved team file requires: set one pinned by digest under Check and setup commands", "no-image"
 	}
 	v.mu.Lock()
 	cur, found := v.currentLocked(id, head, kind, cmds)
+	failed, failedOnce := v.failedLocked(id, head, kind, cmds)
 	_, ranAny := v.latestLocked(id, head, kind)
 	_, running := v.live[cur.ID]
 	queued := v.queuedKindLocked(sid, head, kind)
 	v.mu.Unlock()
 	switch {
+	case failedOnce:
+		return of + ": " + failureKept(failed, cur), "kept-failure"
 	case found && cur.State == RunPassed:
-		return ""
+		return "", ""
 	case found && (running || cur.State == RunRunning):
 		if ask.Agent {
-			return pending
+			return pending, "running"
 		}
-		return "the verification run (" + string(kind) + ") of commit " + shortSHA(head) + " to finish"
+		return "the verification run (" + string(kind) + ") of commit " + shortSHA(head) + " to finish", "running"
 	case queued:
 		if ask.Agent {
-			return pending
+			return pending, "queued"
 		}
-		return "the verification run (" + string(kind) + ") of commit " + shortSHA(head) + " to start, which waits for a free verification slot"
+		return "the verification run (" + string(kind) + ") of commit " + shortSHA(head) + " to start, which waits for a free verification slot", "queued"
 	case found:
 		if ask.Start {
 			v.noteNotRestarted(ctx, cur)
 		}
-		if ask.Agent {
-			switch cur.State {
-			case RunFailed, RunTimedOut, VerifyOOM:
-				return pending
-			}
-		}
-		return of + ": " + lastRunWhy(cur)
+		return of + ": " + lastRunWhy(cur), "ended:" + cur.State
 	}
 	none := of + ": none ran; " + verifyPress
 	if ranAny {
 		none = of + " with the current check command and image: the last one ran another; " + verifyPress
 	}
 	if !ask.Start {
-		return none
+		return none, "none"
 	}
 	_, err := v.Start(ctx, sid, kind, VerifyByEngine)
 	switch {
 	case errors.Is(err, errVerifyQueued):
 		if ask.Agent {
-			return pending
+			return pending, "queued"
 		}
-		return "the verification run (" + string(kind) + ") of commit " + shortSHA(head) + " to start, which the engine queued for this push until a verification slot is free"
+		return "the verification run (" + string(kind) + ") of commit " + shortSHA(head) + " to start, which the engine queued for this push until a verification slot is free", "queued"
 	case err != nil:
 		var e *Error
 		why := "the engine couldn't start one"
 		if errors.As(err, &e) && e.Message != "" {
 			why += " (" + strings.TrimSuffix(e.Message, ".") + ")"
 		}
-		return none + "; " + why
+		return none + "; " + why, "none"
 	case ask.Agent:
-		return pending
+		return pending, "running"
 	}
-	return "the verification run (" + string(kind) + ") of commit " + shortSHA(head) + " to finish, which the engine started for this push"
+	return "the verification run (" + string(kind) + ") of commit " + shortSHA(head) + " to finish, which the engine started for this push", "running"
+}
+
+func failureKept(failed, cur VerifyRun) string {
+	what := "a run with the current command and image " + verifyOutcome(failed.State)
+	if cur.ID != failed.ID && cur.State == RunPassed {
+		what += ", and a later one passed"
+	}
+	return what + "; a failure stays for its commit, so only a new commit, or the person's Allow with a reason, clears it"
+}
+
+func verifyOutcome(state string) string {
+	switch state {
+	case RunTimedOut:
+		return "timed out"
+	case VerifyOOM:
+		return "ran out of memory"
+	}
+	return "failed"
 }
 
 func (v *Verifier) noteNotRestarted(ctx context.Context, r VerifyRun) {

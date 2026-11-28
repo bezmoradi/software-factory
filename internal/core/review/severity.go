@@ -2,11 +2,11 @@ package review
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
 )
 
 var (
+	severityMarkup = strings.NewReplacer("*", "", "`", "", "_", "")
 	severeHeading  = regexp.MustCompile(`(?i)^\s{0,3}#{2,4}\s*\[(critical|high)\]`)
 	severeRow      = regexp.MustCompile(`(?i)^\|\s*F\d+\s*\|\s*(critical|high)\s*\|`)
 	findingsCounts = regexp.MustCompile(`^knackpack-findings/1: critical=(\d+) high=(\d+) medium=(\d+) low=(\d+) blocking=(\d+)$`)
@@ -18,9 +18,13 @@ const (
 	countBlocking = 5
 )
 
+func severeHeadingLine(l string) bool {
+	return severeHeading.MatchString(severityMarkup.Replace(l))
+}
+
 func SevereFinding(reply string) bool {
 	for l := range strings.SplitSeq(reply, "\n") {
-		if severeHeading.MatchString(l) || severeRow.MatchString(l) {
+		if severeHeadingLine(l) || severeRow.MatchString(severityMarkup.Replace(l)) {
 			return true
 		}
 	}
@@ -72,22 +76,8 @@ func CountsLine(reply string) (Counts, bool) {
 	var out Counts
 	found := false
 	for l := range strings.SplitSeq(reply, "\n") {
-		m := findingsCounts.FindStringSubmatch(plainLine(l))
-		if m == nil {
-			continue
-		}
-		var n [5]int
-		ok := true
-		for i := range n {
-			v, err := strconv.Atoi(m[i+1])
-			if err != nil || v > 1000000 {
-				ok = false
-				break
-			}
-			n[i] = v
-		}
-		if ok {
-			out, found = Counts{Critical: n[0], High: n[1], Medium: n[2], Low: n[3], Blocking: n[4]}, true
+		if c, ok := countsOf(plainLine(l)); ok {
+			out, found = c, true
 		}
 	}
 	return out, found

@@ -514,6 +514,7 @@ export interface SessionPush {
   branch: string
   remote: string
   missing: string[]
+  version: string
   needsReason: boolean
   allowAsk: string
   expires: number
@@ -1630,7 +1631,7 @@ declare global {
     'sf-review': CustomEvent<{ all: boolean }>
     'sf-expect': CustomEvent<{ agent: string; expect: Expect }>
     'sf-push-request': Event
-    'sf-push-answer': CustomEvent<{ card: string; commit: string; allow: boolean; reason: string }>
+    'sf-push-answer': CustomEvent<{ card: string; commit: string; version: string; allow: boolean; reason: string }>
     'sf-handoff': CustomEvent<{ card: string; commit: string }>
     'sf-send-findings': CustomEvent<{ card: string; commit: string }>
     'sf-forge-answer': CustomEvent<{ card: string; approve: boolean; draft?: boolean; confirmed?: boolean; refused?: (a: EngineAnswer) => boolean }>

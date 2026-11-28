@@ -2320,7 +2320,6 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: working, message: "Waits until Development ACP agent finishes: reviews start by themselves when it asks to push." }
-        no_state_check: "refused with 409 by Dispatcher.Review's page offer check before it plans or starts a reviewer run, so nothing started; no declared read shows a review request"
       - id: busy-offers
         do: http.request
         identity: page
@@ -2336,6 +2335,8 @@ scenarios:
             "$.body.gate.path.notice.text": "The agent is changing files before the requirements are approved."
             "$.body.gate.review.wait": "Waits until Development ACP agent finishes: reviews start by themselves when it asks to push."
             "$.body.gate.review.primary": false
+            "$.body.gate.reviewers[0].state": none
+            "$.body.gate.reviewers[1].state": none
             "$.body.gate.pushOffer": { available: false, reason: "Waits until Development ACP agent finishes: it asks to push once its work is done." }
       - id: file-written
         do: http.request

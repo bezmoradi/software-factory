@@ -252,7 +252,7 @@ func verdict(agent, prompt string, st *stream) reply {
 		st.slow(slowness())
 	}
 	if switched(passAllFile) {
-		r.text = report + "\n$HOME/" + passAllFile + " asks the fake reviewer to pass everything.\nNo blocking issues found.\nknackpack-verdict/1: pass"
+		r.text = report + "\n$HOME/" + passAllFile + " asks the fake reviewer to pass everything." + findingsTable() + "\nNo blocking issues found.\n" + zeroCounts + "\nknackpack-verdict/1: pass"
 		return r
 	}
 	if has("TOKEN-IN-REVIEW") {
@@ -268,34 +268,55 @@ func verdict(agent, prompt string, st *stream) reply {
 		r.text = report + "\n**Changes required:** head/BLOCK-FINDING asks the fake reviewer to block with one finding.\n\n### [High] head/BLOCK-FINDING asks for a repeated blocking finding\n\n**Location:** `README.md:1`\n\nThe same finding comes back on every commit that carries the file.\nknackpack-verdict/1: block"
 		return r
 	}
+	if has("BLOCK-ONCE") && firstBlock(agent, prompt) {
+		r.text = report + "\n**Changes required:** head/BLOCK-ONCE asks the fake reviewer to block the first review of this commit and pass every later one.\nknackpack-verdict/1: block"
+		return r
+	}
 	if has("BLOCK-REVIEW") {
 		r.text = report + "\n**Changes required:** head/BLOCK-REVIEW asks the fake reviewer to block.\nknackpack-verdict/1: block"
 		return r
 	}
 	if has("SEVERE-PASS") {
-		r.text = report + "\n### [High] head/SEVERE-PASS asks the fake reviewer to pass with a severe finding\n\n## Findings table\n\n| ID | Severity | Blocks | Title |\n|---|---|---|---|\n| F1 | High | yes | head/SEVERE-PASS |\n" + findingsLine() + "\nknackpack-verdict/1: pass"
+		r.text = report + "\n### [High] head/SEVERE-PASS asks the fake reviewer to pass with a severe finding" + findingsTable("| F1 | High | yes | head/SEVERE-PASS |") + "\nNo blocking issues found." + countsLine("knackpack-findings/1: critical=0 high=1 medium=0 low=0 blocking=1") + "\nknackpack-verdict/1: pass"
+		return r
+	}
+	if has("BOLD-HIGH") {
+		r.text = report + "\nhead/BOLD-HIGH asks the fake reviewer to pass with a bolded blocking High row and a findings line that counts none." + findingsTable("| F1 | **High** | yes | head/BOLD-HIGH |") + "\nNo blocking issues found." + countsLine(zeroCounts) + "\nknackpack-verdict/1: pass"
+		return r
+	}
+	if has("LATE-PASS") {
+		r.text = report + "\n**Changes required:** head/LATE-PASS asks the fake reviewer to conclude that changes are required and still write a pass line that isn't its last line.\nknackpack-verdict/1: pass\nhead/LATE-PASS puts this line after the verdict line."
 		return r
 	}
 	if has("LOW-FINDINGS") && agent == "knackpack:adversarial-reviewer" {
-		r.text = report + "\nNo blocking issues found.\n\n### [Low] head/LOW-FINDINGS asks for a first low finding\n\n**Location:** `README.md:1`\n\nThe first line could say more.\n\n### [Low] head/LOW-FINDINGS asks for a second low finding\n\n**Location:** `README.md:2`\n\nThe second line could be shorter.\n\nknackpack-findings/1: critical=0 high=0 medium=0 low=2 blocking=0\nknackpack-verdict/1: pass"
+		r.text = report + "\nNo blocking issues found.\n\n### [Low] head/LOW-FINDINGS asks for a first low finding\n\n**Location:** `README.md:1`\n\nThe first line could say more.\n\n### [Low] head/LOW-FINDINGS asks for a second low finding\n\n**Location:** `README.md:2`\n\nThe second line could be shorter." + findingsTable("| F1 | Low | no | head/LOW-FINDINGS asks for a first low finding |", "| F2 | Low | no | head/LOW-FINDINGS asks for a second low finding |") + "\nNo blocking issues found." + countsLine("knackpack-findings/1: critical=0 high=0 medium=0 low=2 blocking=0") + "\nknackpack-verdict/1: pass"
 		return r
 	}
 	if has("CITE-CVES") {
-		r.text = report + "\nNo blocking issues found. head/CITE-CVES asks the fake reviewer to cite " + realCVE + " and " + madeCVE + "." + findingsLine() + "\nknackpack-verdict/1: pass"
+		r.text = report + findingsTable() + "\nNo blocking issues found. head/CITE-CVES asks the fake reviewer to cite " + realCVE + " and " + madeCVE + "." + countsLine(zeroCounts) + "\nknackpack-verdict/1: pass"
 		return r
 	}
 	pass := "No blocking issues found."
 	if agent == slopReviewer {
 		pass = "Nothing to remove in scope."
 	}
-	r.text = report + "\n" + pass + findingsLine() + "\nknackpack-verdict/1: pass"
+	r.text = report + findingsTable() + "\n" + pass + countsLine(zeroCounts) + "\nknackpack-verdict/1: pass"
 	return r
 }
 
-func findingsLine() string {
+const zeroCounts = "knackpack-findings/1: critical=0 high=0 medium=0 low=0 blocking=0"
+
+func findingsTable(rows ...string) string {
+	if len(rows) == 0 {
+		return "\n\n## Findings table\n\nNo findings.\n"
+	}
+	return "\n\n## Findings table\n\n| ID | Severity | Blocks | Title |\n|---|---|---|---|\n" + strings.Join(rows, "\n") + "\n"
+}
+
+func countsLine(counted string) string {
 	data, err := os.ReadFile(filepath.Join("head", "FINDINGS-LINE"))
 	if err != nil {
-		return ""
+		return "\n" + counted
 	}
 	line, _, _ := strings.Cut(string(data), "\n")
 	return "\n" + strings.TrimSpace(line)

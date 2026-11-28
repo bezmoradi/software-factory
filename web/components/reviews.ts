@@ -208,7 +208,7 @@ class SfReviews extends HTMLElement {
     if (again) {
       again.setAttribute('aria-disabled', String(off))
       if (againBusy) busy(again, true)
-      again.title = 'Runs every required reviewer on the latest commit again, those that already passed or blocked it included, for fresh verdicts: each one is a run in a reviewer container of its own'
+      again.title = 'Runs every required reviewer on the latest commit again for fresh verdicts, those that already passed it included, but not one that blocked it: a block stays for its commit until the agent commits a fix or you override it. Each one is a run in a reviewer container of its own'
     }
     const againTip = again && waits ? tooltip(again, waits) : again ? [again] : []
     const pushWaits = value.pushing ? '' : value.pushWait ?? ''

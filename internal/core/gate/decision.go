@@ -1,6 +1,8 @@
 package gate
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"regexp"
 	"slices"
 	"strconv"
@@ -37,6 +39,20 @@ type Answer struct {
 	Remote  string
 	Expires time.Time
 	Used    bool
+	Version string
+}
+
+type Item struct {
+	Text string
+	Key  string
+}
+
+func Items(texts ...string) []Item {
+	out := make([]Item, 0, len(texts))
+	for _, t := range texts {
+		out = append(out, Item{Text: t, Key: t})
+	}
+	return out
 }
 
 type Facts struct {
@@ -46,7 +62,7 @@ type Facts struct {
 	Required      []workflow.Requirement
 	Offers        map[string]review.Offer
 	Reviews       map[review.Key]review.Record
-	Items         []string
+	Items         []Item
 	Answer        *Answer
 	Now           time.Time
 	Capped        map[string]int
@@ -61,6 +77,7 @@ type Decision struct {
 	MissingReviews []string
 	Exception      string
 	NeedsApproval  bool
+	Version        string
 
 	agentReason string
 }
@@ -176,12 +193,19 @@ func decide(r Request, f Facts) Decision {
 	if r.Force && (f.Main == "" || r.Branch == f.Main) {
 		return refuse("a push that rewrites the remote's main branch, or a branch the engine can't tell apart from it, is never allowed")
 	}
-	missing := append([]string{}, f.Items...)
+	var missing, keys []string
+	for _, it := range f.Items {
+		missing = append(missing, it.Text)
+		if it.Key != "" {
+			keys = append(keys, "item\x00"+it.Key)
+		}
+	}
 	var unmet, reviews []string
 	toldAgent := map[int]string{}
 	unsandboxed := false
 	if item := SandboxItem(f.Level); item != "" {
 		missing = append(missing, item)
+		keys = append(keys, "sandbox")
 		unmet = append(unmet, sandboxUnmet)
 		unsandboxed = true
 	}
@@ -194,6 +218,7 @@ func decide(r Request, f Facts) Decision {
 	for _, role := range roles {
 		if !slices.ContainsFunc(f.Required, func(q workflow.Requirement) bool { return q.Role == role && q.Agent != "" }) {
 			missing = append(missing, "the "+role.Name()+" role filled by an agent: none is set for this work type")
+			keys = append(keys, "role\x00"+string(role))
 			unmet = append(unmet, "the "+role.Name()+" role filled by an agent")
 		}
 	}
@@ -217,6 +242,7 @@ func decide(r Request, f Facts) Decision {
 				toldAgent[len(missing)] = told
 			}
 			missing = append(missing, why)
+			keys = append(keys, "review\x00"+why)
 			reviews = append(reviews, q.Agent)
 			rec, found := f.Reviews[at]
 			unmet = append(unmet, unmetReview(q.Agent, rec, found, n))
@@ -224,6 +250,10 @@ func decide(r Request, f Facts) Decision {
 	}
 	if len(f.Items) > 0 {
 		unmet = append(unmet, otherItems(len(f.Items)))
+	}
+	version := listVersion(keys)
+	held := func(why string) Decision {
+		return Decision{Result: Held, Reason: why, Missing: missing, Unmet: unmet, MissingReviews: reviews, Version: version}
 	}
 	if f.Answer.binds(r, f.Now) {
 		if !f.Answer.Allow {
@@ -237,20 +267,38 @@ func decide(r Request, f Facts) Decision {
 			return Decision{Result: Allowed}
 		}
 		if unsandboxed && f.Level.Waiting {
-			return Decision{Result: Held, Reason: "no Allow pushes until the first sandbox check since the engine started passes, because nothing checked the agent container while the engine was down; Allow works once it passes", Missing: missing, Unmet: unmet, MissingReviews: reviews}
+			return held("no Allow pushes until the first sandbox check since the engine started passes, because nothing checked the agent container while the engine was down; Allow works once it passes")
 		}
 		if unsandboxed {
-			return Decision{Result: Held, Reason: "no Allow pushes while the sandbox check fails, because the work may have come from an agent that could reach a git host; fix the check, then start a new session, review the work there and push it", Missing: missing, Unmet: unmet, MissingReviews: reviews}
+			return held("no Allow pushes while the sandbox check fails, because the work may have come from an agent that could reach a git host; fix the check, then start a new session, review the work there and push it")
+		}
+		if f.Answer.Version != version {
+			return held(ListChanged)
 		}
 		if why := Reason(f.Answer.Reason); why != "" {
 			return Decision{Result: Allowed, Missing: missing, MissingReviews: reviews, Exception: why}
 		}
-		return Decision{Result: Held, Reason: "allowing a push with items missing needs the developer's reason", Missing: missing, Unmet: unmet, MissingReviews: reviews}
+		return held("allowing a push with items missing needs the developer's reason")
 	}
 	if len(missing) == 0 {
 		return Decision{Result: Allowed}
 	}
-	return Decision{Result: Held, Reason: heldUntil(missing, nil), Missing: missing, Unmet: unmet, MissingReviews: reviews, agentReason: heldUntil(missing, toldAgent)}
+	d := held(heldUntil(missing, nil))
+	d.agentReason = heldUntil(missing, toldAgent)
+	return d
+}
+
+const ListChanged = "what the push is missing changed since the page showed this card, so your Allow didn't push it: read the list again, then allow it again with your reason if you still want it pushed"
+
+func listVersion(keys []string) string {
+	sorted := slices.Clone(keys)
+	slices.Sort(sorted)
+	h := sha256.New()
+	for _, k := range slices.Compact(sorted) {
+		h.Write([]byte(k))
+		h.Write([]byte{0, 0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func heldUntil(missing []string, told map[int]string) string {
