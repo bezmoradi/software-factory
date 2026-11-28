@@ -58,6 +58,7 @@ type ReviewEntries interface {
 	Entries() (map[review.Key]ReviewEntry, error)
 	ReplyOf(sid string, e ReviewEntry) (string, int)
 	Busy(sid, head string) bool
+	Lost() ReviewsLost
 }
 
 type AuditEntry struct {
@@ -1390,6 +1391,9 @@ func (p *Pushes) facts(ctx context.Context, sid string, t PushTarget, head, main
 		var err error
 		if entries, err = p.cfg.Reviews.Entries(); err != nil {
 			return f, "", false, errors.New("the engine couldn't read its review records")
+		}
+		if item := p.cfg.Reviews.Lost().Item(); item != "" {
+			f.Items = append(f.Items, gate.Item{Text: item, Key: "reviews\x00lost"})
 		}
 	}
 	if worked {

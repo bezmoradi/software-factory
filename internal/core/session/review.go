@@ -26,7 +26,6 @@ const (
 	MaxEarlierFile  = MaxFullReply + 16<<10
 	clippedMiddle   = "[Software Factory: the middle of the reply is left out.]"
 	keptRecords     = 500
-	keptBlocks      = 500
 	reviewCheck     = 90 * time.Second
 	reviewSlack     = 30 * time.Second
 	stopped         = "the engine stopped before this review finished"
@@ -75,6 +74,7 @@ type ReviewEntry struct {
 type ReviewRecords interface {
 	Load() ([]ReviewEntry, error)
 	Save([]ReviewEntry) error
+	Lost() (ReviewsLost, error)
 }
 
 type ReviewReplies interface {
@@ -386,6 +386,16 @@ func (r *Reviews) Entries() (map[review.Key]ReviewEntry, error) {
 		out[e.Key] = e
 	}
 	return out, nil
+}
+
+func (r *Reviews) Lost() ReviewsLost {
+	r.store.Lock()
+	defer r.store.Unlock()
+	lost, err := r.cfg.Records.Lost()
+	if err != nil {
+		return ReviewsLost{Unknown: true}
+	}
+	return lost
 }
 
 func (r *Reviews) View(sid string) (ReviewView, bool) {
@@ -955,10 +965,28 @@ func keptBranches(list []ReviewEntry, limit int) []ReviewEntry {
 		hold(list, gone)
 		list = slices.DeleteFunc(list, gone)
 	}
-	if over := len(held) - keptBlocks; over > 0 {
-		held = held[over:]
-	}
 	return append(held, list...)
+}
+
+const ImportedBranch = "imported/"
+
+func ImportedBlocks(list []ReviewEntry) []ReviewEntry {
+	var out []ReviewEntry
+	seen := map[review.Key]bool{}
+	for _, e := range list {
+		if !blockStays(e) {
+			continue
+		}
+		e = heldBlock(e)
+		if !strings.HasPrefix(e.Key.Branch, ImportedBranch) {
+			e.Key.Branch = ImportedBranch + e.Key.Branch
+		}
+		if !seen[e.Key] {
+			seen[e.Key] = true
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 func heldBlock(e ReviewEntry) ReviewEntry {

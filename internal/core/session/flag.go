@@ -113,8 +113,15 @@ type PushedSet struct {
 	Files      []PushedFile
 	Commits    []PushedCommit
 	Attributes map[string][]byte
+	Earlier    []PushedAttributes
 	Complete   bool
 	CommitsCut bool
+}
+
+type PushedAttributes struct {
+	Commit     string
+	Files      []PushedFile
+	Attributes map[string][]byte
 }
 
 type PushContents interface {
@@ -342,8 +349,23 @@ func scanPushed(set PushedSet, specs bool) scanned {
 			out.flags = append(out.flags, Flag{Commit: c.SHA, Field: f.field, Kind: kind, Why: flagWhy[kind], Versions: []string{c.SHA}})
 		}
 	}
-	out.lfs = workflow.LFSPaths(set.Attributes, paths)
+	out.lfs = workflow.LFSPaths(set.Attributes, filtered(set.Files))
+	for _, c := range set.Earlier {
+		out.lfs = append(out.lfs, workflow.LFSPaths(c.Attributes, filtered(c.Files))...)
+	}
+	slices.Sort(out.lfs)
+	out.lfs = slices.Compact(out.lfs)
 	out.paths = paths
+	return out
+}
+
+func filtered(files []PushedFile) []string {
+	var out []string
+	for _, f := range files {
+		if f.Mode != push.ModeSymlink && f.Mode != push.ModeSubmodule && f.Mode != push.ModeFolder {
+			out = append(out, f.Path)
+		}
+	}
 	return out
 }
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 
@@ -13,8 +14,9 @@ import (
 )
 
 const (
-	maxScanCommits = 1000
-	maxAttributes  = 1 << 20
+	maxScanCommits     = 1000
+	maxAttributes      = 1 << 20
+	maxEarlierAttrRead = 8 << 20
 )
 
 var _ session.PushContents = Reader{}
@@ -44,6 +46,7 @@ func (Reader) Pushed(ctx context.Context, repoPath, base, head string, reviewed 
 		}
 		seen := map[string]bool{}
 		dirs := map[string]bool{"": true}
+		var earlier []ownFiles
 		left := budget
 		for _, commit := range slices.Backward(commits) {
 			if err := ctx.Err(); err != nil {
@@ -65,7 +68,11 @@ func (Reader) Pushed(ctx context.Context, repoPath, base, head string, reviewed 
 			if err != nil {
 				return out, err
 			}
+			own := ownFiles{commit: c.SHA, tree: c.Tree}
 			for _, ch := range found {
+				if c.SHA != head {
+					own.files = append(own.files, session.PushedFile{Path: ch.Path, SHA: ch.NewSHA, Mode: ch.NewMode})
+				}
 				key := ch.Path + "\x00" + ch.NewSHA + "\x00" + string(ch.NewMode)
 				if seen[key] {
 					continue
@@ -100,31 +107,109 @@ func (Reader) Pushed(ctx context.Context, repoPath, base, head string, reviewed 
 				}
 				out.Files = append(out.Files, f)
 			}
+			if len(own.files) > 0 {
+				earlier = append(earlier, own)
+			}
 		}
-		for d := range dirs {
-			name := ".gitattributes"
-			if d != "" {
-				name = d + "/" + name
-			}
-			e, err := lookup(r.tree, hc.Tree, name)
+		headSHAs, err := attributeFiles(r, hc.Tree, slices.Collect(maps.Keys(dirs)))
+		if err != nil {
+			return out, err
+		}
+		attrs := attributeReader{r: r, data: map[string][]byte{}}
+		if out.Attributes, err = attrs.read(headSHAs, &out.Complete); err != nil {
+			return out, err
+		}
+		attrs.limited, attrs.left = true, maxEarlierAttrRead
+		for _, own := range earlier {
+			own.dirs = dirsOf(own.files)
+			shas, err := attributeFiles(r, own.tree, own.dirs)
 			if err != nil {
 				return out, err
 			}
-			if e == nil || (e.mode != push.ModeFile && e.mode != push.ModeExecutable) {
+			if own.sameAs(shas, headSHAs) {
 				continue
 			}
-			data, err := r.blob(e.sha)
+			read, err := attrs.read(shas, &out.Complete)
 			if err != nil {
 				return out, err
 			}
-			if len(data) > maxAttributes {
-				out.Complete = false
-				continue
-			}
-			out.Attributes[d] = data
+			out.Earlier = append(out.Earlier, session.PushedAttributes{Commit: own.commit, Files: own.files, Attributes: read})
 		}
 		return out, nil
 	})
+}
+
+type ownFiles struct {
+	commit, tree string
+	files        []session.PushedFile
+	dirs         []string
+}
+
+func (o ownFiles) sameAs(shas, head map[string]string) bool {
+	for _, d := range o.dirs {
+		if shas[d] != head[d] {
+			return false
+		}
+	}
+	return true
+}
+
+func dirsOf(files []session.PushedFile) []string {
+	dirs := map[string]bool{"": true}
+	for _, f := range files {
+		for d := path.Dir(f.Path); d != "." && d != "/" && !dirs[d]; d = path.Dir(d) {
+			dirs[d] = true
+		}
+	}
+	return slices.Collect(maps.Keys(dirs))
+}
+
+func attributeFiles(r *repo, tree string, dirs []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, d := range dirs {
+		name := ".gitattributes"
+		if d != "" {
+			name = d + "/" + name
+		}
+		e, err := lookup(r.tree, tree, name)
+		if err != nil {
+			return nil, err
+		}
+		if e != nil && (e.mode == push.ModeFile || e.mode == push.ModeExecutable) {
+			out[d] = e.sha
+		}
+	}
+	return out, nil
+}
+
+type attributeReader struct {
+	r       *repo
+	data    map[string][]byte
+	limited bool
+	left    int64
+}
+
+func (a *attributeReader) read(shas map[string]string, complete *bool) (map[string][]byte, error) {
+	out := map[string][]byte{}
+	for d, sha := range shas {
+		data, ok := a.data[sha]
+		if !ok {
+			var err error
+			if data, err = a.r.blob(sha); err != nil {
+				return nil, err
+			}
+			if len(data) > maxAttributes || a.limited && int64(len(data)) > a.left {
+				*complete = false
+				continue
+			}
+			if a.limited {
+				a.left -= int64(len(data))
+			}
+			a.data[sha] = data
+		}
+		out[d] = data
+	}
+	return out, nil
 }
 
 func heldIn(r *repo, trees []string, ch push.Change) (bool, error) {

@@ -1198,6 +1198,48 @@
     - file: "internal/core/session/docrefusal.go"
       find: " || g.scan.links[p] && folderLink(p, folders)"
       replace: ""
+- id: CORE-059
+  title: "reviews.json's 4 MiB cut drops the oldest blocks nobody overrode like any other record, with no hold, so a session at a dropped block's commit can pass (REQ-35, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/reviewcut.go"
+      find: "return heldBlock(e), blockStays(e) }"
+      replace: "return heldBlock(e), false }"
+- id: CORE-060
+  title: "A review record that dropped blocks nobody overrode no longer holds pushes, so a push whose own reviews passed goes out though its commit's block may be among those dropped (REQ-35, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/pushes.go"
+      find: "\t\t\tf.Items = append(f.Items, gate.Item{Text: item, Key: \"reviews\\x00lost\"})\n"
+      replace: "\t\t\t_ = item\n"
+- id: CORE-061
+  title: "Reading reviews.json drops a block whose run model the engine no longer offers, so the next save forgets it and its commit can pass (REQ-35, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/adapters/git/state/reviews.go"
+      find: "\t\t\tif !stays {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tr.RunModel, r.RunEffort = \"\", \"\"\n"
+      replace: "\t\t\tcontinue\n"
+- id: CORE-062
+  title: "The LFS check reads only the head commit's .gitattributes again, so a file an earlier pushed commit's .gitattributes gave to Git LFS, which the head's no longer names, is pushed (REQ-36, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/flag.go"
+      find: "\tfor _, c := range set.Earlier {\n\t\tout.lfs = append(out.lfs, workflow.LFSPaths(c.Attributes, filtered(c.Files))...)\n\t}\n"
+      replace: ""
+- id: CORE-063
+  title: "Past the newest 500 review records the engine keeps only the 500 newest blocks nobody overrode again, so an older block is forgotten and a session at its commit can pass (REQ-35, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/review.go"
+      find: "\treturn append(held, list...)\n}"
+      replace: "\treturn append(held[max(len(held)-500, 0):], list...)\n}"
+- id: CORE-064
+  title: "A symbolic link whose name a .gitattributes gives to Git LFS counts as an LFS file again, so a push that carries one is refused though git applies no filter to a link"
+  edits:
+    - file: "internal/core/session/flag.go"
+      find: "if f.Mode != push.ModeSymlink && f.Mode != push.ModeSubmodule"
+      replace: "if f.Mode != push.ModeSubmodule"
+- id: CORE-065
+  title: "An import no longer carries the exported engine's blocks nobody overrode into the review records the gate reads, so a session at a blocked commit passes after the import (REQ-33, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/review.go"
+      find: "\t\tif !blockStays(e) {\n\t\t\tcontinue\n\t\t}\n\t\te = heldBlock(e)\n"
+      replace: "\t\tif true {\n\t\t\tcontinue\n\t\t}\n\t\te = heldBlock(e)\n"
 - id: CORE-030
   title: "A reply whose pass line isn't its last line counts as a pass again, so REV-001's LATE-PASS reply, which concludes that changes are required, passes"
   edits:

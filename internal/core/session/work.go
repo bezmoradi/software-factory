@@ -1379,6 +1379,11 @@ func (w *Work) reviewerStates(g gathered) ([]WorkReviewer, []string) {
 		}
 		out = append(out, r)
 	}
+	if g.head != "" && w.cfg.Reviews != nil {
+		if item := w.cfg.Reviews.Lost().Item(); item != "" {
+			missing = append(missing, item)
+		}
+	}
 	return out, missing
 }
 
