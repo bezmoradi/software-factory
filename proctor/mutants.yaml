@@ -1240,6 +1240,54 @@
     - file: "internal/core/session/verify.go"
       find: "\tcase failedOnce:\n"
       replace: "\tcase failedOnce && false:\n"
+- id: CORE-037
+  title: "A block in another session's review of the same commit no longer holds the push, so REV-005's second session, whose reviewers passed after the first session was deleted, lists no item for the first session's blocks (REQ-33)"
+  edits:
+    - file: "internal/core/review/record.go"
+      find: "\tif at, ok := KeptBlock(records, k); ok {\n"
+      replace: "\tif at, ok := KeptBlock(records, k); ok && false {\n"
+- id: CORE-038
+  title: "A session's reviewers show their own verdicts even when another session's review blocked the same commit, so REV-005's second session shows both reviewers passing (REQ-33)"
+  edits:
+    - file: "internal/core/session/reviewdepth.go"
+      find: "func(e ReviewEntry) review.Record { return e.Record }); kept && (!found"
+      replace: "func(e ReviewEntry) review.Record { return e.Record }); kept && false && (!found"
+- id: CORE-039
+  title: "A block nobody overrode goes with its branch's records once the engine keeps more than 500, so a session at that commit can pass again (REQ-33, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/review.go"
+      find: "if drop(e) && blockStays(e) {"
+      replace: "if false && drop(e) && blockStays(e) {"
+- id: CORE-040
+  title: "An override clears only its own session's block, so another session's block of the same commit by the same reviewer keeps holding pushes of it (REQ-33, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/review.go"
+      find: "\tblocking = append(blocking, elsewhere...)\n"
+      replace: ""
+- id: CORE-041
+  title: "A session's Delete forgets its failed verification runs, so SES-016's new session at the same commit shows no current run (REQ-33)"
+  edits:
+    - file: "internal/core/session/verify.go"
+      find: "\tv.forgetLocked(func(r VerifyRun) bool { return r.SID == sid }, true)\n"
+      replace: "\tv.forgetLocked(func(r VerifyRun) bool { return r.SID == sid }, false)\n"
+- id: CORE-042
+  title: "A failed verification run older than the 500 newest runs is forgotten, so a later pass of its commit clears it (REQ-33, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/verify.go"
+      find: "holdsCommit(r) && !seen[h] && len(held) < MaxVerifyHolds"
+      replace: "false && holdsCommit(r) && !seen[h] && len(held) < MaxVerifyHolds"
+- id: CORE-043
+  title: "An engine that couldn't read its record of verification runs at start forgets every failure and writes a new record over it, so a pass clears a commit that failed (REQ-33, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/verify.go"
+      find: "\tcase unreadable:\n\t\treturn of + "
+      replace: "\tcase false:\n\t\treturn of + "
+- id: CORE-044
+  title: "A symbolic link at a folder the team file's protect list covers isn't listed among the files that match it, so the change's facts don't say a protected folder now points elsewhere (D-11's follow-up, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/taskmatch.go"
+      find: "i >= 0 && c.NewMode == push.ModeSymlink"
+      replace: "i >= 0 && false"
 - id: SESS-001
   title: "Agent files with control characters are accepted"
   edits:

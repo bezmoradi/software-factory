@@ -191,19 +191,20 @@ type WorkDoc struct {
 }
 
 type WorkReviewer struct {
-	Agent    string
-	Role     review.Role
-	Name     string
-	Why      string
-	State    string
-	Verdict  string
-	Round    int
-	Limit    int
-	Capped   bool
-	Override string
-	Since    string
-	SetAside string
-	Summary  string
+	Agent            string
+	Role             review.Role
+	Name             string
+	Why              string
+	State            string
+	Verdict          string
+	Round            int
+	Limit            int
+	Capped           bool
+	Override         string
+	Since            string
+	SetAside         string
+	Summary          string
+	blockedElsewhere bool
 }
 
 type GateView struct {
@@ -1349,6 +1350,7 @@ func (w *Work) reviewerStates(g gathered) ([]WorkReviewer, []string) {
 		k := review.Key{Commit: g.head, Branch: g.t.Branch, Agent: q.Agent}
 		if e, complete, ok := pooledEntry(entries, k, q.RunCount()); ok {
 			r.State, r.Verdict, r.Override, r.Since = string(e.Record.State), e.Record.Verdict, e.Record.Override, e.Since
+			r.blockedElsewhere = e.Key.Branch != g.t.Branch
 			if e.Record.Channel == review.ApprovalChanged && e.Record.State == review.Unknown {
 				r.SetAside = e.Record.Held
 			}

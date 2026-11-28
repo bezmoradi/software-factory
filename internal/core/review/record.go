@@ -56,6 +56,9 @@ func PooledForAgent(records map[Key]Record, k Key, runs int, offer *Offer) (stri
 }
 
 func pooled(records map[Key]Record, k Key, runs int, offer *Offer, problem func(map[Key]Record, Key, *Offer) string) (string, Key) {
+	if at, ok := KeptBlock(records, k); ok {
+		return problem(records, at, offer) + keptElsewhere(at), at
+	}
 	n := min(max(runs, 1), MaxRuns)
 	for run := 1; run <= MaxRuns; run++ {
 		rk := k.AtRun(run)
@@ -81,8 +84,33 @@ func pooled(records map[Key]Record, k Key, runs int, offer *Offer, problem func(
 	return "", k.AtRun(1)
 }
 
+func KeptBlock(records map[Key]Record, k Key) (Key, bool) {
+	return KeptBlockOf(records, k, func(r Record) Record { return r })
+}
+
+func KeptBlockOf[V any](records map[Key]V, k Key, record func(V) Record) (Key, bool) {
+	var at Key
+	found := false
+	for rk, v := range records {
+		if r := record(v); rk.Commit != k.Commit || rk.Agent != k.Agent || rk.Branch == k.Branch || r.State != Block || r.Override != "" {
+			continue
+		}
+		if !found || rk.Branch < at.Branch || rk.Branch == at.Branch && rk.Run < at.Run {
+			at, found = rk, true
+		}
+	}
+	return at, found
+}
+
+func keptElsewhere(at Key) string {
+	return ", in another session's review of commit " + short(at.Commit) + " on " + at.Branch + ": a block stays for its commit in every session, so only an override, a new commit or the person's Allow with a reason clears it"
+}
+
 func Outcome(records map[Key]Record, k Key, runs int) (recorded, passed, overridden bool) {
 	recorded, passed = true, true
+	if _, kept := KeptBlock(records, k); kept {
+		passed = false
+	}
 	for _, rk := range k.Runs(runs) {
 		r, ok := records[rk]
 		if !ok {

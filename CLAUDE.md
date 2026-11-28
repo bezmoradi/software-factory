@@ -63,7 +63,7 @@ There are no automated tests (the owner's choice). Check a change with:
 ```bash
 go build ./... && go vet ./...
 make lint          # golangci-lint
-make arch-check    # the layer rules
+make arch-check    # the layer rules, and no json:" tag under internal/core
 make fix-check     # Go's modernizers
 make vuln          # govulncheck
 make pins          # each pinned npm package's build provenance and OSV advisories for the pins, from the npm registry and api.osv.dev

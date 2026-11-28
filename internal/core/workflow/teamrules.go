@@ -81,3 +81,26 @@ func PathMatches(pattern, path string, fold bool) bool {
 	re, ok := globRegexp(pattern, fold)
 	return ok && re.MatchString(path)
 }
+
+func MatchesUnder(pattern, dir string, fold bool) bool {
+	if PatternProblem(pattern) != "" {
+		return false
+	}
+	parts, dirs := strings.Split(pattern, "/"), strings.Split(dir, "/")
+	for i, d := range dirs {
+		if i >= len(parts) {
+			return false
+		}
+		if parts[i] == "**" {
+			return true
+		}
+		re, ok := globRegexp(parts[i], fold)
+		if !ok {
+			return true
+		}
+		if !re.MatchString(d) {
+			return false
+		}
+	}
+	return len(parts) > len(dirs)
+}

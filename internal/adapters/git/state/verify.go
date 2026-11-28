@@ -138,18 +138,13 @@ func (s VerifyRuns) Load() ([]session.VerifyRun, error) {
 			Withheld: r.Withheld, Reason: r.Reason, By: r.By, Limit: time.Duration(r.LimitSec) * time.Second, Started: r.Started, Ended: r.Ended,
 			Attached: verifyFilesOf(r.Attached), AttachNote: r.AttachNote})
 	}
-	if over := len(out) - session.MaxVerifyRecords; over > 0 {
-		out = out[over:]
-	}
-	return out, nil
+	return session.KeptVerifyRuns(out), nil
 }
 
 func (s VerifyRuns) Save(runs []session.VerifyRun) error {
 	owner := ownerIn(s.Dir)
 	defer locked(s.mu)()
-	if over := len(runs) - session.MaxVerifyRecords; over > 0 {
-		runs = runs[over:]
-	}
+	runs = session.KeptVerifyRuns(runs)
 	f := verifyRunsJSON{Version: 1, Runs: make([]verifyRunJSON, 0, len(runs))}
 	for _, r := range runs {
 		f.Runs = append(f.Runs, verifyRunJSON{ID: r.ID, Project: r.Project.Name, URL: r.Project.URL, SID: r.SID, Branch: r.Branch, Commit: r.Commit, Kind: string(r.Kind),

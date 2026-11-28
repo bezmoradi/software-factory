@@ -98,7 +98,7 @@ Set a variable before the command (`SF_PORT=8080 docker compose up -d --remove-o
 | `defaultType` | The work type new sessions start as |
 | `agents` | Up to 20 installed reviewers every push needs |
 | `fileRules` | Up to 20 rules: a path `pattern` with an `agent` that must review it, an `instruction` for its reviewers (one line, up to 300 characters), or both. A file whose instruction looks like a secret is refused |
-| `protect` | Up to 50 path patterns. Every Claude Code write to one asks on a card, with no "don't ask again". It never holds a push |
+| `protect` | Up to 50 path patterns. Every Claude Code write to one asks on a card, with no "don't ask again"; a shell command doesn't ask. It never holds a push; the change's facts list the files that match and a symbolic link at a folder a pattern covers |
 | `rounds` | The review round limit, 1 to 20. The lower of this and the project's setting applies |
 | `verify` | `["check"]`, `["browser"]` or both: every push waits for a passing run (see [Verification runs](#verification-runs) and [Browser checks](#browser-checks)), unless you allow it with a reason |
 
@@ -343,7 +343,9 @@ A verification run runs the check command on a clean copy of one commit, in a co
 - A push starts a run only when it could go out: not after Allow or Deny, not for a work type that doesn't push, and not while it waits for your approval. A push you pressed stays held: press **Push** again after the run passes.
 - A run cut off by a restart isn't restarted: press **Verify this commit**.
 - It counts only for that commit, command and image. **A failure, timeout, out-of-memory, restart or stop is never a pass, and a pass doesn't prove the tests are good: the agent wrote them.**
-- A run that failed, timed out or ran out of memory holds the push for that commit, command and image even after a later run passes: only a new commit, or your Allow with a reason, clears it. A run cut off by a restart, stopped, or that couldn't run doesn't.
+- A run that failed, timed out or ran out of memory holds the push for that commit, command and image even after a later run passes, in every session of the project: only a new commit, or your Allow with a reason, clears it. A run cut off by a restart, stopped, or that couldn't run doesn't.
+- Such a failure is kept until the project is removed: past the 500 newest runs and past its session's Delete, with only what the hold needs (its output and files go). The engine keeps 500 of them besides the newest runs, the newest failure for each commit, command and image, so one is forgotten only after 500 newer ones of other commits.
+- If the engine can't read its record of runs (`verify-runs.json` in its state folder) when it starts, it holds every push that needs a run, saying why, and writes no new record over the file until it reads again: move the file aside and restart to start a new record.
 
 #### Browser checks
 
@@ -757,7 +759,7 @@ The "don't ask again" rules Claude Code saved, from the worktree's and clone fol
 
 ### Reviews and the push gate
 
-**Review** runs the required reviewers on the latest commit, each in its own container, on a read-only copy. Reviewers can't run commands or write files, and they don't follow commit messages. Each gives its whole report in its reply. Only committed work is reviewed; **Run all again** gets fresh verdicts, except from a reviewer that blocked the commit: a block stays for its commit until the agent commits a fix or you override it. **What this review was given** shows the prompt.
+**Review** runs the required reviewers on the latest commit, each in its own container, on a read-only copy. Reviewers can't run commands or write files, and they don't follow commit messages. Each gives its whole report in its reply. Only committed work is reviewed; **Run all again** gets fresh verdicts, except from a reviewer that blocked the commit: a block stays for its commit until the agent commits a fix or you override it. A block holds that commit in every session, a session started from it included, even after the session that got it is deleted: each one's **Push** lists it. **Override** in the session that got it clears it for every session; once that session is gone, allow the push with your reason. Past the engine's 500 newest review records it keeps the 500 newest such blocks. **What this review was given** shows the prompt.
 
 While the agent works, **Review**, **Run all again** and **Push** are greyed, with the reason in their tooltip: the agent's own push starts the reviews. **Review** is filled green only when it's the next step: Implement is done and a required review has no verdict on the latest commit.
 

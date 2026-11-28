@@ -172,10 +172,7 @@ func (v *Verifier) StartMain(ctx context.Context, repo string, kind VerifyKind, 
 		return VerifyRun{}, limited("verify-busy", saidVerifyBusy)
 	}
 	v.live[run] = live
-	v.runs = append(v.runs, rec)
-	if over := len(v.runs) - MaxVerifyRecords; over > 0 {
-		v.runs = slices.Delete(v.runs, 0, over)
-	}
+	v.runs = KeptVerifyRuns(append(v.runs, rec))
 	v.mu.Unlock()
 	v.save()
 	v.audit(ctx, rec, "started")

@@ -120,6 +120,9 @@ func pooledEntry(entries map[review.Key]ReviewEntry, k review.Key, runs int) (Re
 		}
 		found = true
 	}
+	if at, kept := review.KeptBlockOf(entries, k, func(e ReviewEntry) review.Record { return e.Record }); kept && (!found || out.Record.State != review.Running) {
+		return entries[at], true, true
+	}
 	return out, complete, found
 }
 

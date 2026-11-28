@@ -97,9 +97,11 @@ func (w *Work) typeChange(repo string, kind workflow.WorkType, protect []string,
 	}
 	if len(protect) > 0 {
 		var files []TypeFile
-		for _, p := range paths {
-			if i := slices.IndexFunc(protect, func(pattern string) bool { return workflow.PathMatches(pattern, p, true) }); i >= 0 {
-				files = append(files, TypeFile{Path: p, What: "matches " + protect[i]})
+		for _, c := range changes {
+			if i := slices.IndexFunc(protect, func(pattern string) bool { return workflow.PathMatches(pattern, c.Path, true) }); i >= 0 {
+				files = append(files, TypeFile{Path: c.Path, What: "matches " + protect[i]})
+			} else if i := slices.IndexFunc(protect, func(pattern string) bool { return workflow.MatchesUnder(pattern, c.Path, true) }); i >= 0 && c.NewMode == push.ModeSymlink {
+				files = append(files, TypeFile{Path: c.Path, What: "a symbolic link at a folder " + protect[i] + " covers, so what it points to counts as under it"})
 			}
 		}
 		if len(files) > 0 {

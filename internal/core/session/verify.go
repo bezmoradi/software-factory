@@ -29,6 +29,7 @@ const (
 	MaxEngineVerifyRuns            = 1
 	verifyPress                    = "press Verify this commit in the session's verification panel"
 	MaxVerifyRecords               = 500
+	MaxVerifyHolds                 = 500
 	MaxVerifyImage                 = 300
 	AuditVerify                    = "verify"
 	VerifyByPage                   = "page"
@@ -229,6 +230,7 @@ type Verifier struct {
 	ready      func(ctx context.Context, sid, head string, kind VerifyKind) bool
 	commitDone func(commit string)
 	done       func(sid, head string)
+	unreadable bool
 	wg         sync.WaitGroup
 }
 
@@ -267,6 +269,7 @@ func (v *Verifier) load() {
 	}
 	saved, err := v.cfg.Store.Load()
 	if err != nil {
+		v.unreadable = true
 		v.cfg.Logger.Warn("verify", "event", "records-unreadable")
 		return
 	}
@@ -302,8 +305,9 @@ func (v *Verifier) save() {
 	defer v.saveMu.Unlock()
 	v.mu.Lock()
 	snapshot := slices.Clone(v.runs)
+	unreadable := v.unreadable
 	v.mu.Unlock()
-	if v.cfg.Store == nil {
+	if v.cfg.Store == nil || unreadable {
 		return
 	}
 	if err := v.cfg.Store.Save(snapshot); err != nil {
@@ -565,10 +569,7 @@ func (v *Verifier) start(ctx context.Context, sid string, kind VerifyKind, by st
 	if by == VerifyByPage {
 		v.queue = slices.DeleteFunc(v.queue, func(x queuedVerify) bool { return x.sid == sid && x.head == head && x.kind == kind })
 	}
-	v.runs = append(v.runs, rec)
-	if over := len(v.runs) - MaxVerifyRecords; over > 0 {
-		v.runs = slices.Delete(v.runs, 0, over)
-	}
+	v.runs = KeptVerifyRuns(append(v.runs, rec))
 	v.mu.Unlock()
 	v.save()
 	v.audit(ctx, rec, "started")
@@ -998,28 +999,33 @@ func (v *Verifier) Forget(sid string) {
 			l.cancel()
 		}
 	}
-	v.forgetLocked(func(r VerifyRun) bool { return r.SID == sid })
+	v.forgetLocked(func(r VerifyRun) bool { return r.SID == sid }, true)
 }
 
 func (v *Verifier) ForgetProject(id ProjectID) {
 	v.mu.Lock()
-	v.forgetLocked(func(r VerifyRun) bool { return r.Project == id })
+	v.forgetLocked(func(r VerifyRun) bool { return r.Project == id }, false)
 }
 
-func (v *Verifier) forgetLocked(match func(VerifyRun) bool) {
+func (v *Verifier) forgetLocked(match func(VerifyRun) bool, keepHolds bool) {
 	var gone []string
-	before := len(v.runs)
-	v.runs = slices.DeleteFunc(v.runs, func(r VerifyRun) bool {
-		_, live := v.live[r.ID]
-		if match(r) && !live {
-			if len(r.Attached) > 0 {
-				gone = append(gone, r.ID)
-			}
-			return true
+	out := make([]VerifyRun, 0, len(v.runs))
+	changed := false
+	for _, r := range v.runs {
+		if _, live := v.live[r.ID]; !match(r) || live {
+			out = append(out, r)
+			continue
 		}
-		return false
-	})
-	changed := len(v.runs) != before
+		if len(r.Attached) > 0 {
+			gone = append(gone, r.ID)
+		}
+		kept := keepHolds && holdsCommit(r)
+		changed = changed || !kept || !slimmed(r)
+		if kept {
+			out = append(out, slimRun(r))
+		}
+	}
+	v.runs = out
 	v.mu.Unlock()
 	if changed {
 		v.save()
@@ -1049,6 +1055,53 @@ func keptFailure(state string) bool {
 	return false
 }
 
+func holdsCommit(r VerifyRun) bool {
+	return r.SID != "" && keptFailure(r.State)
+}
+
+func slimRun(r VerifyRun) VerifyRun {
+	r.Tail, r.Cut, r.Attached, r.AttachNote = "", false, nil, ""
+	return r
+}
+
+func slimmed(r VerifyRun) bool {
+	return r.Tail == "" && !r.Cut && len(r.Attached) == 0 && r.AttachNote == ""
+}
+
+type verifyHold struct {
+	project      ProjectID
+	commit       string
+	kind         VerifyKind
+	hash, digest string
+}
+
+func holdOf(r VerifyRun) verifyHold {
+	return verifyHold{project: r.Project, commit: r.Commit, kind: r.Kind, hash: r.CommandHash, digest: VerifyDigest(r.Image)}
+}
+
+func KeptVerifyRuns(runs []VerifyRun) []VerifyRun {
+	over := len(runs) - MaxVerifyRecords
+	if over <= 0 {
+		return runs
+	}
+	recent := runs[over:]
+	seen := map[verifyHold]bool{}
+	for _, r := range recent {
+		if holdsCommit(r) {
+			seen[holdOf(r)] = true
+		}
+	}
+	var held []VerifyRun
+	for _, r := range slices.Backward(runs[:over]) {
+		if h := holdOf(r); holdsCommit(r) && !seen[h] && len(held) < MaxVerifyHolds {
+			seen[h] = true
+			held = append(held, slimRun(r))
+		}
+	}
+	slices.Reverse(held)
+	return append(held, recent...)
+}
+
 func (v *Verifier) failedLocked(id ProjectID, commit string, kind VerifyKind, cmds ProjectCommands) (VerifyRun, bool) {
 	hash, digest := commandHash(verifyCommand(kind, cmds)), VerifyDigest(cmds.Image)
 	for _, r := range slices.Backward(v.runs) {
@@ -1063,7 +1116,12 @@ func (v *Verifier) item(ctx context.Context, sid string, t PushTarget, head stri
 	of := "a passing verification run (" + string(kind) + ") of commit " + shortSHA(head)
 	pending := of + ", which the engine doesn't have yet; the session's verification panel on the page shows the run's state, and the engine decides an automatic push again when a run it started or queued ends"
 	id, cmds, known := v.project(t.Name)
+	v.mu.Lock()
+	unreadable := v.unreadable
+	v.mu.Unlock()
 	switch {
+	case unreadable:
+		return of + ": the engine couldn't read its record of earlier verification runs when it started, so it can't tell whether a run of this commit failed, which would hold it; it keeps holding pushes that need a run until that record is readable again, and only the person's Allow with a reason pushes one", "unreadable"
 	case !known:
 		return of + ": the engine has no record of this project", "unknown-project"
 	case kind == VerifyCheck && cmds.Check == "":
