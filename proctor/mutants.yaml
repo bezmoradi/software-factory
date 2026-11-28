@@ -1060,6 +1060,12 @@
     - file: "internal/core/session/verify.go"
       find: "\t\tby, verdict = ByEngine, r.State\n"
       replace: "\t\tby = ByEngine\n"
+- id: CORE-016
+  title: "A Delete offer given before a Wake still counts after it, so SES-001's resent worktree offer deletes the session with what its worktree holds after the Wake instead of 409 offer"
+  edits:
+    - file: "internal/core/session/starter.go"
+      find: "\td.setOffer(r, nil)\n\td.gateBox(r)\n"
+      replace: "\td.gateBox(r)\n"
 - id: SESS-001
   title: "Agent files with control characters are accepted"
   edits:

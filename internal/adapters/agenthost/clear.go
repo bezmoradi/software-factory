@@ -40,20 +40,18 @@ func (s *Server) clearWorkspace(ctx context.Context) (int, *problem) {
 	defer func() { _ = root.Close() }()
 	s.wtMu.Lock()
 	defer s.wtMu.Unlock()
-	names, p := clearNames(root)
+	left, p := clearPass(root)
 	if p != nil {
 		return 0, p
 	}
-	left := clearAll(root, names)
 	if left > 0 && s.nested {
 		if s.docker != nil {
 			s.docker.Close()
 		}
 		s.clearNested(ctx)
-		if names, p = clearNames(root); p != nil {
+		if left, p = clearPass(root); p != nil {
 			return 0, p
 		}
-		left = clearAll(root, names)
 	}
 	s.log.Info("agent-host workspace", "event", "cleared", "left", left)
 	return left, nil
@@ -76,12 +74,18 @@ func clearNames(root *os.Root) ([]string, *problem) {
 	return names, nil
 }
 
-func clearAll(root *os.Root, names []string) int {
-	left := 0
-	for _, name := range names {
-		left += clearEntry(root, name, 0)
+func clearPass(root *os.Root) (int, *problem) {
+	names, p := clearNames(root)
+	if p != nil {
+		return 0, p
 	}
-	return left
+	for _, name := range names {
+		clearEntry(root, name, 0)
+	}
+	if names, p = clearNames(root); p != nil {
+		return 0, p
+	}
+	return len(names), nil
 }
 
 func (s *Server) clearNested(ctx context.Context) {

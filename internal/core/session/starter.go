@@ -926,6 +926,7 @@ func (d *Dispatcher) wakeFor(ctx context.Context, sid string, consent Consent, b
 	if err := d.claimWake(); err != nil {
 		return err
 	}
+	d.setOffer(r, nil)
 	d.gateBox(r)
 	d.mu.Lock()
 	waiting := !r.waitAt.IsZero() && d.reg.now().Sub(r.waitAt) < PendingBoxFor

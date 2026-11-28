@@ -2,7 +2,7 @@ version: 2
 suite: sessions
 scenarios:
   - id: SES-001
-    name: "A development session starts from main, has nothing to lock, keep or review, writes the file a message asks for, leaves an audit trail when it stops, and is deleted only through the offer for its uncommitted file"
+    name: "A development session starts from main, has nothing to lock, keep or review, writes the file a message asks for, leaves an audit trail when it stops, and is deleted only through the offer for its uncommitted file, which a Wake ends, so the offer from before it is refused and Delete asks again"
     steps:
       - id: start
         do: http.request
@@ -576,6 +576,113 @@ scenarios:
         expect:
           equal: { "$.found": true }
       - id: still-not-removed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.branch": "sf/${id}"
+      - id: wake-after-offer
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/wake"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: woken-after-offer
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal:
+            "$.found": true
+            "$.container.state.running": true
+      - id: stop-after-wake
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-after-wake
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: woke-and-stopped
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 30s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.entries": { kind: session-wake, by: page, result: woken, session: "${sid}" }
+      - id: remove-offer-before-wake
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", flag: worktree, value: "sf-${id}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: offer, message: "That choice is no longer the one offered. Try Delete again.", offer: null }
+      - id: home-kept-after-wake
+        do: docker.volume
+        with: { name: "sf-proctor-home-${box}" }
+        expect:
+          equal: { "$.found": true }
+      - id: not-removed-after-wake
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.branch": "sf/${id}"
+      - id: remove-asks-again
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": dirty
+            "$.body.offer.value": "sf-${id}"
+          present: ["$.body.message"]
+      - id: asked-again-not-removed
         do: http.request
         identity: page
         with:
