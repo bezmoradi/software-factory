@@ -542,8 +542,8 @@
   title: "The helper is reported down while it answers"
   edits:
     - file: "cmd/server/boxes.go"
-      find: "\tdown := err != nil\n"
-      replace: "\tdown := err == nil\n"
+      find: "\tdown := failing && time.Since(b.failing) >= helperGrace\n"
+      replace: "\tdown := !failing\n"
 - id: CMD-011
   title: "The agents' proxy answers every network, not only the session containers' subnets"
   edits:
@@ -1066,6 +1066,12 @@
     - file: "internal/core/session/starter.go"
       find: "\td.setOffer(r, nil)\n\td.gateBox(r)\n"
       replace: "\td.gateBox(r)\n"
+- id: CORE-017
+  title: "A host the engine doesn't know as download-only stays Low risk, so EVS-040's check of api.example.org rates it Low"
+  edits:
+    - file: "internal/core/session/grantrisk.go"
+      find: "\t\tif r.Level == RiskLow {\n\t\t\tr.Level = RiskMedium\n\t\t}\n\t\tunknown := "
+      replace: "\t\tunknown := "
 - id: SESS-001
   title: "Agent files with control characters are accepted"
   edits:

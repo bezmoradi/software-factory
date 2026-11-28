@@ -51,7 +51,7 @@ tools/  # small project-root helpers
 
 ```bash
 make up            # start the Docker stack, wait until healthy, open the page (SF_PORT changes the port)
-make dev           # make up from this folder's code, images built first, rebuilt on every save: the engine alone for a page change, the engine, egress and box helper for Go, the images and whole stack for the Dockerfile, plugin/ or configs/claude-code/, and each session's container from its next start and each reviewer container from its start (dev/watch)
+make dev           # make up from this folder's code, images built first, rebuilt on every save: the engine alone for a page change, the engine, egress and box helper for Go, the images and whole stack for the Dockerfile, plugin/, configs/claude-code/ or configs/chromium/, and each session's container from its next start and each reviewer container from its start (dev/watch)
 make down          # stop the Docker stack; volumes and their data stay
 make run           # run the app (serves on :7799; override with PORT)
 ```

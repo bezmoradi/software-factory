@@ -966,7 +966,7 @@ func (r *Registry) forget(sid string, docs bool) {
 		return
 	}
 	box := r.admitted[sid].Box
-	folder := cmp.Or(r.admitted[sid].Docs, sid)
+	folder := r.admitted[sid].docsFolder(sid)
 	delete(r.admitted, sid)
 	r.dropCheckers(func(c checker) bool { return c.sid == sid })
 	for key, c := range r.conns {
@@ -994,9 +994,9 @@ func (r *Registry) forget(sid string, docs bool) {
 	delete(r.states, sid)
 	delete(r.uploads.noImage, sid)
 	r.dropUploads(sid)
-	r.dropScreenshots(box, sid)
 	if docs {
 		r.dropDocs(box, folder)
+		r.dropScreenshots(box, folder)
 	}
 	r.announce(r.now())
 	go r.halt.forget(sid)

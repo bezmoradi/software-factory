@@ -85,21 +85,20 @@ func (r *Registry) shotFiles() (ScreenshotFiles, shared.Logger) {
 	return r.shots.files, r.shots.logger
 }
 
-func (r *Registry) makeScreenshots(sid string) {
+func (r *Registry) makeScreenshots(docs, box string) {
 	files, logger := r.shotFiles()
-	box := r.boxOf(sid)
-	if files == nil || !sidPattern.MatchString(sid) || box == "" {
+	if files == nil || !sidPattern.MatchString(docs) || !ValidBox(box) {
 		return
 	}
-	if err := files.Make(box, sid); err != nil && logger != nil {
-		logger.Warn("screenshots", "event", "folder-not-made", "sid", sid)
+	if err := files.Make(box, docs); err != nil && logger != nil {
+		logger.Warn("screenshots", "event", "folder-not-made", "docs", docs)
 	}
 }
 
-func removeScreenshots(files ScreenshotFiles, logger shared.Logger, box, sid string) bool {
-	err := files.Drop(box, sid)
+func removeScreenshots(files ScreenshotFiles, logger shared.Logger, box, docs string) bool {
+	err := files.Drop(box, docs)
 	if err != nil && logger != nil {
-		logger.Warn("screenshots", "event", "not-removed", "sid", sid)
+		logger.Warn("screenshots", "event", "not-removed", "docs", docs)
 	}
 	return err == nil
 }
@@ -113,14 +112,27 @@ func (r *Registry) boxOf(sid string) string {
 	return ""
 }
 
-func (r *Registry) hasAdmitted(sid string) bool {
+func (r *Registry) hasFolder(docs string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.admitted[sid] != nil
+	for sid, a := range r.admitted {
+		if a.docsFolder(sid) == docs {
+			return true
+		}
+	}
+	return false
 }
 
-func (d *Dispatcher) hasSession(sid string) bool {
-	return d.hasRun(sid) || d.reg.hasAdmitted(sid)
+func (d *Dispatcher) hasFolder(docs string) bool {
+	d.mu.Lock()
+	for _, r := range d.runs {
+		if r.docsID() == docs {
+			d.mu.Unlock()
+			return true
+		}
+	}
+	d.mu.Unlock()
+	return d.hasRun(docs) || d.reg.hasFolder(docs)
 }
 
 func (d *Dispatcher) DropStrayScreenshots(ctx context.Context, files ScreenshotFiles) int {
@@ -159,7 +171,7 @@ func (d *Dispatcher) DropStrayScreenshots(ctx context.Context, files ScreenshotF
 				} else {
 					failed++
 				}
-			case !d.hasSession(name) && removeScreenshots(files, logger, box, name):
+			case !d.hasFolder(name) && removeScreenshots(files, logger, box, name):
 				dropped++
 			}
 		}
@@ -170,31 +182,38 @@ func (d *Dispatcher) DropStrayScreenshots(ctx context.Context, files ScreenshotF
 	return dropped
 }
 
-func (r *Registry) screenshotFiles(sid string) (ScreenshotFiles, string, error) {
+func (r *Registry) screenshotFiles(sid string) (ScreenshotFiles, string, string, error) {
 	if !sidPattern.MatchString(sid) {
-		return nil, "", invalid("sid", "The engine knows no session by that id. Reload the page and pick the session again.")
+		return nil, "", "", invalid("sid", "The engine knows no session by that id. Reload the page and pick the session again.")
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.shots.files == nil {
-		return nil, "", conflict("no screenshots", "This engine has no workspace folder, so it shows no screenshots.")
+		return nil, "", "", conflict("no screenshots", "This engine has no workspace folder, so it shows no screenshots.")
 	}
 	a := r.admitted[sid]
 	if a == nil {
-		return nil, "", notFound("session", "Only a session this engine started shows screenshots.")
+		return nil, "", "", notFound("session", "Only a session this engine started shows screenshots.")
 	}
 	if !ValidBox(a.Box) {
-		return nil, "", oldLayout()
+		return nil, "", "", oldLayout()
 	}
-	return r.shots.files, a.Box, nil
+	return r.shots.files, a.Box, a.docsFolder(sid), nil
+}
+
+func (a *Admission) docsFolder(sid string) string {
+	if sidPattern.MatchString(a.Docs) {
+		return a.Docs
+	}
+	return sid
 }
 
 func (r *Registry) Screenshots(sid string) ([]ScreenshotFile, error) {
-	files, box, err := r.screenshotFiles(sid)
+	files, box, folder, err := r.screenshotFiles(sid)
 	if err != nil {
 		return nil, err
 	}
-	list, err := files.List(box, sid)
+	list, err := files.List(box, folder)
 	if err != nil {
 		return []ScreenshotFile{}, nil
 	}
@@ -217,7 +236,7 @@ func (r *Registry) Screenshots(sid string) ([]ScreenshotFile, error) {
 }
 
 func (r *Registry) Screenshot(sid, name string) (Screenshot, error) {
-	files, box, err := r.screenshotFiles(sid)
+	files, box, folder, err := r.screenshotFiles(sid)
 	if err != nil {
 		return Screenshot{}, err
 	}
@@ -228,7 +247,7 @@ func (r *Registry) Screenshot(sid, name string) (Screenshot, error) {
 		return Screenshot{}, limited("busy", "Another screenshot is being read. Try again in a moment.")
 	}
 	defer r.shots.decoding.Unlock()
-	data, err := files.Read(box, sid, name, MaxScreenshot)
+	data, err := files.Read(box, folder, name, MaxScreenshot)
 	if errors.Is(err, ErrScreenshotTooBig) {
 		return Screenshot{}, invalid("too big", "A screenshot may be at most 10 MiB.")
 	}
@@ -245,12 +264,12 @@ func (r *Registry) Screenshot(sid, name string) (Screenshot, error) {
 	return Screenshot{Name: name, Width: w, Height: h, PNG: out}, nil
 }
 
-func (r *Registry) dropScreenshots(box, sid string) {
+func (r *Registry) dropScreenshots(box, docs string) {
 	files, logger := r.shots.files, r.shots.logger
-	if files == nil || !sidPattern.MatchString(sid) || !ValidBox(box) {
+	if files == nil || !sidPattern.MatchString(docs) || !ValidBox(box) {
 		return
 	}
-	go func() { _ = removeScreenshots(files, logger, box, sid) }()
+	go func() { _ = removeScreenshots(files, logger, box, docs) }()
 }
 
 func screenshotKind(data []byte) string {

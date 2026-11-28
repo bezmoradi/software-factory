@@ -50,6 +50,18 @@ var uploadHosts = []string{
 	"amazonaws.com", "blob.core.windows.net", "storage.googleapis.com", "pkg.dev", "azurecr.io",
 }
 
+var downloadHosts = []string{
+	"production.cloudfront.docker.com",
+	"files.pythonhosted.org",
+	"static.crates.io", "index.crates.io",
+	"repo.maven.apache.org", "repo1.maven.org",
+	"deb.debian.org", "security.debian.org", "archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com", "dl-cdn.alpinelinux.org",
+}
+
+func downloadHost(entry string) bool {
+	return slices.Contains(downloadHosts, entry)
+}
+
 var claudeVendorDomains = []string{"anthropic.com", "claude.ai", "claude.com", "statsig.com", "statsigapi.net", "sentry.io", "datadoghq.com"}
 
 func ClaudeVendorHost(entry string) bool {

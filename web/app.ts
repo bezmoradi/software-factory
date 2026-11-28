@@ -702,14 +702,15 @@ function paintChecks(s: Session) {
   byId('path-section').hidden = !s.gate
   const size = byId<HTMLSelectElement>('size')
   const types = gate?.types ?? []
-  const typesKey = JSON.stringify(types.map(t => [t.id, t.name]))
+  const unpicked = gate?.chosen === false
+  const typesKey = JSON.stringify([unpicked, types.map(t => [t.id, t.name])])
   const focused = document.activeElement === size
   if (types.length && size.dataset.types !== typesKey && !focused) {
     size.dataset.types = typesKey
-    size.replaceChildren(...types.map(t => option(visible(t.name), t.id)))
+    size.replaceChildren(...(unpicked ? [option('Pick a work type', '', { disabled: true })] : []), ...types.map(t => option(visible(t.name), t.id)))
   }
-  const typeNow = gate?.workType ?? gate?.size
-  if (typeNow && !focused && [...size.options].some(o => o.value === typeNow)) size.value = typeNow
+  const typeNow = shownType(gate)
+  if (typeNow !== null && !focused && [...size.options].some(o => o.value === typeNow)) size.value = typeNow
   paintTeam(s, gate)
   size.disabled = disabled || !gate
   byId('size-note').textContent = gate?.sizeNote ?? ''
@@ -731,6 +732,11 @@ function paintChecks(s: Session) {
   byId<HTMLElementTagNameMap['sf-reviewer-agents']>('reviewer-agents').view = gate && project?.path ? { project: project.path, disabled } : null
   reviewModels.view = gate && project?.path ? { project: project.path, disabled } : null
   paintSteps(byId('path-rail'), byId('path'), [{ title: 'Project settings', target: byId('project-agents') }])
+}
+
+function shownType(gate: GateEvent | null | undefined): string | null {
+  if (gate?.chosen === false) return ''
+  return gate?.workType || gate?.size || null
 }
 
 function projectFor(s: Session): Project | null {
@@ -1098,7 +1104,8 @@ byId('size').addEventListener('change', async () => {
   const res = s ? await request('/api/size', { sid: s.sid, size: size.value }) : null
   if (!res || !res.ok) {
     toast({ title: 'The work type did not change.', description: 'Check that the session is still running.', tone: 'bad' })
-    if (s?.gate?.workType ?? s?.gate?.size) size.value = s?.gate?.workType ?? s?.gate?.size ?? ''
+    const typeNow = shownType(s?.gate)
+    if (typeNow !== null) size.value = typeNow
     return
   }
   if (s) void loadGate(s, true)

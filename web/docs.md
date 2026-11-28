@@ -560,10 +560,11 @@ In a [Docker session](#docker-in-sessions), publish the app on one of the sessio
 Every session's container has Chromium, so an agent can screenshot the UI it builds. Nothing to turn on: `make up` and `make dev` include it.
 
 - To take one: `chromium --headless --window-size=1280,800 --screenshot=<file> http://localhost:3000`.
-- Agents save screenshots in `$SF_SCREENSHOTS`, `/workspace/s/<box>/screenshots/<session id>/`, outside the worktree, so they are never committed or pushed. They're deleted with the session.
+- Agents save screenshots in `$SF_SCREENSHOTS`, `/workspace/s/<box>/screenshots/<folder id>/` (the id Software Factory gives the session's folders at its start, which can differ from the session's id), outside the worktree, so they are never committed or pushed. They're deleted with the session.
 - **Screenshots** above the conversation lists the newest 50 and updates itself.
 - The engine shows only PNG, JPEG or GIF files up to 10 MiB and 8,192 pixels a side, re-encoded as PNG. It's not a live preview.
 - Chromium's own sandbox is off; the container's hardening isolates it.
+- Chromium reaches only the pages it's asked to open: no sign-in, sync, component or model updates, network time, autofill, Safe Browsing, translation, spelling or metrics requests, so it raises no Network access card of its own. Every launch, as `chromium` or as `/usr/lib/chromium/chromium`, gets the image's flags (`configs/chromium/chromium.sh`) and managed policy (`configs/chromium/policies.json`); the flags send component update checks and Google account lookups to `127.0.0.1:9`, where nothing answers.
 - Chromium 156.0.8078.79 and its fonts come from snapshot.debian.org as of 2026-11-03 01:35:55 UTC. To update, move the date and versions in the `Dockerfile`'s `base` stage together. Chromium makes the image about 0.7 GB larger.
 
 ### Keyboard shortcuts
@@ -627,6 +628,8 @@ Secrets you save for grants and actions. An agent can use one only after you gra
 A **grant** gives one session, or a project's sessions, one HTTPS host, one TCP port, or one credential, for 1 hour, 1 day, 1 week or until you take it back. Session grants end at Stop or Delete. Project grants last until they expire or the project is removed. Reviewers never get grants. At most 64 grants, and 256 hosts and 256 ports per session.
 
 **Anything the agent sends to a host you allow leaves this computer.**
+
+A host or port is Medium risk, since any server that takes a request can take your code with it, unless Software Factory knows the host only serves files for download, such as `production.cloudfront.docker.com`, `files.pythonhosted.org` or `deb.debian.org`, which is Low. A host known to take uploads, such as `registry.npmjs.org`, says so on its card.
 
 A grant starts when:
 
@@ -732,7 +735,7 @@ The "don't ask again" rules Claude Code saved, from the worktree's and clone fol
 | Incident | Triage, Reproduce, Root cause, Fix, Code review, Push | Those reviews, and an approved root cause when code changes |
 | Explore | Implement only, which the path shows as one line rather than a step | Never reviews or pushes; **Draft issues** turns findings into issues |
 
-- The agent saves the requirements brief, the plan and the root cause in the session's documents folder, `/workspace/s/<box>/docs/<session id>/` (`$SF_DOCS`), outside the worktree. They're never committed, and they're deleted with the session. A file tool's write under `.knackpack/` or the pack's documents folder is denied.
+- The agent saves the requirements brief, the plan and the root cause in the session's documents folder, `/workspace/s/<box>/docs/<folder id>/` (`$SF_DOCS`; the folder id can differ from the session's id), outside the worktree. They're never committed, and they're deleted with the session. A file tool's write under `.knackpack/` or the pack's documents folder is denied.
 - **A push that adds or changes a file under `.knackpack/` or the pack's documents folder is refused, with no Allow**, even if a later commit deletes it. A push that only deletes such files passes.
 - With no type yet, the first file change waits on a card where you pick one. Define's brief, outside the worktree, doesn't wait, so Define can finish first. **The card sees only Claude Code's file tools; a shell write isn't held.**
 - With no pack that writes requirements, there are no Define or Plan steps.

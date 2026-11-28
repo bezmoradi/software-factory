@@ -79,7 +79,7 @@ func run(ctx context.Context) error {
 	say("Software Factory is running the code in this folder: %s", url)
 	say("Watching for changes. Ctrl-C stops watching and leaves the stack running; make up goes back to the image.")
 	say("Stop make dev before a pull, a branch switch or a checkout of code you haven't read: whatever is in this folder runs as the engine, which holds your git tokens.")
-	say("A save to the Dockerfile, plugin/ or configs/claude-code/ rebuilds the images and recreates the whole stack; a page save recreates the engine, and any other save the engine, egress and box helper.")
+	say("A save to the Dockerfile, plugin/, configs/claude-code/ or configs/chromium/ rebuilds the images and recreates the whole stack; a page save recreates the engine, and any other save the engine, egress and box helper.")
 	openPage(url)
 	var owed change
 	head := checkedOut()
@@ -229,7 +229,7 @@ func diff(before, after map[string]stamp) change {
 }
 
 func inImage(p string) bool {
-	return p == "Dockerfile" || strings.HasPrefix(p, "plugin"+string(filepath.Separator)) || strings.HasPrefix(p, filepath.Join("configs", "claude-code")+string(filepath.Separator))
+	return p == "Dockerfile" || strings.HasPrefix(p, "plugin"+string(filepath.Separator)) || strings.HasPrefix(p, filepath.Join("configs", "claude-code")+string(filepath.Separator)) || strings.HasPrefix(p, filepath.Join("configs", "chromium")+string(filepath.Separator))
 }
 
 func build(ctx context.Context, arch string, c change) error {

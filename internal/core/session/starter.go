@@ -530,7 +530,7 @@ func (d *Dispatcher) startClaude(ctx context.Context, r *run, model string) erro
 	pending.sid = sid
 	d.reg.Admit(sid, launched(d.admission(&pending, true)))
 	d.observeStart(sid, r.check)
-	d.reg.makeScreenshots(sid)
+	d.reg.makeScreenshots(r.docs, r.box)
 	d.reg.makeDocs(r.docs, r.box)
 	d.reg.makeScratch(r.docs, r.box)
 	res, err := d.host(r).Run(ctx, Command{Argv: argv, Dir: r.cwd, Pass: r.spec.Pass, Timeout: claudeRun})
@@ -654,7 +654,7 @@ func (d *Dispatcher) mcpFor(b *bridge, spec AgentSpec, box string) *MCPServer {
 		env["SF_PLUGIN_SOCKET"] = d.cfg.PluginSocket
 	}
 	if folder := ScreenshotFolder(BoxFolder(d.cfg.Workspace, box), b.sid); folder != "" {
-		d.reg.makeScreenshots(b.sid)
+		d.reg.makeScreenshots(b.sid, box)
 		env[ScreenshotsVariable] = folder
 	}
 	if folder := DocsFolder(BoxFolder(d.cfg.Workspace, box), b.sid); folder != "" {
@@ -1018,7 +1018,7 @@ func (d *Dispatcher) wakeFor(ctx context.Context, sid string, consent Consent, b
 	if r.spec.Method == MethodPlugin {
 		d.reg.makeDocs(r.docsID(), r.box)
 		d.reg.makeScratch(r.docsID(), r.box)
-		d.reg.makeScreenshots(sid)
+		d.reg.makeScreenshots(r.docsID(), r.box)
 		res, err := d.host(r).Run(ctx, Command{Argv: d.claude("respawn", r.id), Dir: r.cwd, Pass: r.spec.Pass, Timeout: claudeRun})
 		if err != nil {
 			return conflict("claude", hostMessage(err))

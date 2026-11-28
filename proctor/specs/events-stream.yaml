@@ -2661,7 +2661,7 @@ scenarios:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
   - id: EVS-040
-    name: "The engine sends each offer with the words it refuses with (the owner's decision REQ-65): while a session of demo exists, running or stopped, /api/projects gives demo's removeOff and /api/remove-repo refuses with those words; while the agent is in its turn, the listing's bringMainNow says to wait and /api/bring-main refuses with the same words, and once the turn ends it is empty, as ask is while the page controls the running session; once the session is stopped, ask says the session isn't connected; while the stop still runs, after the agent has ended, wake says to wait with the words /api/wake refuses with then (429 busy), and once the stop has ended it is offered; and Access's check gives the This session risks the off that /api/access's allow refuses with; Delete waits for Stop (deleteNow) and Open pull request for a push the engine made (pullOpen); once the session is stopped, bringMainNow says to wake it, Access's read gives actionsOff, and an action run is refused with those words; once the session is deleted, demo has no removeOff"
+    name: "The engine sends each offer with the words it refuses with (the owner's decision REQ-65): while a session of demo exists, running or stopped, /api/projects gives demo's removeOff and /api/remove-repo refuses with those words; while the agent is in its turn, the listing's bringMainNow says to wait and /api/bring-main refuses with the same words, and once the turn ends it is empty, as ask is while the page controls the running session; once the session is stopped, ask says the session isn't connected; while the stop still runs, after the agent has ended, wake says to wait with the words /api/wake refuses with then (429 busy), and once the stop has ended it is offered; and Access's check gives the This session risks the off that /api/access's allow refuses with, and rates api.example.org Medium risk for a session and an hour, since the engine doesn't know what it accepts; Delete waits for Stop (deleteNow) and Open pull request for a push the engine made (pullOpen); once the session is stopped, bringMainNow says to wake it, Access's read gives actionsOff, and an action run is refused with those words; once the session is deleted, demo has no removeOff"
     steps:
       - id: open
         do: http.open
@@ -2904,6 +2904,10 @@ scenarios:
           equal:
             "$.status": 200
             "$.body.card.host": api.example.org
+            "$.body.card.risks[0].scope": session
+            "$.body.card.risks[0].expires": hour
+            "$.body.card.risks[0].level": medium
+            "$.body.card.risks[0].label": "Medium risk"
           any:
             "$.body.card.risks": { scope: session, expires: hour, off: "This session isn't running, and a session's grants end when it stops. Wake it first, or choose This project." }
           none:

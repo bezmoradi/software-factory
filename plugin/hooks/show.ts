@@ -1,4 +1,4 @@
-import type { ModelUsage } from 'claude-code'
+import type { ModelUsage, PermissionUpdate } from 'claude-code'
 
 const HIDDEN = '\\u000b-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u2069\\ufe00-\\ufe0f\\ufeff'
 const INVISIBLE = new RegExp(`[\\u0000-\\u0008${HIDDEN}]|[\\u{e0000}-\\u{e007f}]`, 'gu')
@@ -137,6 +137,27 @@ export function describe(u: Update): string {
   else if (u.type === 'removeDirectories' && dirs) text = `remove access to ${dirs}`
   const full = text ? `${text} ${where}`.trim() : ''
   return full.length > 300 ? '' : full
+}
+
+export function distinctUpdates(list: readonly PermissionUpdate[]): PermissionUpdate[] {
+  const seen = new Set<string>()
+  const fresh = (...key: unknown[]) => {
+    const k = JSON.stringify(key)
+    if (seen.has(k)) return false
+    seen.add(k)
+    return true
+  }
+  const out: PermissionUpdate[] = []
+  for (const u of list) {
+    if ('rules' in u) {
+      const rules = u.rules.filter(r => fresh(u.type, u.behavior, u.destination, r.toolName, r.ruleContent ?? ''))
+      if (rules.length) out.push(rules.length === u.rules.length ? u : { ...u, rules })
+    } else if ('directories' in u) {
+      const directories = u.directories.filter(d => fresh(u.type, u.destination, d))
+      if (directories.length) out.push(directories.length === u.directories.length ? u : { ...u, directories })
+    } else if (fresh(u.type, u.mode, u.destination)) out.push(u)
+  }
+  return out
 }
 
 export function autoModeOff(settings: unknown): boolean {

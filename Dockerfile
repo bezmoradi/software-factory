@@ -110,14 +110,16 @@ RUN sed -i \
  && printf '%s\n' 'agent:100000:65536' > /etc/subuid \
  && printf '%s\n' 'agent:100000:65536' > /etc/subgid \
  && chmod 0644 /etc/subuid /etc/subgid \
- && install -d -m 0755 /etc/chromium.d \
- && printf '%s\n' 'export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox --disable-dev-shm-usage"' > /etc/chromium.d/software-factory \
- && chmod 0644 /etc/chromium.d/software-factory \
+ && rm /etc/chromium.d/apikeys /etc/chromium.d/extensions \
+ && mv /usr/lib/chromium/chromium /usr/lib/chromium/chromium.bin \
+ && install -d -m 0755 /etc/chromium/policies /etc/chromium/policies/managed \
  && install -d -o 10006 -g 10006 -m 0700 /out
 COPY --from=go /out/software-factory /usr/local/bin/software-factory
 COPY --chown=root:root --chmod=a=rX,u+w plugin/.claude-plugin/plugin.json /opt/software-factory/plugin/.claude-plugin/plugin.json
 COPY --chown=root:root --chmod=a=rX,u+w plugin/hooks/ /opt/software-factory/plugin/hooks/
 COPY --chown=root:root --chmod=a=rX,u+w configs/claude-code/managed-settings.json /etc/claude-code/managed-settings.json
+COPY --chown=root:root --chmod=0755 configs/chromium/chromium.sh /usr/lib/chromium/chromium
+COPY --chown=root:root --chmod=0644 configs/chromium/policies.json /etc/chromium/policies/managed/software-factory.json
 COPY --from=go /out/licenses/ /usr/share/doc/software-factory/go/
 COPY --from=page /src/web/node_modules/typescript/LICENSE /src/web/node_modules/typescript/NOTICE.txt /usr/share/doc/software-factory/typescript/
 COPY LICENSE /usr/share/doc/software-factory/LICENSE
