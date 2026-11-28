@@ -619,6 +619,54 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
   - id: PCK-003
     name: "An uploaded folder is kept as a pack of its own, with an engine-written plugin.json, and a second one with its name is refused; a session started on it records it, runs its steps and offers Code change without Define and Plan, since the pack writes no requirements the engine reads, keeps it after the project picks knackpack and across Stop and Wake, whose note names both packs, and holds the pack's removal until the session is deleted"
     steps:
@@ -1003,6 +1051,54 @@ scenarios:
             "$.body.using": knackpack
             "$.body.packs": []
         no_state_check: "the session is deleted by now, and the declared reads that show /api/packs, /api/audit and /api/gate, answer only for a session this engine started; this answer's packs list, which removePack builds from the packs.json it saved, shows the pack gone"
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone-again
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
   - id: PCK-004
     name: "A pack's reviewer that passes while its report lists a Critical or High finding counts as no verdict, as a knackpack reviewer does, its severity read with Markdown's emphasis taken off (D-10): with the uploaded pack beta reviewing demo, in a Code change session stopped after a commit of BOLD-HIGH, the fake pack reviewers end with Verdict: pass under a findings table whose one row is a bolded High, with no findings line; Review records beta:hunter and beta:trimmer as no verdict, each with the reason that its report lists a Critical or High finding, and /api/gate lists a review from each that counts"
     steps:
@@ -1235,3 +1331,51 @@ scenarios:
             "$.body.using": knackpack
             "$.body.packs": []
         no_state_check: "the session is deleted by now, and the declared reads that show /api/packs, /api/audit and /api/gate, answer only for a session this engine started; this answer's packs list, which removePack builds from the packs.json it saved, shows the pack gone"
+    cleanup:
+      - id: stop-fallback
+        unless_passed: stop-box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "sf-proctor-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
