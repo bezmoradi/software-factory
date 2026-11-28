@@ -1217,7 +1217,7 @@
       find: "\t\t\tif !stays {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tr.RunModel, r.RunEffort = \"\", \"\"\n"
       replace: "\t\t\tcontinue\n"
 - id: CORE-062
-  title: "The LFS check reads only the head commit's .gitattributes again, so a file an earlier pushed commit's .gitattributes gave to Git LFS, which the head's no longer names, is pushed (REQ-36, checked by hand in gate-hand-checks.md)"
+  title: "The LFS check reads only the head commit's .gitattributes again, so a file an earlier pushed commit's .gitattributes gave to Git LFS, which the head's no longer names, is pushed, so GATE-079's /api/gate lists nothing under lfs and no refusal (REQ-36)"
   edits:
     - file: "internal/core/session/flag.go"
       find: "\tfor _, c := range set.Earlier {\n\t\tout.lfs = append(out.lfs, workflow.LFSPaths(c.Attributes, filtered(c.Files))...)\n\t}\n"
@@ -1229,7 +1229,7 @@
       find: "\treturn append(held, list...)\n}"
       replace: "\treturn append(held[max(len(held)-500, 0):], list...)\n}"
 - id: CORE-064
-  title: "A symbolic link whose name a .gitattributes gives to Git LFS counts as an LFS file again, so a push that carries one is refused though git applies no filter to a link"
+  title: "A symbolic link whose name a .gitattributes gives to Git LFS counts as an LFS file again, so a push that carries one is refused though git applies no filter to a link, and GATE-080's /api/gate lists the link under lfs with the refusal"
   edits:
     - file: "internal/core/session/flag.go"
       find: "if f.Mode != push.ModeSymlink && f.Mode != push.ModeSubmodule"

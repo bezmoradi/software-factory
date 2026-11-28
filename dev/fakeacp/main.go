@@ -543,6 +543,8 @@ func scripted(id json.RawMessage, text string) bool {
 			removeLine(callID, value)
 		case "commit-link":
 			commitLink(callID, value)
+		case "commit-text":
+			commitText(callID, value)
 		case "agent", "agent-fail", "agent-bg":
 			subagent(callID, key, value)
 		case "bg", "bg-fail", "watch":
@@ -709,6 +711,26 @@ func commitLink(callID, value string) {
 		}
 	}
 	update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": callID, "title": "ln -s " + target + " " + rel, "kind": "execute", "status": status, "rawInput": map[string]any{"command": "ln -s " + target + " " + rel}})
+}
+
+func commitText(callID, value string) {
+	name, text, _ := strings.Cut(value, " ")
+	rel := strings.TrimPrefix(filepath.Clean("/"+name), "/")
+	file := filepath.Join(worktreeTop(), rel)
+	first, _, _ := strings.Cut(rel, "/")
+	content := strings.TrimSpace(text) + "\n"
+	status := "completed"
+	switch {
+	case rel == "" || strings.EqualFold(first, ".git"):
+		status = "failed"
+	case os.MkdirAll(filepath.Dir(file), 0o755) != nil || os.WriteFile(file, []byte(content), 0o644) != nil:
+		status = "failed"
+	default:
+		if _, ok := commitFiles("Write "+rel, rel); !ok {
+			status = "failed"
+		}
+	}
+	update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": callID, "title": "Commit " + rel, "kind": "edit", "status": status, "rawInput": map[string]any{"file_path": file, "content": content}})
 }
 
 func removeLine(callID, value string) {
