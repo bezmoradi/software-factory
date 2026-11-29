@@ -956,7 +956,7 @@ func (w *Work) gather(ctx context.Context, sid string, ws workSession, t PushTar
 	}
 	g.items, g.toApprove = workflow.Items(workflow.Progress{
 		Type: g.chosen, Adapter: g.adapter, Commands: g.setup.setup.Workflow.Commands,
-		FilesListed: g.listed || head == "", FilesNote: g.note, FlagsRead: flagsRead, Flagged: flagged,
+		FilesListed: g.listed || head == "", FilesNote: g.note, FlagsRead: flagsRead, LFSRead: !g.scan.lfsCut, Flagged: flagged,
 		ReqOk: g.reqOk, ReqWasApproved: g.reqWas, PlanNeeded: g.planNeeded, PlanFile: planFile,
 		PlanOk: g.planOk, PlanWasApproved: g.planWas, Base: g.workBase, Built: g.built,
 		ChangesCode: head != "" && (!g.listed || len(workflow.NotDocs(g.files)) > 0),

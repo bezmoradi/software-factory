@@ -86,7 +86,7 @@ func (w *Work) linkLeaves(repo, commit, p string) bool {
 }
 
 func (w *Work) withSpecs(t PushTarget, head string, sc scanned, net []push.Change) scanned {
-	out := scanned{complete: sc.complete, lfs: sc.lfs, linkOver: sc.linkOver, failed: sc.failed}
+	out := scanned{complete: sc.complete, lfs: sc.lfs, lfsCut: sc.lfsCut, linkOver: sc.linkOver, failed: sc.failed}
 	byPath := map[string]int{}
 	over := map[string]bool{}
 	for _, p := range sc.specOver {

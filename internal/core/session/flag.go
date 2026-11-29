@@ -116,6 +116,7 @@ type PushedSet struct {
 	Earlier    []PushedAttributes
 	Complete   bool
 	CommitsCut bool
+	LFSCut     bool
 }
 
 type PushedAttributes struct {
@@ -176,6 +177,7 @@ type scanned struct {
 	paths    []string
 	links    map[string]bool
 	cut      bool
+	lfsCut   bool
 }
 
 func secretName(p string) bool {
@@ -256,7 +258,7 @@ func addVersion(fl *Flag, sha string) {
 }
 
 func scanPushed(set PushedSet, specs bool) scanned {
-	out := scanned{complete: set.Complete, cut: set.CommitsCut}
+	out := scanned{complete: set.Complete, cut: set.CommitsCut, lfsCut: set.LFSCut}
 	byPath := map[string]int{}
 	plain, specCount := 0, 0
 	over := map[string]bool{}

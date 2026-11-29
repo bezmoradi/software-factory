@@ -16,7 +16,11 @@ import (
 const (
 	maxScanCommits     = 1000
 	maxAttributes      = 1 << 20
+	maxHeadAttrRead    = 8 << 20
 	maxEarlierAttrRead = 8 << 20
+	maxEarlierFiles    = 16 << 20
+	earlierFileCost    = 160
+	earlierAttrCost    = 256
 )
 
 var _ session.PushContents = Reader{}
@@ -46,7 +50,8 @@ func (Reader) Pushed(ctx context.Context, repoPath, base, head string, reviewed 
 		}
 		seen := map[string]bool{}
 		dirs := map[string]bool{"": true}
-		var earlier []ownFiles
+		heads := headAttributes{r: r, tree: hc.Tree, shas: map[string]string{}}
+		earlier := earlierFiles{left: maxEarlierFiles}
 		left := budget
 		for _, commit := range slices.Backward(commits) {
 			if err := ctx.Err(); err != nil {
@@ -68,11 +73,12 @@ func (Reader) Pushed(ctx context.Context, repoPath, base, head string, reviewed 
 			if err != nil {
 				return out, err
 			}
-			own := ownFiles{commit: c.SHA, tree: c.Tree}
-			for _, ch := range found {
-				if c.SHA != head {
-					own.files = append(own.files, session.PushedFile{Path: ch.Path, SHA: ch.NewSHA, Mode: ch.NewMode})
+			if c.SHA != head {
+				if err := earlier.add(r, c, found, &heads, &out.LFSCut); err != nil {
+					return out, err
 				}
+			}
+			for _, ch := range found {
 				key := ch.Path + "\x00" + ch.NewSHA + "\x00" + string(ch.NewMode)
 				if seen[key] {
 					continue
@@ -107,29 +113,18 @@ func (Reader) Pushed(ctx context.Context, repoPath, base, head string, reviewed 
 				}
 				out.Files = append(out.Files, f)
 			}
-			if len(own.files) > 0 {
-				earlier = append(earlier, own)
-			}
 		}
-		headSHAs, err := attributeFiles(r, hc.Tree, slices.Collect(maps.Keys(dirs)))
+		headSHAs, err := heads.of(slices.Collect(maps.Keys(dirs)))
 		if err != nil {
 			return out, err
 		}
-		attrs := attributeReader{r: r, data: map[string][]byte{}}
-		if out.Attributes, err = attrs.read(headSHAs, &out.Complete); err != nil {
+		attrs := attributeReader{r: r, data: map[string][]byte{}, left: maxHeadAttrRead}
+		if out.Attributes, err = attrs.read(headSHAs, &out.LFSCut); err != nil {
 			return out, err
 		}
-		attrs.limited, attrs.left = true, maxEarlierAttrRead
-		for _, own := range earlier {
-			own.dirs = dirsOf(own.files)
-			shas, err := attributeFiles(r, own.tree, own.dirs)
-			if err != nil {
-				return out, err
-			}
-			if own.sameAs(shas, headSHAs) {
-				continue
-			}
-			read, err := attrs.read(shas, &out.Complete)
+		attrs.left = maxEarlierAttrRead
+		for _, own := range earlier.kept {
+			read, err := attrs.read(own.shas, &out.LFSCut)
 			if err != nil {
 				return out, err
 			}
@@ -140,24 +135,96 @@ func (Reader) Pushed(ctx context.Context, repoPath, base, head string, reviewed 
 }
 
 type ownFiles struct {
-	commit, tree string
-	files        []session.PushedFile
-	dirs         []string
+	commit string
+	shas   map[string]string
+	files  []session.PushedFile
 }
 
-func (o ownFiles) sameAs(shas, head map[string]string) bool {
-	for _, d := range o.dirs {
-		if shas[d] != head[d] {
-			return false
+type earlierFiles struct {
+	left int64
+	full bool
+	kept []ownFiles
+}
+
+func (e *earlierFiles) add(r *repo, c push.Commit, found []push.Change, heads *headAttributes, cut *bool) error {
+	if e.full || len(found) == 0 {
+		return nil
+	}
+	dirs := dirsOf(found)
+	shas, err := attributeFiles(r, c.Tree, dirs)
+	if err != nil {
+		return err
+	}
+	same, err := heads.same(dirs, shas)
+	if err != nil || same {
+		return err
+	}
+	var cost int64
+	for _, ch := range found {
+		cost += int64(len(ch.Path)) + earlierFileCost
+	}
+	for d := range shas {
+		cost += int64(len(d)) + earlierAttrCost
+	}
+	if cost > e.left {
+		e.full, *cut = true, true
+		return nil
+	}
+	e.left -= cost
+	files := make([]session.PushedFile, 0, len(found))
+	for _, ch := range found {
+		files = append(files, session.PushedFile{Path: ch.Path, SHA: ch.NewSHA, Mode: ch.NewMode})
+	}
+	e.kept = append(e.kept, ownFiles{commit: c.SHA, shas: shas, files: files})
+	return nil
+}
+
+type headAttributes struct {
+	r    *repo
+	tree string
+	shas map[string]string
+}
+
+func (h *headAttributes) sha(d string) (string, error) {
+	if sha, ok := h.shas[d]; ok {
+		return sha, nil
+	}
+	found, err := attributeFiles(h.r, h.tree, []string{d})
+	if err != nil {
+		return "", err
+	}
+	h.shas[d] = found[d]
+	return found[d], nil
+}
+
+func (h *headAttributes) same(dirs []string, shas map[string]string) (bool, error) {
+	for _, d := range dirs {
+		head, err := h.sha(d)
+		if err != nil || shas[d] != head {
+			return false, err
 		}
 	}
-	return true
+	return true, nil
 }
 
-func dirsOf(files []session.PushedFile) []string {
+func (h *headAttributes) of(dirs []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, d := range dirs {
+		sha, err := h.sha(d)
+		if err != nil {
+			return nil, err
+		}
+		if sha != "" {
+			out[d] = sha
+		}
+	}
+	return out, nil
+}
+
+func dirsOf(found []push.Change) []string {
 	dirs := map[string]bool{"": true}
-	for _, f := range files {
-		for d := path.Dir(f.Path); d != "." && d != "/" && !dirs[d]; d = path.Dir(d) {
+	for _, ch := range found {
+		for d := path.Dir(ch.Path); d != "." && d != "/" && !dirs[d]; d = path.Dir(d) {
 			dirs[d] = true
 		}
 	}
@@ -183,13 +250,12 @@ func attributeFiles(r *repo, tree string, dirs []string) (map[string]string, err
 }
 
 type attributeReader struct {
-	r       *repo
-	data    map[string][]byte
-	limited bool
-	left    int64
+	r    *repo
+	data map[string][]byte
+	left int64
 }
 
-func (a *attributeReader) read(shas map[string]string, complete *bool) (map[string][]byte, error) {
+func (a *attributeReader) read(shas map[string]string, cut *bool) (map[string][]byte, error) {
 	out := map[string][]byte{}
 	for d, sha := range shas {
 		data, ok := a.data[sha]
@@ -198,15 +264,17 @@ func (a *attributeReader) read(shas map[string]string, complete *bool) (map[stri
 			if data, err = a.r.blob(sha); err != nil {
 				return nil, err
 			}
-			if len(data) > maxAttributes || a.limited && int64(len(data)) > a.left {
-				*complete = false
+			if len(data) > maxAttributes {
+				*cut = true
 				continue
 			}
-			if a.limited {
-				a.left -= int64(len(data))
-			}
-			a.data[sha] = data
 		}
+		if int64(len(data)) > a.left {
+			*cut = true
+			continue
+		}
+		a.left -= int64(len(data))
+		a.data[sha] = data
 		out[d] = data
 	}
 	return out, nil

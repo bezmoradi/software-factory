@@ -1240,6 +1240,12 @@
     - file: "internal/core/session/review.go"
       find: "\t\tif !blockStays(e) {\n\t\t\tcontinue\n\t\t}\n\t\te = heldBlock(e)\n"
       replace: "\t\tif true {\n\t\t\tcontinue\n\t\t}\n\t\te = heldBlock(e)\n"
+- id: CORE-066
+  title: "The Git LFS check no longer charges the earlier commits' file lists it keeps to their 16 MiB, so an agent's many commits under changing .gitattributes keep every list until the scan ends, the engine's memory grows with commits times files, and the push isn't held (REQ-41, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/adapters/git/files/pushed.go"
+      find: "\te.left -= cost\n"
+      replace: ""
 - id: CORE-030
   title: "A reply whose pass line isn't its last line counts as a pass again, so REV-001's LATE-PASS reply, which concludes that changes are required, passes"
   edits:
