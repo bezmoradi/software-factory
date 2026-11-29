@@ -2,7 +2,7 @@ version: 2
 project: software-factory
 manifest: manifest.yaml
 requires:
-  proctor: ">=0.6.0"
+  proctor: ">=0.7.0"
   features: [app_logs, app_logs.logfmt, approved_logs, cleanup, cleanup.eventually, cleanup.unless_passed, docker, drivers.restart, environment, environment.name, environment.prepare, exe09.related_guard, exe09.waivers_guard_nothing, exe11.fact_paths, http.body_base64, http.body_fill, http.body_fill_fast, http.cookies, http.destructive, http.reads, http.set_cookies, http.shows, http.stream, http.virtual_hosts, instance.values, invariants, manifest.groups, manifest.place, matchers.differs, matchers.excludes, matchers.matches, matchers.matches_numbers, matchers.overflow, mutants.validate_edits, mutate, mutate.env_file, mutate.scenarios_selection, policy_from, relations, report.always, run.instances, save.capture, save.secret, step.timeout, tables.covers, time14.accumulates, transcripts, waive.rows]
 environment:
   name: sf-proctor
