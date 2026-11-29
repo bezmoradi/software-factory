@@ -46,12 +46,13 @@ export function field(label: string | Node, control: HTMLElement, o: FieldOption
   const box = el('div', ['field', kind === 'stack' ? '' : `field-${kind}`, o.cls ?? ''].filter(Boolean).join(' '))
   const name = el('label', o.labelCls ?? LABEL_CLASS[kind])
   name.htmlFor = id
-  name.append(label)
-  if (o.optional) name.append(' ', el('span', 'muted', '(optional)'))
-  if (kind === 'check' || kind === 'option') {
-    name.prepend(control)
-    box.append(name)
-  } else box.append(name, control)
+  const words = kind === 'check' ? el('span', 'field-text') : name
+  words.append(label)
+  if (o.optional) words.append(' ', el('span', 'muted', '(optional)'))
+  if (kind === 'check') name.append(control, words)
+  else if (kind === 'option') name.prepend(control)
+  if (kind === 'check' || kind === 'option') box.append(name)
+  else box.append(name, control)
   if (o.help) {
     const note = el('p', 'small muted', o.help)
     note.id = `${id}-help`
@@ -102,7 +103,7 @@ function labelled(control: HTMLElement): boolean {
 export function answerControl(container: HTMLElement, answer: EngineAnswer): HTMLElement | null {
   if (answer.ok || !answer.field) return null
   const control = container.querySelector<HTMLElement>(`[name="${CSS.escape(answer.field)}"]`)
-  return control && labelled(control) ? control : null
+  return control && labelled(control) && control.checkVisibility() ? control : null
 }
 
 export interface AnswerPlace {

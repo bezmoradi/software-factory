@@ -125,7 +125,8 @@ export function labelError(input: HTMLElement, message: string): void {
   const note = el('span', 'label-error', `(${message.trim().replace(/\.$/, '')})`)
   note.id = id
   note.setAttribute('aria-hidden', 'true')
-  label.append(note)
+  const words = label.querySelector<HTMLElement>(':scope > .field-text') ?? label
+  words.append(note)
   if (label.classList.replace('sr-only', 'small')) label.dataset.shownForError = 'yes'
   input.setAttribute('aria-invalid', 'true')
   input.setAttribute('aria-describedby', [...described, id].join(' '))

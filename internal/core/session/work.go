@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -60,6 +61,7 @@ type ProjectSettings struct {
 	Type      string
 	Findings  bool
 	PRComment bool
+	Docker    bool
 	Hold      HoldSettings
 	Depth     workflow.Depth
 }
@@ -189,19 +191,20 @@ type WorkDoc struct {
 }
 
 type WorkReviewer struct {
-	Agent    string
-	Role     review.Role
-	Name     string
-	Why      string
-	State    string
-	Verdict  string
-	Round    int
-	Limit    int
-	Capped   bool
-	Override string
-	Since    string
-	SetAside string
-	Summary  string
+	Agent            string
+	Role             review.Role
+	Name             string
+	Why              string
+	State            string
+	Verdict          string
+	Round            int
+	Limit            int
+	Capped           bool
+	Override         string
+	Since            string
+	SetAside         string
+	Summary          string
+	blockedElsewhere bool
 }
 
 type GateView struct {
@@ -301,6 +304,7 @@ type ProjectInfo struct {
 	Instructions []string
 	AutoFindings bool
 	PRComment    bool
+	Docker       bool
 	Hold         HoldSettings
 }
 
@@ -324,10 +328,10 @@ type WorkPage interface {
 	ApproveTeam(ctx context.Context, path, sha string) (TeamView, error)
 	ForgetTeam(path string) (TeamView, error)
 	Project(name string) ProjectInfo
-	SetProject(ctx context.Context, path, op string, rounds int, kind string) error
-	SetAutoFindings(path string, on bool) error
-	SetProjectOption(path, op string, on bool) error
-	SetHold(path string, h HoldSettings) error
+	SetProject(ctx context.Context, path, op string, rounds int, kind string) (bool, error)
+	SetAutoFindings(path string, on bool) (bool, error)
+	SetProjectOption(ctx context.Context, path, op string, on, confirmed bool) (bool, error)
+	SetHold(path string, h HoldSettings) (bool, error)
 	AllowFile(ctx context.Context, sid, path, digest, reason string) error
 	AskRemove(ctx context.Context, sid, path string) error
 	AllowCommit(ctx context.Context, sid, commit string, field CommitField, reason string) error
@@ -565,22 +569,43 @@ func (w *Work) readTeam(r Repository) teamRead {
 	return out
 }
 
-func (w *Work) teamFor(r Repository, st WorkState) (*workflow.Team, bool, string) {
+type teamHold string
+
+const (
+	teamGone     teamHold = "isn't on the main branch any more"
+	teamUnread   teamHold = "can't be read on the main branch"
+	teamChanged  teamHold = "has changed on the main branch"
+	teamUnusable teamHold = "has problems now"
+)
+
+func (h teamHold) item() string {
+	if h == "" {
+		return ""
+	}
+	return "the team file " + TeamFile + " you approved, which " + string(h) + ", so its rules (verification runs, reviewers and file rules) don't apply: approve the main branch's version with Review the team file, stop using a team file there, or allow this push"
+}
+
+func (w *Work) teamFor(r Repository, st WorkState) (*workflow.Team, bool, string, teamHold) {
 	a, approved := st.Teams[r.Name]
 	t := w.readTeam(r)
-	switch {
-	case !t.present && approved:
-		return nil, false, "The team file you approved isn't on the main branch any more, so the built-in setup applies."
-	case !t.present:
-		return nil, false, ""
-	case !approved:
-		return nil, false, "This project has a team file you haven't approved, so the built-in setup applies. Review it to use it."
-	case a.SHA != t.sha:
-		return nil, false, "The team file changed since you approved it, so the built-in setup applies until you approve this version."
-	case t.team == nil:
-		return nil, false, "The approved team file can't be used now, so the built-in setup applies."
+	held := func(h teamHold) (*workflow.Team, bool, string, teamHold) {
+		return nil, false, "The team file you approved " + string(h) + ", so the built-in setup applies, and every push holds until you approve the main branch's version, stop using a team file, or allow the push.", h
 	}
-	return t.team, true, ""
+	switch {
+	case !t.present && approved && t.unread != "":
+		return held(teamUnread)
+	case !t.present && approved:
+		return held(teamGone)
+	case !t.present:
+		return nil, false, "", ""
+	case !approved:
+		return nil, false, "This project has a team file you haven't approved, so the built-in setup applies. Review it to use it.", ""
+	case a.SHA != t.sha:
+		return held(teamChanged)
+	case t.team == nil:
+		return held(teamUnusable)
+	}
+	return t.team, true, "", ""
 }
 
 type setupOf struct {
@@ -589,6 +614,7 @@ type setupOf struct {
 	problems []string
 	approved bool
 	note     string
+	held     teamHold
 	rounds   int
 	project  string
 }
@@ -605,7 +631,7 @@ func (w *Work) setupFor(name string) setupOf {
 	var team *workflow.Team
 	out := setupOf{}
 	if r, ok := w.repoByName(name); ok {
-		team, out.approved, out.note = w.teamFor(r, st)
+		team, out.approved, out.note, out.held = w.teamFor(r, st)
 	}
 	out.setup, out.problems = workflow.SetupOf(team, personal, workflow.Knackpack)
 	out.setup.Catalog = w.cfg.Catalog()
@@ -930,7 +956,7 @@ func (w *Work) gather(ctx context.Context, sid string, ws workSession, t PushTar
 	}
 	g.items, g.toApprove = workflow.Items(workflow.Progress{
 		Type: g.chosen, Adapter: g.adapter, Commands: g.setup.setup.Workflow.Commands,
-		FilesListed: g.listed || head == "", FilesNote: g.note, FlagsRead: flagsRead, Flagged: flagged,
+		FilesListed: g.listed || head == "", FilesNote: g.note, FlagsRead: flagsRead, LFSRead: !g.scan.lfsCut, Flagged: flagged,
 		ReqOk: g.reqOk, ReqWasApproved: g.reqWas, PlanNeeded: g.planNeeded, PlanFile: planFile,
 		PlanOk: g.planOk, PlanWasApproved: g.planWas, Base: g.workBase, Built: g.built,
 		ChangesCode: head != "" && (!g.listed || len(workflow.NotDocs(g.files)) > 0),
@@ -949,6 +975,9 @@ func (w *Work) gather(ctx context.Context, sid string, ws workSession, t PushTar
 	}
 	for _, p := range g.setup.problems {
 		g.items = append(g.items, "a setup the gate can read: "+p)
+	}
+	if held := g.setup.held.item(); held != "" {
+		g.items = append(g.items, held)
 	}
 	return g
 }
@@ -1321,6 +1350,7 @@ func (w *Work) reviewerStates(g gathered) ([]WorkReviewer, []string) {
 		k := review.Key{Commit: g.head, Branch: g.t.Branch, Agent: q.Agent}
 		if e, complete, ok := pooledEntry(entries, k, q.RunCount()); ok {
 			r.State, r.Verdict, r.Override, r.Since = string(e.Record.State), e.Record.Verdict, e.Record.Override, e.Since
+			r.blockedElsewhere = e.Key.Branch != g.t.Branch
 			if e.Record.Channel == review.ApprovalChanged && e.Record.State == review.Unknown {
 				r.SetAside = e.Record.Held
 			}
@@ -1348,6 +1378,11 @@ func (w *Work) reviewerStates(g gathered) ([]WorkReviewer, []string) {
 			}
 		}
 		out = append(out, r)
+	}
+	if g.head != "" && w.cfg.Reviews != nil {
+		if item := w.cfg.Reviews.Lost().Item(); item != "" {
+			missing = append(missing, item)
+		}
 	}
 	return out, missing
 }
@@ -1557,7 +1592,7 @@ func (w *Work) Project(name string) ProjectInfo {
 		if p.Rounds > 0 {
 			out.Rounds = p.Rounds
 		}
-		out.Type, out.PRComment = p.Type, p.PRComment
+		out.Type, out.PRComment, out.Docker = p.Type, p.PRComment, p.Docker
 		out.AutoFindings = p.Findings
 		out.Hold = p.Hold
 	}
@@ -1578,41 +1613,44 @@ func (w *Work) Project(name string) ProjectInfo {
 	return out
 }
 
-func (w *Work) SetProject(ctx context.Context, path, op string, rounds int, kind string) error {
+func (w *Work) SetProject(ctx context.Context, path, op string, rounds int, kind string) (bool, error) {
 	r, err := w.repoByPath(path)
 	if err != nil {
-		return err
+		return false, err
 	}
 	switch op {
 	case "rounds":
 		if rounds < 1 || rounds > maxRounds {
-			return invalid("rounds", "Review rounds go from 1 to 20.")
+			return false, invalid("rounds", "Review rounds go from 1 to 20.")
 		}
 	case "type":
 		if kind != "" {
 			if _, ok := typeIn(w.setupFor(r.Name).setup.Types, kind); !ok {
-				return invalid("type", "That work type isn't one this project offers.")
+				return false, invalid("type", "That work type isn't one this project offers.")
 			}
 		}
 	default:
-		return invalid("op", "The engine keeps a project's review rounds and default work type only.")
+		return false, invalid("op", "The engine keeps a project's review rounds and default work type only.")
 	}
+	changed := false
 	if err := w.change(func(st *WorkState) error {
 		p := st.Projects[r.Name]
 		if op == "rounds" {
+			changed = cmp.Or(p.Rounds, DefaultRounds) != rounds
 			p.Rounds = rounds
 		} else {
+			changed = p.Type != kind
 			p.Type = kind
 		}
 		st.Projects[r.Name] = p
 		return nil
 	}); err != nil {
-		return err
+		return false, err
 	}
-	if op == "type" {
+	if op == "type" && changed {
 		w.recheckProject(ctx, r.Name)
 	}
-	return nil
+	return changed, nil
 }
 
 func (w *Work) recheckProject(ctx context.Context, name string) {
@@ -1667,11 +1705,15 @@ func (w *Work) scanOf(ctx context.Context, repo, base, head string, reviewed []s
 		return c
 	}
 	set, err := w.cfg.Contents.Pushed(ctx, repo, base, head, reviewed, FlagBudget)
+	out := scanned{failed: true}
 	if err != nil {
 		w.cfg.Logger.Warn("flag scan", "event", "unreadable")
-		return scanned{failed: true}
+		if ctx.Err() != nil {
+			return out
+		}
+	} else {
+		out = scanPushed(set, specs)
 	}
-	out := scanPushed(set, specs)
 	w.scans[key] = out
 	w.scanKeys = append(w.scanKeys, key)
 	if len(w.scanKeys) > keptScans {

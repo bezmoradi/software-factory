@@ -26,6 +26,8 @@ const (
 	subnetsEvery = 30 * time.Second
 	helperFor    = 5 * time.Second
 	helperEvery  = 10 * time.Second
+	helperRetry  = time.Second
+	helperGrace  = 5 * time.Second
 )
 
 type boxEntry struct {
@@ -48,6 +50,7 @@ type boxRoutes struct {
 	pool     []netip.Prefix
 	ping     func(context.Context) error
 	down     bool
+	failing  time.Time
 	grants   *session.Grants
 	sent     map[netip.Prefix]session.EgressList
 	refusing bool
@@ -78,24 +81,36 @@ func (b *boxRoutes) helperDown() bool {
 	return b.down
 }
 
-func (b *boxRoutes) checkHelper(ctx context.Context) {
+func (b *boxRoutes) checkHelper(ctx context.Context) time.Duration {
 	if b.ping == nil {
-		return
+		return helperEvery
 	}
+	asked := time.Now()
 	pctx, cancel := context.WithTimeout(ctx, helperFor)
 	err := b.ping(pctx)
 	cancel()
 	if ctx.Err() != nil {
-		return
+		return helperEvery
 	}
-	down := err != nil
 	b.mu.Lock()
 	was := b.down
+	switch {
+	case err == nil:
+		b.failing = time.Time{}
+	case b.failing.IsZero():
+		b.failing = asked
+	}
+	failing := !b.failing.IsZero()
+	down := failing && time.Since(b.failing) >= helperGrace
 	b.down = down
 	b.mu.Unlock()
 	if down != was {
 		b.logger.Info("boxes", "event", "helper-reachable", "ok", !down)
 	}
+	if failing {
+		return helperRetry
+	}
+	return helperEvery
 }
 
 func (b *boxRoutes) useListener(l *page.BoxListener) {
@@ -295,9 +310,8 @@ func (b *boxRoutes) Info(box string) (session.BoxInfo, bool) {
 func (b *boxRoutes) watch(ctx context.Context) {
 	t := time.NewTicker(subnetsEvery)
 	defer t.Stop()
-	h := time.NewTicker(helperEvery)
+	h := time.NewTimer(b.checkHelper(ctx))
 	defer h.Stop()
-	b.checkHelper(ctx)
 	if err := b.sendSubnets(ctx); err != nil {
 		b.logger.Warn("boxes", "event", "egress-not-set")
 	}
@@ -306,7 +320,7 @@ func (b *boxRoutes) watch(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-h.C:
-			b.checkHelper(ctx)
+			h.Reset(b.checkHelper(ctx))
 		case <-t.C:
 			b.mu.Lock()
 			n := len(b.hosts) + len(b.reviews) + len(b.actions)

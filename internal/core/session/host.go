@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"io"
 	"time"
 
@@ -9,12 +10,15 @@ import (
 )
 
 type Command struct {
-	Argv    []string
-	Dir     string
-	Pass    []string
-	Env     map[string]string
-	Timeout time.Duration
+	Argv     []string
+	Dir      string
+	Pass     []string
+	Env      map[string]string
+	Timeout  time.Duration
+	Backstop time.Duration
 }
+
+var ErrBackstop = errors.New("the run didn't end within the engine's own limit, counted from when the run got its container")
 
 type RunResult struct {
 	Code     int

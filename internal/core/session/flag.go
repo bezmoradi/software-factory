@@ -57,9 +57,13 @@ var FieldWords = map[CommitField]string{
 	FieldHeaders:        "other headers",
 }
 
+const gitTokenShapes = `gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,}|glpat-[A-Za-z0-9_-]{20,}`
+
+var gitTokenShape = regexp.MustCompile(`\b(` + gitTokenShapes + `)\b`)
+
 var (
 	flagName = regexp.MustCompile(`(?i)(^|/)([^/]+\.(pem|key|p12|pfx|keystore|jks|tfstate|tfstate\.backup)|id_(rsa|dsa|ecdsa|ed25519)|credentials[^/]*|\.claude/settings\.local\.json)$`)
-	flagText = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-ant-[A-Za-z0-9_-]{20,}|sk-(proj-)?[A-Za-z0-9_-]{32,}|glpat-[A-Za-z0-9_-]{20,}|npm_[A-Za-z0-9]{36,})\b|\bAIza[0-9A-Za-z_-]{35}`)
+	flagText = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(AKIA[0-9A-Z]{16}|` + gitTokenShapes + `|xox[baprs]-[A-Za-z0-9-]{10,}|sk-ant-[A-Za-z0-9_-]{20,}|sk-(proj-)?[A-Za-z0-9_-]{32,}|npm_[A-Za-z0-9]{36,})\b|\bAIza[0-9A-Za-z_-]{35}`)
 	flagCut  = regexp.MustCompile(`(\b(AKIA[0-9A-Z]*|gh[pousr]_[A-Za-z0-9]*|github_pat_[A-Za-z0-9_]*|xox[baprs]-[A-Za-z0-9-]*|sk-[A-Za-z0-9_-]*|glpat-[A-Za-z0-9_-]*|npm_[A-Za-z0-9]*)|\bAIza[0-9A-Za-z_-]*)$`)
 	flagURL  = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s/?#@:]*:[^\s/?#@]+@[^\s/?#@]`)
 	flagWhy  = map[FlagKind]string{
@@ -109,8 +113,16 @@ type PushedSet struct {
 	Files      []PushedFile
 	Commits    []PushedCommit
 	Attributes map[string][]byte
+	Earlier    []PushedAttributes
 	Complete   bool
 	CommitsCut bool
+	LFSCut     bool
+}
+
+type PushedAttributes struct {
+	Commit     string
+	Files      []PushedFile
+	Attributes map[string][]byte
 }
 
 type PushContents interface {
@@ -163,7 +175,9 @@ type scanned struct {
 	linkOver bool
 	failed   bool
 	paths    []string
+	links    map[string]bool
 	cut      bool
+	lfsCut   bool
 }
 
 func secretName(p string) bool {
@@ -244,7 +258,7 @@ func addVersion(fl *Flag, sha string) {
 }
 
 func scanPushed(set PushedSet, specs bool) scanned {
-	out := scanned{complete: set.Complete, cut: set.CommitsCut}
+	out := scanned{complete: set.Complete, cut: set.CommitsCut, lfsCut: set.LFSCut}
 	byPath := map[string]int{}
 	plain, specCount := 0, 0
 	over := map[string]bool{}
@@ -286,6 +300,12 @@ func scanPushed(set PushedSet, specs bool) scanned {
 		if !linked && !listed[f.Path] {
 			listed[f.Path] = true
 			paths = append(paths, f.Path)
+		}
+		if f.Mode == push.ModeSymlink {
+			if out.links == nil {
+				out.links = map[string]bool{}
+			}
+			out.links[f.Path] = true
 		}
 		if !linked && f.Data == nil && f.Size >= 0 && f.Size <= MaxFlaggedFile && !secretName(f.Path) && !secretText(f.Path) {
 			out.complete = false
@@ -331,8 +351,25 @@ func scanPushed(set PushedSet, specs bool) scanned {
 			out.flags = append(out.flags, Flag{Commit: c.SHA, Field: f.field, Kind: kind, Why: flagWhy[kind], Versions: []string{c.SHA}})
 		}
 	}
-	out.lfs = workflow.LFSPaths(set.Attributes, paths)
+	lfs := workflow.NewLFSCheck()
+	out.lfs = lfs.Paths(set.Attributes, filtered(set.Files))
+	for _, c := range set.Earlier {
+		out.lfs = append(out.lfs, lfs.Paths(c.Attributes, filtered(c.Files))...)
+	}
+	out.lfsCut = out.lfsCut || lfs.Cut
+	slices.Sort(out.lfs)
+	out.lfs = slices.Compact(out.lfs)
 	out.paths = paths
+	return out
+}
+
+func filtered(files []PushedFile) []string {
+	var out []string
+	for _, f := range files {
+		if f.Mode != push.ModeSymlink && f.Mode != push.ModeSubmodule && f.Mode != push.ModeFolder {
+			out = append(out, f.Path)
+		}
+	}
 	return out
 }
 

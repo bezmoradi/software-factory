@@ -10,6 +10,7 @@ import { savedActionsPart } from './actions.ts'
 import { askRow, focusIfLost, focusKey, itemTable, rowMenu, rowName, rowNote, tableRow } from './row-table.ts'
 import { secret } from './secret.ts'
 import { toast } from './toasts.ts'
+import { accessRiskOf, riskAcceptance, type ShownRisk } from './risk-notice.ts'
 import { when } from './usage.ts'
 
 type Post = (path: string, body: unknown) => Promise<EngineAnswer>
@@ -319,10 +320,7 @@ export function openCredentials(post: Post, labelOfSid: (sid: string) => string)
   const presetProject = dropdown({ name: 'project' })
   const presetAuto = checkbox({ name: 'auto' })
   const presetConfirm = checkbox({ name: 'confirmed' })
-  const presetRisk = el('div', 'notice small access-risk')
-  const presetAccept = field('', presetConfirm, { kind: 'check' })
-  presetRisk.hidden = true
-  presetAccept.hidden = true
+  const presetRisk = riskAcceptance(presetConfirm)
   const presetSaid = statusLine('small bad')
   const presetButton = button('Save preset', 'primary small', undefined, 'submit')
   const presetCancel = button('Cancel', 'small', () => {
@@ -346,17 +344,7 @@ export function openCredentials(post: Post, labelOfSid: (sid: string) => string)
     presetConfirm.checked = false
     const a = await post(CREDENTIALS_ROUTE, { op: 'preset-check', preset: draft() })
     if (at !== checking) return
-    const r = record(a.body.risk)
-    presetRisk.hidden = !a.ok
-    presetAccept.hidden = !a.ok || !text(r.accept)
-    if (!a.ok) return
-    presetRisk.dataset.level = text(r.level)
-    const says = el('ul', 'access-says')
-    for (const line of strings(r.says)) says.append(el('li', '', visible(line)))
-    const label = el('p')
-    label.append(el('strong', '', visible(text(r.label))))
-    presetRisk.replaceChildren(label, says)
-    presetAccept.querySelector('label')!.replaceChildren(presetConfirm, visible(text(r.accept)))
+    presetRisk.show(a.ok ? accessRiskOf(a.body.risk) : null)
   }
   for (const pick of [presetWhat, presetScope, presetExpires, presetProject]) pick.addEventListener('change', () => {
     presetHostRow.hidden = presetWhat.value !== ''
@@ -374,7 +362,7 @@ export function openCredentials(post: Post, labelOfSid: (sid: string) => string)
       fieldRow([field('Name', presetName), field('What', presetWhat)], 'halves'), presetHostRow,
       fieldRow([field('Who can reach it', presetScope), field('For how long', presetExpires)], 'halves'),
       fieldRow([field('Project', presetProject), field('Apply when a session of the project starts', presetAuto, { kind: 'check' })], 'halves'),
-      presetRisk, presetAccept, actions([presetCancel, presetButton]), presetSaid,
+      ...presetRisk.nodes, actions([presetCancel, presetButton]), presetSaid,
     ],
     onSubmit: () => void whileBusy(presetButton, async () => {
       const a = await post(CREDENTIALS_ROUTE, { op: 'preset-save', preset: { ...draft(), confirmed: presetConfirm.checked } })
@@ -424,17 +412,20 @@ export interface PresetFromCard {
   confirmed: boolean
 }
 
-export function openSavePreset(post: Post, from: PresetFromCard): void {
+export function openSavePreset(post: Post, from: PresetFromCard, risk?: ShownRisk): void {
   const name = textbox({ name: 'name', autocomplete: 'off' })
   name.setAttribute('aria-required', 'true')
   const auto = checkbox({ name: 'auto' })
+  const confirm = checkbox({ name: 'confirmed', checked: from.confirmed })
+  const acceptance = riskAcceptance(confirm)
+  acceptance.show(risk ?? null)
   const said = statusLine('small bad')
   const save = button('Save preset', 'primary small', undefined, 'submit')
   name.addEventListener('input', () => labelError(name, ''))
   const f = form({
-    children: [field('Name', name), field('Apply when a session of this project starts', auto, { kind: 'check' }), actions([save]), said],
+    children: [field('Name', name), field('Apply when a session of this project starts', auto, { kind: 'check' }), ...acceptance.nodes, actions([save]), said],
     onSubmit: () => void whileBusy(save, async () => {
-      const a = await post(CREDENTIALS_ROUTE, { op: 'preset-save', preset: { name: name.value, ...from, auto: auto.checked } })
+      const a = await post(CREDENTIALS_ROUTE, { op: 'preset-save', preset: { name: name.value, ...from, confirmed: confirm.checked, auto: auto.checked } })
       if (!showAnswer(f, a, said)) return
       toast({ id: `preset:${from.sid}`, title: a.message, tone: savedTone(a) })
       m.close()

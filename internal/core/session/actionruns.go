@@ -914,7 +914,7 @@ func (g *Grants) finish(ctx context.Context, id string, end runEnd, t GrantTarge
 	if done.State == ActionStopped || done.State == RunError || done.State == RunTimedOut {
 		reason += " (" + clip(done.Reason, 200) + ")"
 	}
-	g.auditAction(ctx, t, "ran", ByEngine, reason)
+	g.auditRun(ctx, t, reason, done.State)
 	shared.For(ctx, g.cfg.Logger).Info("actions", "event", "ended", "run", id, "state", done.State, "code", done.Code)
 	if done.By == AskedByAgent {
 		g.cfg.Note(done.SID, agentRunNote(done))
@@ -949,10 +949,18 @@ func (g *Grants) pruneRunsLocked() {
 }
 
 func (g *Grants) auditAction(ctx context.Context, t GrantTarget, result, by, reason string) {
+	g.appendAction(ctx, AuditEntry{Kind: AuditAction, By: by, Result: result, Reason: reason}, t)
+}
+
+func (g *Grants) auditRun(ctx context.Context, t GrantTarget, reason, state string) {
+	g.appendAction(ctx, AuditEntry{Kind: AuditAction, By: ByEngine, Result: "ran", Reason: reason, Verdict: state}, t)
+}
+
+func (g *Grants) appendAction(ctx context.Context, e AuditEntry, t GrantTarget) {
 	if g.cfg.Audit == nil {
 		return
 	}
-	e := AuditEntry{Time: g.cfg.Now(), Kind: AuditAction, By: by, Result: result, Reason: reason, Session: t.SID, Repository: t.Project, Branch: t.Branch, Box: t.Box, Req: shared.RequestOf(ctx)}
+	e.Time, e.Session, e.Repository, e.Branch, e.Box, e.Req = g.cfg.Now(), t.SID, t.Project, t.Branch, t.Box, shared.RequestOf(ctx)
 	if err := g.cfg.Audit.Append(e); err != nil {
 		shared.For(ctx, g.cfg.Logger).Warn("actions", "event", "audit-not-written")
 	}

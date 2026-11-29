@@ -74,6 +74,7 @@ type ReviewEntry struct {
 type ReviewRecords interface {
 	Load() ([]ReviewEntry, error)
 	Save([]ReviewEntry) error
+	Lost() (ReviewsLost, error)
 }
 
 type ReviewReplies interface {
@@ -385,6 +386,16 @@ func (r *Reviews) Entries() (map[review.Key]ReviewEntry, error) {
 		out[e.Key] = e
 	}
 	return out, nil
+}
+
+func (r *Reviews) Lost() ReviewsLost {
+	r.store.Lock()
+	defer r.store.Unlock()
+	lost, err := r.cfg.Records.Lost()
+	if err != nil {
+		return ReviewsLost{Unknown: true}
+	}
+	return lost
 }
 
 func (r *Reviews) View(sid string) (ReviewView, bool) {
@@ -926,13 +937,23 @@ func (r *Reviews) ForgetReplies(sid string) {
 }
 
 func keptBranches(list []ReviewEntry, limit int) []ReviewEntry {
+	var held []ReviewEntry
+	hold := func(gone []ReviewEntry, drop func(ReviewEntry) bool) {
+		for _, e := range gone {
+			if drop(e) && blockStays(e) {
+				held = append(held, heldBlock(e))
+			}
+		}
+	}
 	for len(list) > limit {
 		last := map[string]int{}
 		for i, e := range list {
 			last[e.Key.Branch] = i
 		}
 		if len(last) < 2 {
-			return list[len(list)-limit:]
+			hold(list[:len(list)-limit], func(ReviewEntry) bool { return true })
+			list = list[len(list)-limit:]
+			break
 		}
 		oldest, at := "", len(list)
 		for b, i := range last {
@@ -940,9 +961,37 @@ func keptBranches(list []ReviewEntry, limit int) []ReviewEntry {
 				oldest, at = b, i
 			}
 		}
-		list = slices.DeleteFunc(list, func(e ReviewEntry) bool { return e.Key.Branch == oldest })
+		gone := func(e ReviewEntry) bool { return e.Key.Branch == oldest }
+		hold(list, gone)
+		list = slices.DeleteFunc(list, gone)
 	}
-	return list
+	return append(held, list...)
+}
+
+const ImportedBranch = "imported/"
+
+func ImportedBlocks(list []ReviewEntry) []ReviewEntry {
+	var out []ReviewEntry
+	seen := map[review.Key]bool{}
+	for _, e := range list {
+		if !blockStays(e) {
+			continue
+		}
+		e = heldBlock(e)
+		if !strings.HasPrefix(e.Key.Branch, ImportedBranch) {
+			e.Key.Branch = ImportedBranch + e.Key.Branch
+		}
+		if !seen[e.Key] {
+			seen[e.Key] = true
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func heldBlock(e ReviewEntry) ReviewEntry {
+	return ReviewEntry{Key: e.Key, Role: e.Role, Record: e.Record, Base: e.Base, StartedAt: e.StartedAt, EndedAt: e.EndedAt, Auto: e.Auto,
+		PluginCommit: e.PluginCommit, Pack: e.Pack, PackVersion: e.PackVersion, PackDigest: e.PackDigest, ClaudeCode: e.ClaudeCode, Attempt: e.Attempt}
 }
 
 func (r *Reviews) branchCost(branch string) float64 {
@@ -1066,9 +1115,13 @@ func (r *Reviews) Override(sid string, t ReviewTarget, agent, commit, reason str
 		r.store.Unlock()
 		return conflict("records", "The engine couldn't read its review records.")
 	}
-	var blocking []int
+	var blocking, elsewhere []int
 	found, running, overridden := false, false, false
 	for i, e := range list {
+		if e.Key.Commit == k.Commit && e.Key.Agent == k.Agent && e.Key.Branch != k.Branch && blockStays(e) {
+			elsewhere = append(elsewhere, i)
+			continue
+		}
 		if !e.Key.SameRole(k) {
 			continue
 		}
@@ -1081,6 +1134,8 @@ func (r *Reviews) Override(sid string, t ReviewTarget, agent, commit, reason str
 			overridden = true
 		}
 	}
+	blocking = append(blocking, elsewhere...)
+	found = found || len(elsewhere) > 0
 	switch {
 	case !found:
 		r.store.Unlock()

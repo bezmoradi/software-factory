@@ -67,6 +67,7 @@ export interface SessionInfo {
   signInWait?: boolean
   homeHeld?: boolean
   branch?: string
+  docker?: boolean
   doubled?: boolean
   summary?: { word: string; tone: string }
   warnings?: string[]
@@ -343,7 +344,13 @@ export interface TypeChange {
   lines: TypeLine[]
 }
 
-export type SettingsSection = 'model' | 'queue' | 'setup' | 'check' | 'caps' | 'ports' | 'backup'
+export interface HistoryLine {
+  time: number
+  text: string
+  tone: string
+}
+
+export type SettingsSection = 'model' | 'queue' | 'setup' | 'check' | 'caps' | 'ports' | 'docker' | 'backup'
 
 export interface Attention {
   section: SettingsSection
@@ -507,6 +514,7 @@ export interface SessionPush {
   branch: string
   remote: string
   missing: string[]
+  version: string
   needsReason: boolean
   allowAsk: string
   expires: number
@@ -787,6 +795,7 @@ export interface ReviewsView {
   reviewWait?: string
   reviewPrimary?: boolean
   pushWait?: string
+  typeOff?: string
 }
 
 export type ChangeFrom = 'fork' | 'reviewed' | 'turn' | 'commit'
@@ -1180,7 +1189,7 @@ export interface GateEvent {
   docsFolder?: string
   docsNote?: string
   started?: boolean | 'nobase' | null
-  review?: { available: boolean; reason: string; wait?: string; primary?: boolean; planned: { name: string; agent: string; why: string; summary: string }[]; explainOff?: string }
+  review?: { available: boolean; reason: string; typeOff?: string; wait?: string; primary?: boolean; planned: { name: string; agent: string; why: string; summary: string }[]; explainOff?: string }
   pushOffer?: { available: boolean; reason: string }
   planReview?: { offered: boolean }
   pushed?: boolean
@@ -1622,10 +1631,10 @@ declare global {
     'sf-review': CustomEvent<{ all: boolean }>
     'sf-expect': CustomEvent<{ agent: string; expect: Expect }>
     'sf-push-request': Event
-    'sf-push-answer': CustomEvent<{ card: string; commit: string; allow: boolean; reason: string }>
+    'sf-push-answer': CustomEvent<{ card: string; commit: string; version: string; allow: boolean; reason: string }>
     'sf-handoff': CustomEvent<{ card: string; commit: string }>
     'sf-send-findings': CustomEvent<{ card: string; commit: string }>
-    'sf-forge-answer': CustomEvent<{ card: string; approve: boolean; draft?: boolean; confirmed?: boolean }>
+    'sf-forge-answer': CustomEvent<{ card: string; approve: boolean; draft?: boolean; confirmed?: boolean; refused?: (a: EngineAnswer) => boolean }>
     'sf-test-list': Event
     'sf-explain': Event
     'sf-plan-review': CustomEvent<{ hash: string }>

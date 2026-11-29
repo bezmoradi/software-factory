@@ -11,6 +11,7 @@ checkout=${PROCTOR_SF_CHECKOUT:-$repo}
 say() { printf 'sf-proctor: %s\n' "$*" >&2; }
 
 keep=0
+instances=""
 n=$#
 while [ "$n" -gt 0 ]; do
 	a=$1
@@ -18,6 +19,16 @@ while [ "$n" -gt 0 ]; do
 	n=$((n - 1))
 	case "$a" in
 		--keep) keep=1 ;;
+		--instances)
+			[ "$n" -gt 0 ] || {
+				say "--instances needs a number"
+				exit 2
+			}
+			instances=$1
+			shift
+			n=$((n - 1))
+			;;
+		--instances=*) instances=${a#--instances=} ;;
 		-r | --repo | --repo=* | -b | --binding | --binding=* | --report | --report=*)
 			say "$a is set by this script; the report is $state/report.json"
 			exit 2
@@ -65,20 +76,6 @@ else
 fi
 say "Proctor $("$proctor_bin" version 2>/dev/null || echo unknown) at $proctor_bin"
 
-needed="app_logs app_logs.logfmt approved_logs cleanup docker exe09.related_guard exe09.waivers_guard_nothing exe11.fact_paths http.body_base64 http.body_fill http.destructive http.reads http.shows http.stream matchers.differs matchers.excludes matchers.matches matchers.matches_numbers matchers.overflow policy_from relations report.always step.timeout tables.covers time14.accumulates transcripts waive.rows"
-if ! features=$("$proctor_bin" version --features 2>/dev/null); then
-	say "this Proctor build can't list its features (proctor version --features), so it is older than the specifications need; set PROCTOR to a newer build, one with the features $needed (.claude/rules/proctor.md)"
-	exit 2
-fi
-missing=""
-for f in $needed; do
-	printf '%s\n' "$features" | grep -qx "$f" || missing="$missing $f"
-done
-if [ -n "$missing" ]; then
-	say "this Proctor build lacks the features$missing, which proctor/proctor.yaml and the specifications use; set PROCTOR to a build that has them (.claude/rules/proctor.md)"
-	exit 2
-fi
-
 sh "$here/routes.sh"
 
 set +e
@@ -102,6 +99,37 @@ finish() {
 	fi
 }
 trap finish EXIT
+
+if [ -n "$instances" ]; then
+	case "$instances" in
+		'' | *[!0-9]*)
+			say "--instances must be a number, got $instances"
+			exit 2
+			;;
+	esac
+	[ "$keep" -eq 0 ] || {
+		say "--keep can't go with --instances: proctor run stops every instance it started"
+		exit 2
+	}
+	[ "$authoritative" -eq 0 ] || {
+		say "--instances can't go with PROCTOR_SF_AUTHORITATIVE=1: authoritative mode checks one stack the workflow started"
+		exit 2
+	}
+	mkdir -p "$state"
+	chmod 700 "$state"
+	rm -f "$state/report.json"
+	set +e
+	(cd "$checkout" && exec "$proctor_bin" run -r . --instances "$instances" --report "$state/report.json" "$@")
+	code=$?
+	set -e
+	say "proctor exit $code"
+	if [ -f "$state/report.json" ] && [ -n "$(grep -oE 'code=[0-9a-f]{64}' "$state/report.json" | grep -vx 'code=0\{64\}')" ]; then
+		say "a preview code the engine issued is in $state/report.json; save it with secret: true in the step that answers it (.claude/rules/proctor.md, Preview)"
+		[ "$code" -ne 0 ] || code=1
+	fi
+	say "each instance's down.sh checked its engine log for the run's credentials and preview codes; see the down.log of each instance the report's instances.runs[].logs names"
+	exit "$code"
+fi
 
 sh "$here/up.sh"
 started=1
@@ -129,6 +157,18 @@ if [ -n "$leaked" ]; then
 	[ "$code" -ne 0 ] || code=1
 else
 	say "scrub check passed: no credential of this run in $state/report.json or $state/engine.log"
+fi
+shown=""
+for f in "$state/report.json" "$state/engine.log"; do
+	if [ -f "$f" ] && [ -n "$(grep -oE 'code=[0-9a-f]{64}' "$f" | grep -vx 'code=0\{64\}')" ]; then
+		shown="$shown $f"
+	fi
+done
+if [ -n "$shown" ]; then
+	say "a preview code the engine issued is in:$shown; save it with secret: true in the step that answers it (.claude/rules/proctor.md, Preview)"
+	[ "$code" -ne 0 ] || code=1
+else
+	say "scrub check passed: no preview code in $state/report.json or $state/engine.log"
 fi
 errors=$(grep -c 'level=ERROR' "$state/engine.log" 2>/dev/null || true)
 say "the engine logged ${errors:-0} level=ERROR lines ($state/engine.log), a count beside Proctor's app-log check, which fails the scenario during which a line was written"

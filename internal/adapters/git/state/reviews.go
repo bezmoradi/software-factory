@@ -3,6 +3,7 @@ package state
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"time"
@@ -78,7 +79,13 @@ type reviewJSON struct {
 
 type reviewsJSON struct {
 	Version int          `json:"version"`
+	Lost    *lostJSON    `json:"lost,omitempty"`
 	Reviews []reviewJSON `json:"reviews"`
+}
+
+type lostJSON struct {
+	Blocks int       `json:"blocks"`
+	Since  time.Time `json:"since"`
 }
 
 func (s Reviews) Load() ([]session.ReviewEntry, error) {
@@ -91,17 +98,25 @@ func (s Reviews) Load() ([]session.ReviewEntry, error) {
 		return nil, errors.New("reviews.json isn't a review record this engine reads")
 	}
 	out := make([]session.ReviewEntry, 0, len(f.Reviews))
+	at := map[review.Key]int{}
 	for _, r := range f.Reviews {
+		stays := review.State(r.State) == review.Block && r.Override == ""
 		if !session.ValidReviewChoice(r.RunModel, r.RunEffort) {
-			continue
+			if !stays {
+				continue
+			}
+			r.RunModel, r.RunEffort = "", ""
 		}
 		if f.Version == 1 {
 			r.Run, r.Advisory = 0, false
 		}
 		if r.Run < 0 || r.Run > review.MaxRuns {
-			continue
+			if !stays {
+				continue
+			}
+			r.Run = min(max(r.Run, 0), review.MaxRuns)
 		}
-		out = append(out, session.ReviewEntry{
+		e := session.ReviewEntry{
 			Key:  review.Key{Commit: r.Commit, Branch: r.Branch, Agent: r.Agent}.AtRun(r.Run),
 			Role: review.Role(r.Role),
 			Record: review.Record{Provider: r.Provider, State: review.State(r.State), Verdict: r.Verdict,
@@ -114,14 +129,76 @@ func (s Reviews) Load() ([]session.ReviewEntry, error) {
 			Approved: matching(r.Approved, approvalDigest), Team: matching(r.Team, approvalDigest),
 			Pack: matching(r.Pack, packName), PackVersion: matching(r.PackVersion, packVersion), PackDigest: matching(r.PackDigest, approvalDigest),
 			ReqIDs: requirementIDs(r.ReqIDs),
-		})
+		}
+		i, seen := at[e.Key]
+		switch {
+		case !seen:
+			at[e.Key] = len(out)
+			out = append(out, e)
+		case stays || out[i].Record.State != review.Block || out[i].Record.Override != "":
+			out[i] = e
+		}
 	}
 	return out, nil
 }
 
+func (s Reviews) Lost() (session.ReviewsLost, error) {
+	data, err := read(s.Dir, reviewsFile)
+	if err != nil || data == nil {
+		return session.ReviewsLost{}, err
+	}
+	var f struct {
+		Lost *lostJSON `json:"lost"`
+	}
+	if err := json.Unmarshal(data, &f); err != nil {
+		return session.ReviewsLost{}, errors.New("reviews.json isn't a review record this engine reads")
+	}
+	return lostOf(f.Lost), nil
+}
+
+func lostOf(l *lostJSON) session.ReviewsLost {
+	if l == nil {
+		return session.ReviewsLost{}
+	}
+	return session.ReviewsLost{Blocks: max(l.Blocks, 1), Since: l.Since}
+}
+
 func (s Reviews) Save(list []session.ReviewEntry) error {
-	f := reviewsJSON{Version: reviewsVersion, Reviews: make([]reviewJSON, 0, len(list))}
+	before, lost, err := reviewsBefore(s.Dir)
+	if err != nil {
+		return fmt.Errorf("reviews.json can't be read, so the engine doesn't write over it: %w", err)
+	}
 	owner := ownerIn(s.Dir)
+	worst := &lostJSON{Blocks: 1 << 40, Since: time.Now().UTC()}
+	var failed error
+	fits := func(l []session.ReviewEntry) bool {
+		data, err := encode(reviewsFileOf(l, owner, worst))
+		if err != nil {
+			failed = err
+			return true
+		}
+		return len(data) <= maxFile
+	}
+	kept, dropped := session.CutReviews(list, fits)
+	if failed != nil {
+		return failed
+	}
+	if dropped > 0 {
+		if lost == nil {
+			lost = &lostJSON{Since: time.Now().UTC()}
+		}
+		lost.Blocks = min(lost.Blocks+dropped, 1<<40)
+	}
+	data, err := encode(reviewsFileOf(kept, owner, lost))
+	if err != nil {
+		return err
+	}
+	noteDropped(s.Dir, reviewsFile, reviewsGone(before, kept)+len(list)-len(kept))
+	return writeBytes(s.Dir, reviewsFile, data)
+}
+
+func reviewsFileOf(list []session.ReviewEntry, owner string, lost *lostJSON) reviewsJSON {
+	f := reviewsJSON{Version: reviewsVersion, Lost: lost, Reviews: make([]reviewJSON, 0, len(list))}
 	for _, e := range list {
 		decided := ""
 		if e.Record.Override != "" {
@@ -142,19 +219,7 @@ func (s Reviews) Save(list []session.ReviewEntry) error {
 			Pack: e.Pack, PackVersion: e.PackVersion, PackDigest: e.PackDigest, ReqIDs: e.ReqIDs,
 		})
 	}
-	gone := reviewsGone(s.Dir, list)
-	for {
-		data, err := encode(f)
-		if err != nil {
-			return err
-		}
-		if len(data) <= maxFile || len(f.Reviews) == 0 {
-			noteDropped(s.Dir, reviewsFile, gone+len(list)-len(f.Reviews))
-			return writeBytes(s.Dir, reviewsFile, data)
-		}
-		drop := max(1, len(f.Reviews)*(len(data)-maxFile)/len(data)+1)
-		f.Reviews = f.Reviews[min(drop, len(f.Reviews)):]
-	}
+	return f
 }
 
 func citedOf(r reviewJSON) session.CitedIDs {

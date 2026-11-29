@@ -130,13 +130,24 @@ func toolArgs(tool, text string) map[string]any {
 	_, after, _ := strings.Cut(text, tool)
 	title, _, _ := strings.Cut(strings.TrimSpace(after), "\n")
 	title = strings.TrimSpace(title)
+	body := "The fake agent asked for this with " + tool + "."
+	var given struct {
+		Title string `json:"title"`
+		Body  string `json:"body"`
+	}
+	if strings.HasPrefix(title, "{") && json.Unmarshal([]byte(title), &given) == nil {
+		title = strings.TrimSpace(given.Title)
+		if given.Body != "" {
+			body = given.Body
+		}
+	}
 	if title == "" {
 		title = "A fake request from the fake agent"
 	}
 	if len(title) > 100 {
 		title = title[:100]
 	}
-	return map[string]any{"title": title, "body": "The fake agent asked for this with " + tool + "."}
+	return map[string]any{"title": title, "body": body}
 }
 
 func callTool(tool string, args map[string]any) string {
@@ -519,17 +530,13 @@ func scripted(id json.RawMessage, text string) bool {
 			}
 			update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": callID, "title": "Write " + value, "kind": "edit", "status": status, "rawInput": map[string]any{"file_path": file, "content": "ok\n"}})
 		case "commit":
-			rel := strings.TrimPrefix(filepath.Clean("/"+value), "/")
-			file := filepath.Join(worktreeTop(), rel)
-			status := "completed"
-			if os.MkdirAll(filepath.Dir(file), 0o755) != nil || os.WriteFile(file, []byte("ok\n"), 0o644) != nil {
-				status = "failed"
-			} else if _, ok := commitFiles("Add "+rel, rel); !ok {
-				status = "failed"
-			}
-			update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": callID, "title": "Commit " + rel, "kind": "edit", "status": status, "rawInput": map[string]any{"file_path": file}})
+			commitLine(callID, value)
 		case "remove":
 			removeLine(callID, value)
+		case "commit-link":
+			commitLink(callID, value)
+		case "commit-text":
+			commitText(callID, value)
 		case "agent", "agent-fail", "agent-bg":
 			subagent(callID, key, value)
 		case "bg", "bg-fail", "watch":
@@ -538,6 +545,8 @@ func scripted(id json.RawMessage, text string) bool {
 			growFor(callID, value)
 		case "say":
 			chunk(value + "\n")
+		case "mode":
+			update(map[string]any{"sessionUpdate": "current_mode_update", "currentModeId": value})
 		case "done":
 			done = true
 		default:
@@ -674,6 +683,64 @@ func growFile(file string, size int64) bool {
 	}
 	grown := f.Truncate(size) == nil
 	return f.Close() == nil && grown
+}
+
+func commitLink(callID, value string) {
+	name, target, _ := strings.Cut(value, "->")
+	rel := strings.TrimPrefix(filepath.Clean("/"+strings.TrimSpace(name)), "/")
+	target = strings.TrimSpace(target)
+	file := filepath.Join(worktreeTop(), rel)
+	first, _, _ := strings.Cut(rel, "/")
+	status := "completed"
+	switch {
+	case rel == "" || target == "" || strings.EqualFold(first, ".git"):
+		status = "failed"
+	case os.MkdirAll(filepath.Dir(file), 0o755) != nil || os.Symlink(target, file) != nil:
+		status = "failed"
+	default:
+		if _, ok := commitFiles("Link "+rel, rel); !ok {
+			status = "failed"
+		}
+	}
+	update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": callID, "title": "ln -s " + target + " " + rel, "kind": "execute", "status": status, "rawInput": map[string]any{"command": "ln -s " + target + " " + rel}})
+}
+
+func commitLine(callID, value string) {
+	rel := strings.TrimPrefix(filepath.Clean("/"+value), "/")
+	file := filepath.Join(worktreeTop(), rel)
+	first, _, _ := strings.Cut(rel, "/")
+	status := "completed"
+	switch {
+	case rel == "" || strings.EqualFold(first, ".git"):
+		status = "failed"
+	case os.MkdirAll(filepath.Dir(file), 0o755) != nil || os.WriteFile(file, []byte("ok\n"), 0o644) != nil:
+		status = "failed"
+	default:
+		if _, ok := commitFiles("Add "+rel, rel); !ok {
+			status = "failed"
+		}
+	}
+	update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": callID, "title": "Commit " + rel, "kind": "edit", "status": status, "rawInput": map[string]any{"file_path": file}})
+}
+
+func commitText(callID, value string) {
+	name, text, _ := strings.Cut(value, " ")
+	rel := strings.TrimPrefix(filepath.Clean("/"+name), "/")
+	file := filepath.Join(worktreeTop(), rel)
+	first, _, _ := strings.Cut(rel, "/")
+	content := strings.TrimSpace(text) + "\n"
+	status := "completed"
+	switch {
+	case rel == "" || strings.EqualFold(first, ".git"):
+		status = "failed"
+	case os.MkdirAll(filepath.Dir(file), 0o755) != nil || os.WriteFile(file, []byte(content), 0o644) != nil:
+		status = "failed"
+	default:
+		if _, ok := commitFiles("Write "+rel, rel); !ok {
+			status = "failed"
+		}
+	}
+	update(map[string]any{"sessionUpdate": "tool_call", "toolCallId": callID, "title": "Commit " + rel, "kind": "edit", "status": status, "rawInput": map[string]any{"file_path": file, "content": content}})
 }
 
 func removeLine(callID, value string) {

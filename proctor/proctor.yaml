@@ -1,6 +1,16 @@
 version: 2
 project: software-factory
 manifest: manifest.yaml
+requires:
+  proctor: ">=0.7.0"
+  features: [app_logs, app_logs.logfmt, approved_logs, cleanup, cleanup.eventually, cleanup.unless_passed, docker, drivers.restart, environment, environment.name, environment.prepare, exe09.related_guard, exe09.waivers_guard_nothing, exe11.fact_paths, http.body_base64, http.body_fill, http.body_fill_fast, http.cookies, http.destructive, http.reads, http.set_cookies, http.shows, http.stream, http.virtual_hosts, instance.values, invariants, manifest.groups, manifest.place, matchers.differs, matchers.excludes, matchers.matches, matchers.matches_numbers, matchers.overflow, mutants.validate_edits, mutate, mutate.env_file, mutate.scenarios_selection, policy_from, relations, report.always, run.instances, save.capture, save.secret, step.timeout, tables.covers, time14.accumulates, transcripts, waive.rows]
+environment:
+  name: sf-proctor
+  prepare: env/prepare.sh
+  up: env/up.sh
+  down: env/down.sh
+  instances: { max: 3 }
+  parallel_safe: true
 dimensions: dimensions.yaml
 drivers:
   http:
@@ -8,15 +18,15 @@ drivers:
     policy:
       reads:
         - { method: POST, path: /api/agent-report }
-        - { method: POST, path: /api/audit, shows: [/api/dispatch, /api/limits, /api/packs, /api/remove-session, /api/stop-session, /api/verify] }
+        - { method: POST, path: /api/audit, shows: [/api/dispatch, /api/limits, /api/packs, /api/push-answer, /api/remove-session, /api/stop-session, /api/verify] }
         - { method: POST, path: /api/backup, shows: [/api/import] }
         - { method: POST, path: /api/changes, shows: [/api/dispatch, /api/message, /api/viewed] }
         - { method: POST, path: /api/docs }
         - { method: POST, path: /api/file, shows: [/api/message] }
         - { method: POST, path: /api/file-check, shows: [/api/message] }
-        - { method: POST, path: /api/gate, shows: [/api/approve-plan, /api/approve-requirements, /api/dispatch, /api/lock-tests, /api/packs, /api/remove-session, /api/size] }
+        - { method: POST, path: /api/gate, shows: [/api/approve-plan, /api/approve-requirements, /api/dispatch, /api/lock-tests, /api/packs, /api/remove-session, /api/review, /api/size] }
         - { method: POST, path: /api/metrics }
-        - { method: POST, path: /api/projects, shows: [/api/add-repo, /api/remove-repo, /api/save-token, /api/session] }
+        - { method: POST, path: /api/projects, shows: [/api/add-repo, /api/project, /api/remove-repo, /api/save-token, /api/session] }
         - { method: POST, path: /api/review-reply }
         - { method: POST, path: /api/screenshot }
         - { method: POST, path: /api/screenshots, shows: [/api/dispatch] }
@@ -25,23 +35,41 @@ drivers:
         - { method: POST, path: /api/packs }
         - { method: POST, path: /api/remove-repo }
         - { method: POST, path: /api/remove-session }
+      shows:
+        - { host: "{}.localhost", path: /.sf-preview, acts: [/api/preview] }
       max_body_bytes: 268435457
   http_misdirected:
+    official: http
+    policy_from: http
+  http_preview:
+    official: http
+    policy_from: http
+  http_preview_dot:
+    official: http
+    policy_from: http
+  http_preview_upper:
     official: http
     policy_from: http
   docker:
     official: docker
     policy:
       scope:
-        - { label: com.docker.compose.project, value: sf-proctor }
-        - { label: dev.software-factory.stack, value: sf-proctor }
+        - { label: com.docker.compose.project, value: "${instance.name}" }
+        - { label: dev.software-factory.stack, value: "${instance.name}" }
 relations:
   - act: { driver: http, target: /api/wake }
     shows:
-      - { driver: docker, target: "container/sf-proctor-box-{}" }
+      - { driver: docker, target: "container/{}-box-{}" }
   - act: { driver: http, target: /api/verify }
     shows:
-      - { driver: docker, target: "container/sf-proctor-verify-{}" }
+      - { driver: docker, target: "container/{}-verify-{}" }
+invariants:
+  - id: no-session-left
+    do: docker.volumes
+    with: { labels: { dev.software-factory.stack: "${instance.name}" }, has_labels: [dev.software-factory.box] }
+    eventually: { within: 5s, every: 1s }
+    expect:
+      equal: { "$.count": 0 }
 identities:
   page:
     type: bearer
@@ -68,7 +96,7 @@ mutation:
   mutants: mutants.yaml
   up: env/mutant-up.sh
   down: env/mutant-down.sh
-  binding: /tmp/sf-proctor/binding.yaml
+  binding: "/tmp/${instance.name}/binding.yaml"
 transcripts:
   max_bytes: 524288
   scrub:

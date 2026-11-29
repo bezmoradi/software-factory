@@ -2,7 +2,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { check, fallback } from './check.ts'
 import type { Checked } from './check.ts'
-import { agentTurn, autoModeOff, callFacts, clip, describe, endFacts, fullCall, outcome, spent, summarize, visible } from './show.ts'
+import { agentTurn, autoModeOff, callFacts, clip, describe, distinctUpdates, endFacts, fullCall, outcome, spent, summarize, visible } from './show.ts'
 import type { Update } from './show.ts'
 import { engine, link, parsed, socketPath } from './transport.ts'
 import { SESSION_FILE, keptOf, ranName, workflowReport } from './workflow.ts'
@@ -121,16 +121,18 @@ const HELPER_UNMADE = "Software Factory couldn't make this helper's copy: its en
 const HELPER_KEPT = "Software Factory couldn't remove this helper's copy: its engine didn't answer in time. Software Factory removes a helper's copy once its branch is merged into yours and the copy is clean."
 const HELPER_CONTEXT = "A helper agent you start with worktree isolation gets its own copy of the project in this session's helpers folder, /workspace/s/<box>/helpers/h-<name>, on the branch helper/<name>, made by Software Factory from your branch's current commit. Its work counts only once you merge that branch into your branch in your own worktree, where the gate checks it as any of your commits; only your branch is ever pushed. Software Factory removes a helper's copy and its branch once the branch is merged into yours and the copy has nothing uncommitted, and gives a session at most 8 copies at once."
 const SESSION_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+const SHOTS_FOLDER = /^\/[A-Za-z0-9._/-]{1,400}\/screenshots\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/$/
 const TASK_ID = /^[\x21-\x7e]{1,200}$/
 const TASK_KINDS: Record<string, string> = { shell: 'shell', monitor: 'monitor', workflow: 'workflow' }
 const MAX_TASKS = 64
 
 async function screenshotContext($: EngineInterface): Promise<string> {
+  const folder = (await $.env.get('SF_SCREENSHOTS').catch(() => undefined)) ?? ''
+  const named = SHOTS_FOLDER.exec(folder)?.[1] ?? ''
+  if (!named || folder.split('/').includes('..')) return ''
   const id = sid || await $.session.id().catch(() => '')
-  const dir = cwd || await $.session.cwd().catch(() => '')
-  if (!SESSION_ID.test(id)) return ''
-  const workspace = /^(\/[A-Za-z0-9._/-]+)\/(?:worktrees\/sf-[0-9a-f]{8}|helpers\/h-[a-z0-9][a-z0-9-]{0,55})$/.exec(dir)?.[1] ?? '/workspace'
-  return `Chromium is at /usr/bin/chromium, to take screenshots and check pages headless (chromium --headless --screenshot=<file> <url> takes one). To show the person a screenshot, save it as a PNG file (or JPEG or GIF) of at most 10 MiB and 8,192 pixels a side in $SF_SCREENSHOTS, ${workspace}/screenshots/${id}/, creating that folder if needed, and never in the worktree, so it isn't committed; it appears under Screenshots above the conversation on Software Factory's page, and the folder is deleted with the session. Open each screenshot you take and look at it, to check it shows what you meant.`
+  const other = SESSION_ID.test(id) && id !== named ? ` The folder's name is the id Software Factory gave this session's folders, not this Claude Code session's id (${id}): it is the right folder, so keep screenshots in it and never move them elsewhere.` : ''
+  return `Chromium is at /usr/bin/chromium, to take screenshots and check pages headless (chromium --headless --screenshot=<file> <url> takes one). To show the person a screenshot, save it as a PNG file (or JPEG or GIF) of at most 10 MiB and 8,192 pixels a side in $SF_SCREENSHOTS, ${folder}, creating that folder if needed, and never in the worktree, so it isn't committed; it appears under Screenshots above the conversation on Software Factory's page, and the folder is deleted with the session.${other} Open each screenshot you take and look at it, to check it shows what you meant.`
 }
 
 const forgeTools = new Map<string, string>()
@@ -1319,8 +1321,8 @@ export const register: Register = on => {
     const checked = plan ? null : await checkFor($, tool, input)
     const irreversible = !!checked?.irreversible
     const guarded = !!checked?.guarded
-    const updates = irreversible || guarded ? [] : (e.permission_suggestions ?? [])
-    const words = updates.map(u => describe(u as Update))
+    const updates = irreversible || guarded ? [] : distinctUpdates(e.permission_suggestions ?? [])
+    const words = [...new Set(updates.map(u => describe(u as Update)))]
     const risky = updates.some(u => u.type === 'setMode' && u.mode === 'bypassPermissions')
     const always = !risky && updates.length && words.every(Boolean) ? `Yes, and ${words.join(' and ')}` : ''
     const auto = !irreversible && tool === 'Bash' && (e.permission_mode === 'default' || e.permission_mode === 'acceptEdits') && !updates.some(u => u.type === 'setMode') && !autoModeOff(await settingsNow($))

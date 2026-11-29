@@ -176,6 +176,18 @@ func riskFor(a accessTarget, scope, expires, project string) AccessRisk {
 		}
 	case a.cred == "" && len(a.lans) == 0 && len(r.Says) > 0:
 		r.Says[0] += " Anything sent there leaves this computer."
+		if a.port == 0 && downloadHost(a.host) {
+			r.Says = append(r.Says, a.host+" only serves files for download, so what the agent sends there reaches only the people who run it.")
+			break
+		}
+		if r.Level == RiskLow {
+			r.Level = RiskMedium
+		}
+		unknown := "Software Factory doesn't know what " + a.what() + " accepts"
+		if strings.HasPrefix(a.host, ".") {
+			unknown = "Software Factory doesn't know what those names accept"
+		}
+		r.Says = append(r.Says, unknown+", so anything the agent reads, your code included, could be sent there.")
 	}
 	if scope == GrantProject && expires == "never" {
 		r.Level = RiskHigh

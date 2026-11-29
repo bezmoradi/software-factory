@@ -91,7 +91,7 @@ func boundReason(s string) string {
 }
 
 func (e AuditEntry) masked() AuditEntry {
-	e.Reason, e.PersonReason, e.Path = maskCut(boundReason(e.Reason)), maskCut(e.PersonReason), maskSecrets(e.Path)
+	e.Reason, e.PersonReason, e.Title, e.Path = maskCut(boundReason(e.Reason)), maskCut(e.PersonReason), maskCut(e.Title), maskSecrets(e.Path)
 	if e.Missing != nil {
 		bounded := boundItems(e.Missing)
 		missing := make([]string, len(bounded))
@@ -104,7 +104,7 @@ func (e AuditEntry) masked() AuditEntry {
 }
 
 func ProjectLevelAudit(kind string) bool {
-	return slices.Contains([]string{AuditReviewerAgent, AuditPack, AuditApproveTeam, AuditForgetTeam, AuditApproveStartup, AuditAccess}, kind)
+	return slices.Contains([]string{AuditReviewerAgent, AuditPack, AuditApproveTeam, AuditForgetTeam, AuditApproveStartup, AuditAccess, AuditDocker}, kind)
 }
 
 type AuditReader interface {

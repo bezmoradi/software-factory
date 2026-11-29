@@ -378,6 +378,9 @@ func (a Archive) transform(in, out string, report *session.ImportReport) error {
 			}
 		case name == reviewsFile:
 			err = displayReviews(in, shown)
+			if err == nil {
+				err = carriedBlocks(in, out)
+			}
 		case name == lessonsFile:
 			err = lessonsShown(in, out, report)
 		case row.class == classDisplay:
@@ -402,9 +405,42 @@ func (a Archive) transform(in, out string, report *session.ImportReport) error {
 		}
 	}
 	if !slices.Contains(staged(in), reviewsFile) && slices.Contains(staged(filepath.Join(in, importedFolder)), reviewsFile) {
-		return displayReviews(in, shown)
+		if err := displayReviews(in, shown); err != nil {
+			return err
+		}
+		return carriedBlocks(in, out)
 	}
 	return nil
+}
+
+func carriedBlocks(in, out string) error {
+	var list []session.ReviewEntry
+	lost := session.ReviewsLost{}
+	for _, dir := range []string{filepath.Join(in, importedFolder), in} {
+		got, err := Reviews{Dir: dir}.Load()
+		if err != nil {
+			return err
+		}
+		l, err := Reviews{Dir: dir}.Lost()
+		if err != nil {
+			return err
+		}
+		if l.Blocks > 0 && (lost.Blocks == 0 || l.Since.Before(lost.Since)) {
+			lost.Since = l.Since
+		}
+		lost.Blocks += l.Blocks
+		list = append(list, got...)
+	}
+	blocks := session.ImportedBlocks(list)
+	if len(blocks) == 0 && lost.Blocks == 0 {
+		return nil
+	}
+	if lost.Blocks > 0 {
+		if err := write(out, reviewsFile, reviewsJSON{Version: reviewsVersion, Lost: &lostJSON{Blocks: lost.Blocks, Since: lost.Since}, Reviews: []reviewJSON{}}); err != nil {
+			return err
+		}
+	}
+	return Reviews{Dir: out}.Save(blocks)
 }
 
 func historyOnly(in, out string, report *session.ImportReport) error {
@@ -438,15 +474,18 @@ func workOff(in, out string, report *session.ImportReport) error {
 		if p.PRComment {
 			report.Off = append(report.Off, name+": the comment on the pull request after each push is off")
 		}
+		if p.Docker {
+			report.Off = append(report.Off, name+": Docker in its sessions is off; turn it on again to accept its risk")
+		}
 		if depthJSONOf(p.Depth) != nil {
 			report.Off = append(report.Off, name+": added reviewers and deeper review of big changes are off; set them again to turn them on")
 		}
-		p.Findings, p.PRComment, p.Depth = false, false, workflow.Depth{}
+		p.Findings, p.PRComment, p.Docker, p.Depth = false, false, false, workflow.Depth{}
 		st.Projects[name] = p
 	}
 	for i := range st.Removed {
 		p := &st.Removed[i].Data
-		p.Findings, p.PRComment, p.Depth = false, false, workflow.Depth{}
+		p.Findings, p.PRComment, p.Docker, p.Depth = false, false, false, workflow.Depth{}
 	}
 	approvals := 0
 	for sid, w := range st.Sessions {

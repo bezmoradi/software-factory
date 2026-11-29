@@ -50,6 +50,18 @@ var uploadHosts = []string{
 	"amazonaws.com", "blob.core.windows.net", "storage.googleapis.com", "pkg.dev", "azurecr.io",
 }
 
+var downloadHosts = []string{
+	"production.cloudfront.docker.com",
+	"files.pythonhosted.org",
+	"static.crates.io", "index.crates.io",
+	"repo.maven.apache.org", "repo1.maven.org",
+	"deb.debian.org", "security.debian.org", "archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com", "dl-cdn.alpinelinux.org",
+}
+
+func downloadHost(entry string) bool {
+	return slices.Contains(downloadHosts, entry)
+}
+
 var claudeVendorDomains = []string{"anthropic.com", "claude.ai", "claude.com", "statsig.com", "statsigapi.net", "sentry.io", "datadoghq.com"}
 
 func ClaudeVendorHost(entry string) bool {
@@ -60,6 +72,51 @@ func ClaudeVendorHost(entry string) bool {
 		}
 	}
 	return false
+}
+
+var awsDomains = []string{"amazonaws.com", "amazonaws.com.cn"}
+
+func modelAPIHost(entry string) bool {
+	bare, wild := strings.CutPrefix(entry, ".")
+	labels := strings.Split(bare, ".")
+	if bare == "googleapis.com" {
+		return wild
+	}
+	if strings.HasSuffix(bare, ".googleapis.com") {
+		return slices.ContainsFunc(labels, func(l string) bool { return l == "aiplatform" || strings.HasSuffix(l, "-aiplatform") })
+	}
+	for _, d := range awsDomains {
+		front, ok := strings.CutSuffix(bare, d)
+		if !ok || front != "" && !strings.HasSuffix(front, ".") {
+			continue
+		}
+		parts := strings.Split(strings.TrimSuffix(front, "."), ".")
+		if front == "" {
+			parts = nil
+		}
+		for i, l := range parts {
+			if (l == "bedrock" || strings.HasPrefix(l, "bedrock-")) && i+1 < len(parts) && awsRegion.MatchString(parts[i+1]) {
+				return true
+			}
+		}
+		return wild && !slices.ContainsFunc(parts, func(l string) bool { return l != "vpce" && !awsRegion.MatchString(l) })
+	}
+	return false
+}
+
+func (g *Grants) gateway() string {
+	gw, _ := g.cfg.Allow.GatewayHost()
+	return gw
+}
+
+func modelRefusal(host, gw string) error {
+	if modelAPIHost(host) {
+		return conflict("model credential", withName("", host, " reaches a model."))
+	}
+	if gw != "" && (host == gw || EntryCovers(host, gw)) {
+		return conflict("model credential", withName("", host, " reaches the LLM gateway."))
+	}
+	return nil
 }
 
 var pypiHosts = []string{"pypi.org", "upload.pypi.org", "test.pypi.org", "files.pythonhosted.org"}

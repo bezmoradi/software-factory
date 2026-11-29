@@ -142,7 +142,7 @@ export function openAccess(post: Post, sid: string, openNetwork: () => void, ope
         }
         return a
       },
-      savePreset: choice => openSavePreset(post, { sid, ...what, scope: choice.scope, expires: choice.expires, confirmed: choice.confirmed }),
+      savePreset: (choice, risk) => openSavePreset(post, { sid, ...what, scope: choice.scope, expires: choice.expires, confirmed: choice.confirmed }, risk),
       done: a => {
         checked = null
         hostInput.value = ''

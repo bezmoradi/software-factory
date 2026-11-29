@@ -71,7 +71,7 @@ func (p *Pushes) checkedOf(sid string, t PushTarget, head string, required []wor
 	}
 	merged := map[review.Key]ReviewEntry{}
 	for k, e := range entries {
-		if k.Commit != head || k.Branch != t.Branch {
+		if k.Commit != head || k.Branch != t.Branch && !blockStays(e) {
 			continue
 		}
 		if r, ok := records[k]; ok {
@@ -83,7 +83,9 @@ func (p *Pushes) checkedOf(sid string, t PushTarget, head string, required []wor
 	runs := map[string]int{}
 	for k, e := range merged {
 		kept[k] = e.Record
-		runs[k.Agent] = max(runs[k.Agent], k.Number())
+		if k.Branch == t.Branch {
+			runs[k.Agent] = max(runs[k.Agent], k.Number())
+		}
 	}
 	seen := map[string]bool{}
 	for _, q := range required {
@@ -95,7 +97,7 @@ func (p *Pushes) checkedOf(sid string, t PushTarget, head string, required []wor
 	}
 	var others []workflow.Requirement
 	for k, e := range merged {
-		if seen[k.Agent] {
+		if seen[k.Agent] || k.Branch != t.Branch {
 			continue
 		}
 		seen[k.Agent] = true
@@ -185,7 +187,7 @@ func (v *Verifier) CommitRuns(sid, commit string, at time.Time) []VerifyRun {
 	if !ok {
 		return nil
 	}
-	id, _, known := v.project(t.Name)
+	id, cmds, known := v.project(t.Name)
 	if !known {
 		return nil
 	}
@@ -196,6 +198,9 @@ func (v *Verifier) CommitRuns(sid, commit string, at time.Time) []VerifyRun {
 		for _, r := range slices.Backward(v.runs) {
 			if r.Project == id && r.Commit == commit && r.Kind == kind && !r.Started.After(at) {
 				out = append(out, r)
+				if f, kept := v.failedLocked(id, commit, kind, cmds); kept && f.ID != r.ID && !f.Started.After(at) {
+					out = append(out, f)
+				}
 				break
 			}
 		}

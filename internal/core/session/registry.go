@@ -72,6 +72,7 @@ type Admission struct {
 	Branch    string
 	Doubled   bool
 	Docs      string
+	Docker    bool
 }
 
 type Registration struct {
@@ -149,8 +150,10 @@ type Info struct {
 	Queued          int
 	Unbacked        []TurnMarks
 	StopReason      string
+	Acting          bool
 	OutOfMemory     bool
 	MemoryLimit     int64
+	Docker          bool
 	Uncommitted     *Uncommitted
 	Overlaps        []Overlap
 	Checks          []AgentCheck
@@ -207,6 +210,7 @@ type checker struct {
 type admitted struct {
 	Admission
 	running      bool
+	acting       bool
 	waitSignIn   bool
 	homeHeld     bool
 	observations []level.Observation
@@ -500,7 +504,7 @@ func (r *Registry) Register(g Registration) (Registered, error) {
 	if g.GateKnown {
 		r.lastGate[g.SID] = g.Controlled || g.Restored
 	}
-	r.lastMode[g.SID] = mode
+	r.modeSeen(g.SID, mode)
 	open := map[string]bool{}
 	for i, raw := range g.Cards {
 		if i >= MaxRegisterCards {
@@ -759,7 +763,7 @@ func (r *Registry) apply(c *conn, kind string, ev map[string]any, now time.Time)
 	case "mode":
 		if mode, ok := ev["mode"].(string); ok {
 			c.mode = clip(mode, 40)
-			r.lastMode[c.sid] = c.mode
+			r.modeSeen(c.sid, c.mode)
 			return true
 		}
 	case "control":
@@ -912,6 +916,15 @@ func (r *Registry) WaitSignIn(sid string, on bool) {
 	}
 }
 
+func (r *Registry) Acting(sid string, on bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if a := r.admitted[sid]; a != nil && a.acting != on {
+		a.acting = on
+		r.announce(r.now())
+	}
+}
+
 func (r *Registry) HoldHome(sid string, on bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -953,7 +966,7 @@ func (r *Registry) forget(sid string, docs bool) {
 		return
 	}
 	box := r.admitted[sid].Box
-	folder := cmp.Or(r.admitted[sid].Docs, sid)
+	folder := r.admitted[sid].docsFolder(sid)
 	delete(r.admitted, sid)
 	r.dropCheckers(func(c checker) bool { return c.sid == sid })
 	for key, c := range r.conns {
@@ -981,9 +994,9 @@ func (r *Registry) forget(sid string, docs bool) {
 	delete(r.states, sid)
 	delete(r.uploads.noImage, sid)
 	r.dropUploads(sid)
-	r.dropScreenshots(box, sid)
 	if docs {
 		r.dropDocs(box, folder)
+		r.dropScreenshots(box, folder)
 	}
 	r.announce(r.now())
 	go r.halt.forget(sid)
@@ -1318,6 +1331,8 @@ func (r *Registry) info(sid string, now time.Time) Info {
 		info.Lineage = a.Lineage
 		info.Box, info.SignInWait, info.Branch, info.Doubled = a.Box, a.waitSignIn && !a.running, a.Branch, a.Doubled
 		info.HomeHeld = a.homeHeld && !a.running
+		info.Acting = a.acting
+		info.Docker = a.Docker && a.running
 		if a.SignIn != nil {
 			v := *a.SignIn
 			info.SignIn = &v

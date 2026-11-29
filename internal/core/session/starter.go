@@ -175,6 +175,7 @@ type Dispatcher struct {
 	checks     checks
 	reg        *Registry
 	mu         sync.Mutex
+	actingMu   sync.Mutex
 	runs       map[string]*run
 	started    time.Time
 	woken      time.Time
@@ -401,6 +402,12 @@ func (d *Dispatcher) launch(ctx context.Context, r *run, q Dispatch, kept *bool)
 		*kept = d.holdForAnswer(r, q, err)
 		return Started{}, err
 	}
+	if err := d.startDocker(ctx, r); err != nil {
+		d.mu.Lock()
+		d.started = time.Time{}
+		d.mu.Unlock()
+		return Started{}, err
+	}
 	d.homeBaseline(ctx, r)
 	d.reservePorts(r)
 	var err error
@@ -469,7 +476,7 @@ func (d *Dispatcher) admission(r *run, control bool) Admission {
 		signIn = &s
 	}
 	return Admission{ID: r.id, Name: name, Kind: "background", Agent: r.spec.ID, Cwd: r.cwd, Project: r.repo, StartedAt: d.reg.now(), Control: control, SignIn: signIn,
-		Lineage: lineageOf(r), Box: r.box, Branch: r.branch, Doubled: r.doubled, Docs: r.docsID()}
+		Lineage: lineageOf(r), Box: r.box, Branch: r.branch, Doubled: r.doubled, Docs: r.docsID(), Docker: d.dockerBox(r.box)}
 }
 
 func (r *run) docsID() string {
@@ -529,7 +536,7 @@ func (d *Dispatcher) startClaude(ctx context.Context, r *run, model string) erro
 	pending.sid = sid
 	d.reg.Admit(sid, launched(d.admission(&pending, true)))
 	d.observeStart(sid, r.check)
-	d.reg.makeScreenshots(sid)
+	d.reg.makeScreenshots(r.docs, r.box)
 	d.reg.makeDocs(r.docs, r.box)
 	d.reg.makeScratch(r.docs, r.box)
 	res, err := d.host(r).Run(ctx, Command{Argv: argv, Dir: r.cwd, Pass: r.spec.Pass, Timeout: claudeRun})
@@ -653,7 +660,7 @@ func (d *Dispatcher) mcpFor(b *bridge, spec AgentSpec, box string) *MCPServer {
 		env["SF_PLUGIN_SOCKET"] = d.cfg.PluginSocket
 	}
 	if folder := ScreenshotFolder(BoxFolder(d.cfg.Workspace, box), b.sid); folder != "" {
-		d.reg.makeScreenshots(b.sid)
+		d.reg.makeScreenshots(b.sid, box)
 		env[ScreenshotsVariable] = folder
 	}
 	if folder := DocsFolder(BoxFolder(d.cfg.Workspace, box), b.sid); folder != "" {
@@ -750,6 +757,15 @@ func (d *Dispatcher) ended(r *run, b *bridge, p Process, byEngine bool) {
 }
 
 func (d *Dispatcher) claim(sid string) (*run, error) {
+	r, err := d.take(sid)
+	if err != nil {
+		return nil, err
+	}
+	d.showActing(r)
+	return r, nil
+}
+
+func (d *Dispatcher) take(sid string) (*run, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	r := d.runs[sid]
@@ -757,7 +773,7 @@ func (d *Dispatcher) claim(sid string) (*run, error) {
 		return nil, conflict("not started here", "Only a session this engine started can be stopped, woken or deleted from here.")
 	}
 	if r.busy {
-		return nil, limited("busy", "Wait for the last action on this session to finish.")
+		return nil, limited("busy", saidLastAction)
 	}
 	r.busy = true
 	return r, nil
@@ -767,6 +783,16 @@ func (d *Dispatcher) release(r *run) {
 	d.mu.Lock()
 	r.busy = false
 	d.mu.Unlock()
+	d.showActing(r)
+}
+
+func (d *Dispatcher) showActing(r *run) {
+	d.actingMu.Lock()
+	defer d.actingMu.Unlock()
+	d.mu.Lock()
+	on := r.busy
+	d.mu.Unlock()
+	d.reg.Acting(r.sid, on)
 }
 
 func (d *Dispatcher) Stop(ctx context.Context, sid string) error {
@@ -788,7 +814,7 @@ func (d *Dispatcher) stopAs(ctx context.Context, sid, by, why string) error {
 	if !d.liveBox(r.box) {
 		err := d.stopGone(sid, r)
 		if err == nil {
-			d.lifecycle(ctx, AuditSessionStop, r, by, ResultStopped, stopReason(why, "its container wasn't running"))
+			d.lifecycle(ctx, AuditSessionStop, r, by, ResultStopped, stopReason(why, d.stopListed(ctx, r.box).unrouted()))
 		}
 		return err
 	}
@@ -799,13 +825,20 @@ func (d *Dispatcher) stopAs(ctx context.Context, sid, by, why string) error {
 	}
 	d.waitStopped(r)
 	live := d.liveBox(r.box)
-	d.stopBox(ctx, r.box)
+	left := d.stopListed(ctx, r.box).left
 	d.reg.WaitSignIn(sid, false)
 	if err != nil && live {
-		d.lifecycle(ctx, AuditSessionStop, r, by, ResultStopped, stopReason(why, "the agent had already stopped; its container was stopped"))
+		said := "the agent had already stopped; its container was stopped"
+		if left != "" {
+			said = "the agent had already stopped; " + left
+		}
+		d.lifecycle(ctx, AuditSessionStop, r, by, ResultStopped, stopReason(why, said))
 		return nil
 	}
 	if err == nil {
+		if left != "" {
+			why = stopReason(why, left)
+		}
 		d.lifecycle(ctx, AuditSessionStop, r, by, ResultStopped, why)
 	}
 	return err
@@ -906,6 +939,7 @@ func (d *Dispatcher) wakeFor(ctx context.Context, sid string, consent Consent, b
 	if err := d.claimWake(); err != nil {
 		return err
 	}
+	d.setOffer(r, nil)
 	d.gateBox(r)
 	d.mu.Lock()
 	waiting := !r.waitAt.IsZero() && d.reg.now().Sub(r.waitAt) < PendingBoxFor
@@ -913,7 +947,7 @@ func (d *Dispatcher) wakeFor(ctx context.Context, sid string, consent Consent, b
 	if !waiting && d.liveBox(r.box) {
 		d.stopBox(ctx, r.box)
 	}
-	if err := d.wakeBox(ctx, r.box); err != nil {
+	if err := d.wakeBox(ctx, r.repo, r.box); err != nil {
 		d.mu.Lock()
 		d.woken = time.Time{}
 		d.mu.Unlock()
@@ -991,13 +1025,16 @@ func (d *Dispatcher) wakeFor(ctx context.Context, sid string, consent Consent, b
 	d.mu.Lock()
 	r.homeClear, r.waitAt = false, time.Time{}
 	d.mu.Unlock()
+	if err := d.startDocker(ctx, r); err != nil {
+		return err
+	}
 	if d.cfg.Work != nil && !d.cfg.Work.Has(sid) {
 		d.cfg.Work.Begin(sid, r.repo, r.typ)
 	}
 	if r.spec.Method == MethodPlugin {
 		d.reg.makeDocs(r.docsID(), r.box)
 		d.reg.makeScratch(r.docsID(), r.box)
-		d.reg.makeScreenshots(sid)
+		d.reg.makeScreenshots(r.docsID(), r.box)
 		res, err := d.host(r).Run(ctx, Command{Argv: d.claude("respawn", r.id), Dir: r.cwd, Pass: r.spec.Pass, Timeout: claudeRun})
 		if err != nil {
 			return conflict("claude", hostMessage(err))
@@ -1082,7 +1119,7 @@ func (d *Dispatcher) Remove(ctx context.Context, sid string, given *Offer) (*Off
 		return nil, conflict("offer", "That choice is no longer the one offered. Try Delete again.")
 	}
 	boxGone, woken, dropped := false, false, false
-	if err := d.wakeBox(ctx, r.box); err != nil {
+	if err := d.wakeForGit(ctx, r.box); err != nil {
 		var e *Error
 		if !errors.As(err, &e) || e.Reason != "box unknown" {
 			return nil, err
@@ -1154,7 +1191,12 @@ func (d *Dispatcher) Remove(ctx context.Context, sid string, given *Offer) (*Off
 			d.setOffer(r, o)
 			return o, conflict("dirty", "The worktree "+r.name+" has changes that aren't committed. Choose to delete it anyway to discard them; the branch "+r.branch+" goes with the session's container, apart from what was pushed.")
 		}
-		shared.For(ctx, d.cfg.Logger).Warn("delete", "event", "worktree-not-removed", "worktree", r.name)
+		shared.For(ctx, d.cfg.Logger).Warn("delete", "event", "worktree-not-removed", "worktree", r.name, "forced", force)
+		if !force {
+			o := &Offer{Flag: "worktree", Value: r.name}
+			d.setOffer(r, o)
+			return o, conflict("unchecked", "The session's container couldn't remove the worktree "+r.name+" ("+clip(hostMessage(err), 200)+"), so what is left in it wasn't checked for changes that aren't committed. Choose to delete it anyway to discard whatever it holds; the branch "+r.branch+" goes with the session's container, apart from what was pushed.")
+		}
 	}
 	d.mu.Lock()
 	folder := r.aside

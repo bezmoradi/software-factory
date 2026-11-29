@@ -279,9 +279,12 @@ func recapText(e AuditEntry) (string, string) {
 	case AuditAllowCommit:
 		return "exception", "You allowed flagged " + c + "."
 	case string(ForgeIssue), string(ForgePull):
-		what := "An issue"
+		what, named := "An issue", "Issue"
 		if e.Kind == string(ForgePull) {
-			what = "A pull request"
+			what, named = "A pull request", "Pull request"
+		}
+		if e.Number > 0 {
+			what = named + " #" + strconv.Itoa(e.Number)
 		}
 		switch e.Result {
 		case ForgeOpened:

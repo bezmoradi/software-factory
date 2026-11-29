@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -19,13 +20,11 @@ func (r *Reviews) reviewWith(ctx context.Context, t ReviewTarget, e ReviewEntry,
 func (r *Reviews) reviewAs(ctx context.Context, e ReviewEntry, dir, plugin, prompt string, m ModelChoice, progress func(RunProgress)) (ReviewEntry, string) {
 	e.RunModel, e.RunEffort = m.Model, m.Effort
 	argv := ReviewArgvWith(r.cfg.Command, plugin, e.Key.Agent, prompt, m)
-	rctx, cancel := context.WithTimeout(ctx, r.cfg.Timeout+reviewSlack)
-	defer cancel()
-	res, err := r.reviewerRun(rctx, Command{Argv: argv, Dir: dir, Pass: []string{"DISABLE_AUTOUPDATER"}, Timeout: r.cfg.Timeout}, progress)
+	res, err := r.reviewerRun(ctx, Command{Argv: argv, Dir: dir, Pass: []string{"DISABLE_AUTOUPDATER"}, Timeout: r.cfg.Timeout, Backstop: r.cfg.Timeout + reviewSlack}, progress)
 	switch {
 	case err != nil && ctx.Err() != nil:
 		return r.failed(e, stopped), "engine-stopped"
-	case err != nil && rctx.Err() != nil:
+	case errors.Is(err, ErrBackstop):
 		return r.failed(e, timedOut(r.cfg.Timeout)), "timeout"
 	case err != nil:
 		why, kind := reviewHostProblem(err)
@@ -68,8 +67,9 @@ func (r *Reviews) reviewAs(ctx context.Context, e ReviewEntry, dir, plugin, prom
 	e.Record.Verdict = v.Verdict
 	e.Record.Channel = v.Channel
 	kind := ""
+	aside, asideWhy := passSetAside(rule, v.State, out.text)
 	if v.State == review.Unknown {
-		e.Reason = "its reply had no verdict the engine recognizes"
+		e.Reason = "its reply didn't end with a verdict line the engine reads, so it counts as no verdict"
 		if strings.HasSuffix(e.Record.Provider, review.PackProviderSuffix) && v.Channel == "" {
 			e.Reason = PackNoVerdict
 		}
@@ -96,19 +96,37 @@ func (r *Reviews) reviewAs(ctx context.Context, e ReviewEntry, dir, plugin, prom
 		e.Record.State, e.Record.Channel = review.Unknown, review.Shallow
 		e.Reason = "it passed in one turn without reading a file, so it counts as no verdict"
 		kind = "shallow"
-	case rule != nil && review.SevereFinding(out.text):
-		e.Record.State, e.Record.Channel = review.Unknown, review.SeverePass
-		e.Reason = "it passed, but its report lists a Critical or High finding, so it counts as no verdict"
-		kind = "severe-pass"
-	case review.SevereCount(out.text):
-		e.Record.State, e.Record.Channel = review.Unknown, review.SeverePass
-		e.Reason = "it passed, but its findings line counts a Critical, High or blocking finding, so it counts as no verdict"
-		kind = "severe-pass"
+	case aside != "":
+		e.Record.State, e.Record.Channel = review.Unknown, aside
+		e.Reason = asideWhy
+		kind = string(aside)
 	case out.turns < 0:
 		kind = "turns-unknown"
 	}
 	e.EndedAt = r.cfg.Now()
 	return e, kind
+}
+
+func passSetAside(rule *review.Rule, state review.State, text string) (review.Channel, string) {
+	if state != review.Pass {
+		return "", ""
+	}
+	if rule == nil {
+		switch {
+		case review.SevereFinding(text):
+			return review.SeverePass, "it passed, but its report lists a Critical or High finding, so it counts as no verdict"
+		case review.SevereCount(text):
+			return review.SeverePass, "it passed, but its findings line counts a Critical, High or blocking finding, so it counts as no verdict"
+		}
+		return "", ""
+	}
+	switch ch, why := review.TablePass(text); ch {
+	case review.SeverePass:
+		return ch, "it passed, but its report lists a Critical, High or blocking finding, so it counts as no verdict"
+	case review.Uncounted:
+		return ch, "it passed, but the engine couldn't count its findings: " + why + ", so it counts as no verdict"
+	}
+	return "", ""
 }
 
 const PackNoVerdict = "its reply ended without a Verdict: pass or Verdict: block line, which every pack's reviewer must write, so it counts as no verdict"

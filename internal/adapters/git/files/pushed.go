@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 
@@ -13,14 +14,20 @@ import (
 )
 
 const (
-	maxScanCommits = 1000
-	maxAttributes  = 1 << 20
+	maxScanCommits     = 1000
+	maxAttributes      = 1 << 20
+	maxHeadAttrRead    = 8 << 20
+	maxEarlierAttrRead = 8 << 20
+	maxEarlierFiles    = 16 << 20
+	earlierFileCost    = 160
+	earlierAttrCost    = 256
 )
 
 var _ session.PushContents = Reader{}
 
 func (Reader) Pushed(ctx context.Context, repoPath, base, head string, reviewed []string, budget int64) (session.PushedSet, error) {
 	return with(repoPath, func(r *repo) (session.PushedSet, error) {
+		r.trees = newScanTrees()
 		out := session.PushedSet{Complete: true, Attributes: map[string][]byte{}}
 		commits, err := newCommits(ctx, r, head, base)
 		if err != nil {
@@ -44,6 +51,8 @@ func (Reader) Pushed(ctx context.Context, repoPath, base, head string, reviewed 
 		}
 		seen := map[string]bool{}
 		dirs := map[string]bool{"": true}
+		heads := headAttributes{r: r, tree: hc.Tree, shas: map[string]string{}}
+		earlier := earlierFiles{left: maxEarlierFiles}
 		left := budget
 		for _, commit := range slices.Backward(commits) {
 			if err := ctx.Err(); err != nil {
@@ -61,9 +70,14 @@ func (Reader) Pushed(ctx context.Context, repoPath, base, head string, reviewed 
 			out.Commits = append(out.Commits, pc)
 		}
 		for _, c := range commits {
-			found, err := introduced(r, c)
+			found, err := introduced(ctx, r, c)
 			if err != nil {
 				return out, err
+			}
+			if c.SHA != head {
+				if err := earlier.add(r, c, found, &heads, &out.LFSCut); err != nil {
+					return out, err
+				}
 			}
 			for _, ch := range found {
 				key := ch.Path + "\x00" + ch.NewSHA + "\x00" + string(ch.NewMode)
@@ -101,35 +115,175 @@ func (Reader) Pushed(ctx context.Context, repoPath, base, head string, reviewed 
 				out.Files = append(out.Files, f)
 			}
 		}
-		for d := range dirs {
-			name := ".gitattributes"
-			if d != "" {
-				name = d + "/" + name
-			}
-			e, err := lookup(r.tree, hc.Tree, name)
+		headSHAs, err := heads.of(slices.Collect(maps.Keys(dirs)))
+		if err != nil {
+			return out, err
+		}
+		attrs := attributeReader{r: r, data: map[string][]byte{}, left: maxHeadAttrRead}
+		if out.Attributes, err = attrs.read(headSHAs, &out.LFSCut); err != nil {
+			return out, err
+		}
+		attrs.left = maxEarlierAttrRead
+		for _, own := range earlier.kept {
+			read, err := attrs.read(own.shas, &out.LFSCut)
 			if err != nil {
 				return out, err
 			}
-			if e == nil || (e.mode != push.ModeFile && e.mode != push.ModeExecutable) {
-				continue
-			}
-			data, err := r.blob(e.sha)
-			if err != nil {
-				return out, err
-			}
-			if len(data) > maxAttributes {
-				out.Complete = false
-				continue
-			}
-			out.Attributes[d] = data
+			out.Earlier = append(out.Earlier, session.PushedAttributes{Commit: own.commit, Files: own.files, Attributes: read})
 		}
 		return out, nil
 	})
 }
 
+type ownFiles struct {
+	commit string
+	shas   map[string]string
+	files  []session.PushedFile
+}
+
+type earlierFiles struct {
+	left int64
+	full bool
+	kept []ownFiles
+}
+
+func (e *earlierFiles) add(r *repo, c push.Commit, found []push.Change, heads *headAttributes, cut *bool) error {
+	if e.full || len(found) == 0 {
+		return nil
+	}
+	dirs := dirsOf(found)
+	shas, err := attributeFiles(r, c.Tree, dirs)
+	if err != nil {
+		return err
+	}
+	same, err := heads.same(dirs, shas)
+	if err != nil || same {
+		return err
+	}
+	var cost int64
+	for _, ch := range found {
+		cost += int64(len(ch.Path)) + earlierFileCost
+	}
+	for d := range shas {
+		cost += int64(len(d)) + earlierAttrCost
+	}
+	if cost > e.left {
+		e.full, *cut = true, true
+		return nil
+	}
+	e.left -= cost
+	files := make([]session.PushedFile, 0, len(found))
+	for _, ch := range found {
+		files = append(files, session.PushedFile{Path: ch.Path, SHA: ch.NewSHA, Mode: ch.NewMode})
+	}
+	e.kept = append(e.kept, ownFiles{commit: c.SHA, shas: shas, files: files})
+	return nil
+}
+
+type headAttributes struct {
+	r    *repo
+	tree string
+	shas map[string]string
+}
+
+func (h *headAttributes) sha(d string) (string, error) {
+	if sha, ok := h.shas[d]; ok {
+		return sha, nil
+	}
+	found, err := attributeFiles(h.r, h.tree, []string{d})
+	if err != nil {
+		return "", err
+	}
+	h.shas[d] = found[d]
+	return found[d], nil
+}
+
+func (h *headAttributes) same(dirs []string, shas map[string]string) (bool, error) {
+	for _, d := range dirs {
+		head, err := h.sha(d)
+		if err != nil || shas[d] != head {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func (h *headAttributes) of(dirs []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, d := range dirs {
+		sha, err := h.sha(d)
+		if err != nil {
+			return nil, err
+		}
+		if sha != "" {
+			out[d] = sha
+		}
+	}
+	return out, nil
+}
+
+func dirsOf(found []push.Change) []string {
+	dirs := map[string]bool{"": true}
+	for _, ch := range found {
+		for d := path.Dir(ch.Path); d != "." && d != "/" && !dirs[d]; d = path.Dir(d) {
+			dirs[d] = true
+		}
+	}
+	return slices.Collect(maps.Keys(dirs))
+}
+
+func attributeFiles(r *repo, tree string, dirs []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, d := range dirs {
+		name := ".gitattributes"
+		if d != "" {
+			name = d + "/" + name
+		}
+		e, err := r.trees.find(r, tree, name)
+		if err != nil {
+			return nil, err
+		}
+		if e != nil && (e.mode == push.ModeFile || e.mode == push.ModeExecutable) {
+			out[d] = e.sha
+		}
+	}
+	return out, nil
+}
+
+type attributeReader struct {
+	r    *repo
+	data map[string][]byte
+	left int64
+}
+
+func (a *attributeReader) read(shas map[string]string, cut *bool) (map[string][]byte, error) {
+	out := map[string][]byte{}
+	for d, sha := range shas {
+		data, ok := a.data[sha]
+		if !ok {
+			var err error
+			if data, err = a.r.blob(sha); err != nil {
+				return nil, err
+			}
+			if len(data) > maxAttributes {
+				*cut = true
+				continue
+			}
+		}
+		if int64(len(data)) > a.left {
+			*cut = true
+			continue
+		}
+		a.left -= int64(len(data))
+		a.data[sha] = data
+		out[d] = data
+	}
+	return out, nil
+}
+
 func heldIn(r *repo, trees []string, ch push.Change) (bool, error) {
 	for _, tree := range trees {
-		at, err := lookup(r.tree, tree, ch.Path)
+		at, err := r.trees.find(r, tree, ch.Path)
 		if err != nil {
 			return false, err
 		}
@@ -169,7 +323,9 @@ func newCommits(ctx context.Context, r *repo, head, base string) ([]push.Commit,
 	return out, nil
 }
 
-func introduced(r *repo, c push.Commit) ([]push.Change, error) {
+type pathSHA struct{ path, sha string }
+
+func introduced(ctx context.Context, r *repo, c push.Commit) ([]push.Change, error) {
 	parents := c.Parents
 	if len(parents) == 0 {
 		parents = []string{""}
@@ -178,14 +334,17 @@ func introduced(r *repo, c push.Commit) ([]push.Change, error) {
 	for i, p := range parents {
 		left := ""
 		if p != "" {
-			pc, err := r.commit(p)
+			tree, err := r.trees.parentTree(r, p)
 			if err != nil {
 				return nil, err
 			}
-			left = pc.Tree
+			left = tree
 		}
-		d := differ{r: r}
+		d := differ{ctx: ctx, r: r}
 		if err := d.trees(left, c.Tree, "", 0); err != nil {
+			return nil, err
+		}
+		if err := r.trees.spend(treeChangeWork * len(d.out)); err != nil {
 			return nil, err
 		}
 		var added []push.Change
@@ -198,9 +357,11 @@ func introduced(r *repo, c push.Commit) ([]push.Change, error) {
 			kept = added
 			continue
 		}
-		kept = slices.DeleteFunc(kept, func(k push.Change) bool {
-			return !slices.ContainsFunc(added, func(a push.Change) bool { return a.Path == k.Path && a.NewSHA == k.NewSHA })
-		})
+		also := make(map[pathSHA]bool, len(added))
+		for _, a := range added {
+			also[pathSHA{a.Path, a.NewSHA}] = true
+		}
+		kept = slices.DeleteFunc(kept, func(k push.Change) bool { return !also[pathSHA{k.Path, k.NewSHA}] })
 	}
 	return kept, nil
 }

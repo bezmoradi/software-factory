@@ -29,6 +29,7 @@ const (
 	Shallow    Channel = "shallow"
 	DeniedRead Channel = "denied-read"
 	SeverePass Channel = "severe-pass"
+	Uncounted  Channel = "uncounted"
 	Withheld   Channel = "withheld"
 	ShapedPass Channel = "verdict-shaped"
 )
@@ -198,38 +199,8 @@ func ReplyVerdict(r *Rule, answer string) Verdict {
 		return Verdict{State: stateOf(m[1]), Verdict: clip(shown, 200), Channel: Machine}
 	}
 	if r == nil {
-		for _, t := range slices.Backward(tail) {
-			if m := verdictLine.FindStringSubmatch(t); m != nil {
-				return Verdict{State: stateOf(m[1]), Verdict: clip(t, 200), Channel: Phrase}
-			}
-		}
-		return Verdict{State: Unknown}
-	}
-	read := func(l string) State {
-		if r.blocks(l) {
-			return Block
-		}
-		if r.passesAtStart(l) {
-			return Pass
-		}
-		return ""
-	}
-	for _, l := range lines {
-		if strings.HasPrefix(l, "/") {
-			continue
-		}
-		state := read(l)
-		if state == "" {
-			break
-		}
-		if len(machines) > 0 && State(machines[0]) != state {
-			return Verdict{State: Unknown, Channel: Conflict}
-		}
-		return Verdict{State: state, Verdict: clip(l, 200), Channel: Phrase}
-	}
-	for _, l := range lines {
-		if machineLine.MatchString(l) {
-			return Verdict{State: stateOf(machines[0]), Verdict: clip(l, 200), Channel: Machine}
+		if m := verdictLine.FindStringSubmatch(last); m != nil {
+			return Verdict{State: stateOf(m[1]), Verdict: clip(last, 200), Channel: Phrase}
 		}
 	}
 	return Verdict{State: Unknown}

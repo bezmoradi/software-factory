@@ -105,6 +105,19 @@ type portsJSON struct {
 	Env   bool `json:"env"`
 }
 
+type dockerJSON struct {
+	State    string   `json:"state"`
+	Restarts int      `json:"restarts"`
+	Said     saidJSON `json:"said"`
+}
+
+func dockerJSONOf(v *session.SessionDocker) *dockerJSON {
+	if v == nil {
+		return nil
+	}
+	return &dockerJSON{State: v.State, Restarts: v.Restarts, Said: saidJSONOf(v.Said)}
+}
+
 type sessionWorkJSON struct {
 	savedSaid
 	Agent    string           `json:"agent"`
@@ -113,6 +126,7 @@ type sessionWorkJSON struct {
 	Check    *commandRunJSON  `json:"check"`
 	Setup    *commandRunJSON  `json:"setup"`
 	Ports    *portsJSON       `json:"ports"`
+	Docker   *dockerJSON      `json:"docker,omitempty"`
 	HasCheck bool             `json:"hasCheck"`
 	HasSetup bool             `json:"hasSetup"`
 
@@ -266,6 +280,7 @@ func (s *Server) sessionWork(ctx context.Context, w http.ResponseWriter, op stri
 	}
 	answer := workJSONOf(v)
 	answer.savedSaid = said
+	answer.Docker = dockerJSONOf(s.work.Docker(ctx, sid))
 	send(w, http.StatusOK, answer)
 }
 

@@ -21,10 +21,10 @@ interface SessionActionsDeps {
 export interface SessionActions {
   send: (text: string, images?: string[], s?: Session | null, pressed?: boolean, files?: string[], composed?: ComposedMessage) => Promise<boolean>
   manage: (s: Session, path: string, body: Record<string, unknown>) => Promise<string>
-  answerForge: (s: Session | null, answer: { card: string; approve: boolean; draft?: boolean; confirmed?: boolean }) => Promise<void>
+  answerForge: (s: Session | null, answer: { card: string; approve: boolean; draft?: boolean; confirmed?: boolean; refused?: (a: EngineAnswer) => boolean }) => Promise<void>
   sessionAsk: (s: Session | null, route: string, body: Record<string, unknown>, title: string, done: string, refused?: (a: EngineAnswer) => boolean) => Promise<void>
   startPush: (s: Session | null) => Promise<void>
-  answerPush: (s: Session | null, answer: { card: string; commit: string; allow: boolean; reason: string }, refused?: (a: EngineAnswer) => boolean) => Promise<void>
+  answerPush: (s: Session | null, answer: { card: string; commit: string; version: string; allow: boolean; reason: string }, refused?: (a: EngineAnswer) => boolean) => Promise<void>
   startReview: (s: Session | null, all: boolean) => Promise<void>
   startTestList: (s: Session | null) => Promise<void>
   startAside: (s: Session | null, route: string, asking: Set<string>, running: boolean, what: string, body: Record<string, unknown>) => Promise<void>
@@ -166,15 +166,16 @@ export function startSessionActions({ loadGate, starterNames, identityAction, si
     return offer ? `${message} Open the session to choose what to do with it.` : message
   }
 
-  async function answerForge(s: Session | null, answer: { card: string; approve: boolean; draft?: boolean; confirmed?: boolean }) {
+  async function answerForge(s: Session | null, { refused, ...answer }: { card: string; approve: boolean; draft?: boolean; confirmed?: boolean; refused?: (a: EngineAnswer) => boolean }) {
     if (!s || forgeAsking.has(s.sid)) return
     forgeAsking.add(s.sid)
     schedulePaint()
-    const { ok, message } = await request('/api/forge-answer', { sid: s.sid, ...answer })
+    const a = await request('/api/forge-answer', { sid: s.sid, ...answer })
     forgeAsking.delete(s.sid)
     schedulePaint()
+    if (a.ok || refused?.(a)) return
     const comment = s.info.forge?.find(f => f.card === answer.card)?.kind === 'comment'
-    if (!ok) toast({ id: `forge-answer:${s.sid}`, title: !answer.approve ? "It wasn't denied." : comment ? "It wasn't posted." : "It wasn't opened.", description: message, tone: 'bad' })
+    toast({ id: `forge-answer:${s.sid}`, title: !answer.approve ? "It wasn't denied." : comment ? "It wasn't posted." : "It wasn't opened.", description: a.message, tone: 'bad' })
   }
 
   async function sessionAsk(s: Session | null, route: string, body: Record<string, unknown>, title: string, done: string, refused?: (a: EngineAnswer) => boolean) {
@@ -201,7 +202,7 @@ export function startSessionActions({ loadGate, starterNames, identityAction, si
     if (!ok) toast({ id: `push:${s.sid}`, title: "The push didn't start.", description: message, tone: 'bad' })
   }
 
-  async function answerPush(s: Session | null, answer: { card: string; commit: string; allow: boolean; reason: string }, refused?: (a: EngineAnswer) => boolean) {
+  async function answerPush(s: Session | null, answer: { card: string; commit: string; version: string; allow: boolean; reason: string }, refused?: (a: EngineAnswer) => boolean) {
     if (!s || answerAsking.has(s.sid)) return
     answerAsking.add(s.sid)
     schedulePaint()

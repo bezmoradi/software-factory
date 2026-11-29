@@ -61,13 +61,17 @@ func accessCardOf(c session.AccessCard) accessCardJSON {
 		out.Expiries = choicesJSON(c.Expiries)
 	}
 	for _, r := range c.Risks {
-		says := r.Says
-		if says == nil {
-			says = []string{}
-		}
-		out.Risks = append(out.Risks, accessRiskJSON{Scope: r.Scope, Expires: r.Expires, Level: r.Level, Label: r.Label, Says: says, Accept: r.Accept, Off: r.Off})
+		out.Risks = append(out.Risks, riskJSONOf(r))
 	}
 	return out
+}
+
+func riskJSONOf(r session.AccessRisk) accessRiskJSON {
+	says := r.Says
+	if says == nil {
+		says = []string{}
+	}
+	return accessRiskJSON{Scope: r.Scope, Expires: r.Expires, Level: r.Level, Label: r.Label, Says: says, Accept: r.Accept, Off: r.Off}
 }
 
 func accessCardsOf(list []session.AccessCard) []accessCardJSON {

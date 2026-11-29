@@ -521,7 +521,7 @@ func (f *Forges) audit(ctx context.Context, sid string, t PushTarget, v ForgeVie
 	if f.cfg.Audit == nil {
 		return
 	}
-	e := AuditEntry{Time: f.cfg.Now(), Session: sid, Repository: t.Name, Branch: t.Branch, Remote: v.Host + "/" + v.Repo, By: by, Result: result, Reason: clip(reason, maxForgeReason), Kind: string(v.Kind), Request: v.Card, Req: shared.RequestOf(ctx)}
+	e := AuditEntry{Time: f.cfg.Now(), Session: sid, Repository: t.Name, Branch: t.Branch, Remote: v.Host + "/" + v.Repo, By: by, Result: result, Reason: clip(reason, maxForgeReason), Kind: string(v.Kind), Title: v.Title, Number: v.Number, Request: v.Card, Req: shared.RequestOf(ctx)}
 	if err := f.cfg.Audit.Append(e); err != nil {
 		f.cfg.Logger.Warn("forge", "event", "audit-not-written")
 	}
@@ -558,7 +558,7 @@ func (f *Forges) Answer(ctx context.Context, sid, card string, approve, draft, c
 	}
 	if where, _ := ForgeSecret(c.view.Title, c.view.Body); approve && where != "" && !confirmed {
 		f.mu.Unlock()
-		return conflict("secret", "This looks like a secret ("+where+"). Confirm on the card that it isn't one before it goes to the git host.")
+		return onField("confirmed", invalid("confirm", "Tick the box to confirm it isn't a secret first."))
 	}
 	if c.view.Kind == ForgeComment {
 		return f.answerCommentUnlocking(sid, c, approve, shared.RequestOf(ctx))

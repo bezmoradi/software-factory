@@ -58,6 +58,7 @@ type ReviewEntries interface {
 	Entries() (map[review.Key]ReviewEntry, error)
 	ReplyOf(sid string, e ReviewEntry) (string, int)
 	Busy(sid, head string) bool
+	Lost() ReviewsLost
 }
 
 type AuditEntry struct {
@@ -74,6 +75,8 @@ type AuditEntry struct {
 	Missing      []string
 	PersonReason string
 	Kind         string
+	Title        string
+	Number       int
 	Reviewer     string
 	Verdict      string
 	Path         string
@@ -108,6 +111,7 @@ type PushView struct {
 	Branch         string
 	Remote         string
 	Missing        []string
+	Version        string
 	Unmet          []string
 	NeedsReason    bool
 	MissingReviews []string
@@ -151,7 +155,7 @@ type ChangeView struct {
 
 type PushStarter interface {
 	Push(ctx context.Context, sid string) error
-	Answer(ctx context.Context, sid, card, commit string, allow bool, reason string) error
+	Answer(ctx context.Context, sid, card, commit, version string, allow bool, reason string) error
 	Handoff(ctx context.Context, sid, card, commit string) error
 	SendFindings(ctx context.Context, sid, card, commit string) error
 	Changes(ctx context.Context, sid string, at ChangePoint) (ChangeView, error)
@@ -207,7 +211,7 @@ func (p *Pushes) verifier() PushVerify {
 }
 
 type PushVerify interface {
-	Items(ctx context.Context, sid string, t PushTarget, head string, kinds []string, ask VerifyAsk) []string
+	Items(ctx context.Context, sid string, t PushTarget, head string, kinds []string, ask VerifyAsk) []gate.Item
 	Running(sid, head string) bool
 	CommitRuns(sid, commit string, at time.Time) []VerifyRun
 }
@@ -222,6 +226,7 @@ type heldPush struct {
 	branch  string
 	remote  string
 	missing []string
+	version string
 	expires time.Time
 	handoff bool
 
@@ -811,7 +816,7 @@ func (p *Pushes) start(sid string, answer *gate.Answer, req string) {
 	})
 }
 
-func (p *Pushes) Answer(ctx context.Context, sid, card, commit string, allow bool, reason string) error {
+func (p *Pushes) Answer(ctx context.Context, sid, card, commit, version string, allow bool, reason string) error {
 	now := p.cfg.Now()
 	p.mu.Lock()
 	h := p.held[sid]
@@ -844,7 +849,7 @@ func (p *Pushes) Answer(ctx context.Context, sid, card, commit string, allow boo
 		return onField("reason", invalid("reason", "Needs your reason, up to 500 characters."))
 	}
 	delete(p.held, sid)
-	answer := &gate.Answer{Allow: allow, Reason: clean, Commit: h.commit, Branch: h.branch, Remote: h.remote, Expires: h.expires}
+	answer := &gate.Answer{Allow: allow, Reason: clean, Commit: h.commit, Branch: h.branch, Remote: h.remote, Expires: h.expires, Version: version}
 	if !allow {
 		p.refuseLocked(sid, h.commit)
 		delete(p.waiting, sid)
@@ -986,6 +991,7 @@ type pushing struct {
 	checked    *PushChecked
 	blocked    int
 	agentWhy   string
+	version    string
 }
 
 func (x *pushing) clean(s string) string {
@@ -1037,13 +1043,13 @@ func (x *pushing) refreshCard(result gate.Result, reason string, missing []strin
 		p.mu.Unlock()
 		return kept("card")
 	}
-	h := &heldPush{card: old.card, commit: old.commit, branch: old.branch, remote: old.remote, missing: slices.Clone(missing), expires: old.expires, handoff: x.handoff, findings: x.findings, sent: old.sent, told: old.told}
+	h := &heldPush{card: old.card, commit: old.commit, branch: old.branch, remote: old.remote, missing: slices.Clone(missing), version: x.version, expires: old.expires, handoff: x.handoff, findings: x.findings, sent: old.sent, told: old.told}
 	tell := e.By == ByReviews && x.blocked > 0 && x.blocked != old.told
 	if tell {
 		h.told = x.blocked
 	}
 	p.held[x.sid] = h
-	v := PushView{Result: string(gate.Held), Reason: e.Reason, Commit: h.commit, Branch: h.branch, Remote: h.remote, Missing: boundItems(missing), At: e.Time, Passed: x.passed, Overridden: x.overridden, Unmet: slices.Clone(x.unmet), MissingReviews: slices.Clone(x.reviews),
+	v := PushView{Result: string(gate.Held), Reason: e.Reason, Commit: h.commit, Branch: h.branch, Remote: h.remote, Missing: boundItems(missing), Version: h.version, At: e.Time, Passed: x.passed, Overridden: x.overridden, Unmet: slices.Clone(x.unmet), MissingReviews: slices.Clone(x.reviews),
 		Card: h.card, NeedsReason: len(missing) > 0, Expires: h.expires, Handoff: h.handoff, Findings: h.findings, FindingsSent: h.sent, Audit: p.views[x.sid].Audit, CheckedBy: x.checked.clone()}
 	p.mu.Unlock()
 	v.Checks = p.checksAt(x.sid, e.Time)
@@ -1079,7 +1085,7 @@ func (x *pushing) end(result gate.Result, reason string, missing []string, perso
 	delete(p.held, x.sid)
 	sent := false
 	if result == gate.Held && e.Commit != "" && e.Remote != "" {
-		h := &heldPush{card: randomHex(16), commit: e.Commit, branch: e.Branch, remote: e.Remote, missing: slices.Clone(missing), expires: e.Time.Add(AllowFor), handoff: x.handoff, findings: x.findings, req: e.Req}
+		h := &heldPush{card: randomHex(16), commit: e.Commit, branch: e.Branch, remote: e.Remote, missing: slices.Clone(missing), version: x.version, expires: e.Time.Add(AllowFor), handoff: x.handoff, findings: x.findings, req: e.Req}
 		if e.By != ByPage {
 			h.told = x.blocked
 		}
@@ -1094,7 +1100,7 @@ func (x *pushing) end(result gate.Result, reason string, missing []string, perso
 		}
 		sent = !h.sent.IsZero()
 		p.held[x.sid] = h
-		v.Card, v.NeedsReason, v.Expires, v.Handoff = h.card, len(missing) > 0, h.expires, h.handoff
+		v.Card, v.NeedsReason, v.Expires, v.Handoff, v.Version = h.card, len(missing) > 0, h.expires, h.handoff, h.version
 		v.Findings, v.FindingsSent = h.findings, h.sent
 	}
 	p.mu.Unlock()
@@ -1290,6 +1296,7 @@ func (p *Pushes) decide(ctx context.Context, sid, by string, answer *gate.Answer
 	}
 	request := gate.Request{Commit: head, Branch: t.Branch, Remote: url}
 	d := gate.Push(request, facts)
+	x.version = d.Version
 	x.checked = p.checkedOf(sid, t, head, facts.Required, facts.Reviews, false)
 	if d.Result == gate.Allowed {
 		for _, q := range facts.Required {
@@ -1358,10 +1365,10 @@ func (p *Pushes) facts(ctx context.Context, sid string, t PushTarget, head, main
 	}
 	limit := DefaultRounds
 	if p.cfg.Work != nil && !worked {
-		f.Items = append(f.Items, "a work record for this session, which the engine doesn't have; stop the session and wake it from the page")
+		f.Items = append(f.Items, gate.Items("a work record for this session, which the engine doesn't have; stop the session and wake it from the page")...)
 	}
 	if worked {
-		f.Type, f.Required, f.Items, f.NeedsApproval = wf.Type, wf.Required, slices.Clone(wf.Items), wf.NeedsApproval
+		f.Type, f.Required, f.Items, f.NeedsApproval = wf.Type, wf.Required, gate.Items(wf.Items...), wf.NeedsApproval
 		limit = roundLimit(wf.Rounds)
 	} else {
 		roles := workflow.MinimumRoles()
@@ -1385,6 +1392,9 @@ func (p *Pushes) facts(ctx context.Context, sid string, t PushTarget, head, main
 		if entries, err = p.cfg.Reviews.Entries(); err != nil {
 			return f, "", false, errors.New("the engine couldn't read its review records")
 		}
+		if item := p.cfg.Reviews.Lost().Item(); item != "" {
+			f.Items = append(f.Items, gate.Item{Text: item, Key: "reviews\x00lost"})
+		}
 	}
 	if worked {
 		wf.Approval.hold(entries, t.Branch, head)
@@ -1398,17 +1408,19 @@ func (p *Pushes) facts(ctx context.Context, sid string, t PushTarget, head, main
 		}
 		for _, e := range runsOf(entries, review.Key{Commit: head, Branch: t.Branch, Agent: q.Agent}) {
 			if why := coverProblem(ctx, p.cfg.History, t.Repo, e.Coverage(), head, main); why != "" {
-				f.Items = append(f.Items, "a review by "+q.Agent+" of what would be pushed: review again, the remote's main moved ("+why+")")
+				f.Items = append(f.Items, gate.Items("a review by "+q.Agent+" of what would be pushed: review again, the remote's main moved ("+why+")")...)
 				break
 			}
 		}
 	}
 	if by != ByPage && worked {
-		f.Items = append(f.Items, p.holdItems(ctx, t, wf.Hold, entries, f.Required, head, main)...)
+		for _, item := range p.holdItems(ctx, t, wf.Hold, entries, f.Required, head, main) {
+			f.Items = append(f.Items, gate.Item{Text: item})
+		}
 	}
 	if worked && len(wf.Verify) > 0 {
 		if v := p.verifier(); v == nil {
-			f.Items = append(f.Items, "a passing verification run of commit "+shortSHA(head)+", which the approved team file requires and this engine can't run, since it has no box helper or verification folder")
+			f.Items = append(f.Items, gate.Items("a passing verification run of commit "+shortSHA(head)+", which the approved team file requires and this engine can't run, since it has no box helper or verification folder")...)
 		} else {
 			f.Items = append(f.Items, v.Items(ctx, sid, t, head, wf.Verify, VerifyAsk{Start: couldPush && wf.Type.Push && !wf.NeedsApproval && wf.Refusal == "", Agent: by != ByPage})...)
 		}

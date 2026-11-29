@@ -7,7 +7,9 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"time"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
 )
@@ -16,7 +18,12 @@ const (
 	clearRoute     = "/v1/workspace/clear"
 	maxClearListed = 10000
 	maxClearDepth  = 64
+	nestedUnshare  = "/usr/bin/unshare"
+	nestedFind     = "/usr/bin/find"
+	nestedClearFor = 2 * time.Minute
 )
+
+var nestedMaps = []string{"--user", "--map-root-user", "--map-users=1:100000:65536", "--map-groups=1:100000:65536"}
 
 type clearReply struct {
 	OK   bool `json:"ok"`
@@ -25,29 +32,80 @@ type clearReply struct {
 
 var _ session.WorkspaceClearer = (*Client)(nil)
 
-func (s *Server) clearWorkspace() (int, *problem) {
+func (s *Server) clearWorkspace(ctx context.Context) (int, *problem) {
 	root, err := os.OpenRoot(s.cfg.Workspace)
 	if err != nil {
 		return 0, fail(http.StatusInternalServerError, "workspace", "agent-host couldn't open its workspace folder.")
 	}
 	defer func() { _ = root.Close() }()
+	s.wtMu.Lock()
+	defer s.wtMu.Unlock()
+	left, p := clearPass(root)
+	if p != nil {
+		return 0, p
+	}
+	if left > 0 && s.nested {
+		if s.docker != nil {
+			s.docker.Close()
+		}
+		s.clearNested(ctx)
+		if left, p = clearPass(root); p != nil {
+			return 0, p
+		}
+	}
+	s.log.Info("agent-host workspace", "event", "cleared", "left", left)
+	return left, nil
+}
+
+func clearNames(root *os.Root) ([]string, *problem) {
 	f, err := root.Open(".")
 	if err != nil {
-		return 0, fail(http.StatusInternalServerError, "workspace", "agent-host couldn't read its workspace folder.")
+		return nil, fail(http.StatusInternalServerError, "workspace", "agent-host couldn't read its workspace folder.")
 	}
 	entries, err := f.ReadDir(maxClearListed)
 	_ = f.Close()
 	if err != nil && !errors.Is(err, io.EOF) {
-		return 0, fail(http.StatusInternalServerError, "workspace", "agent-host couldn't read its workspace folder.")
+		return nil, fail(http.StatusInternalServerError, "workspace", "agent-host couldn't read its workspace folder.")
 	}
-	s.wtMu.Lock()
-	defer s.wtMu.Unlock()
-	left := 0
+	names := make([]string, 0, len(entries))
 	for _, e := range entries {
-		left += clearEntry(root, e.Name(), 0)
+		names = append(names, e.Name())
 	}
-	s.log.Info("agent-host workspace", "event", "cleared", "left", left)
-	return left, nil
+	return names, nil
+}
+
+func clearPass(root *os.Root) (int, *problem) {
+	names, p := clearNames(root)
+	if p != nil {
+		return 0, p
+	}
+	for _, name := range names {
+		clearEntry(root, name, 0)
+	}
+	if names, p = clearNames(root); p != nil {
+		return 0, p
+	}
+	return len(names), nil
+}
+
+func (s *Server) clearNested(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, nestedClearFor)
+	defer cancel()
+	args := append(append([]string{}, nestedMaps...), "--", nestedFind, "-P", s.cfg.Workspace, "-xdev", "-mindepth", "1", "-delete")
+	cmd := exec.CommandContext(ctx, nestedUnshare, args...)
+	cmd.Dir = "/"
+	cmd.Env = Environment(s.cfg.Environ, nil, nil)
+	ownGroup(cmd)
+	err := cmd.Run()
+	var exit *exec.ExitError
+	switch {
+	case ctx.Err() != nil:
+		s.log.Warn("agent-host workspace", "event", "nested-not-cleared", "why", "timeout")
+	case err != nil && !errors.As(err, &exit):
+		s.log.Warn("agent-host workspace", "event", "nested-not-cleared", "why", "not-started")
+	default:
+		s.log.Info("agent-host workspace", "event", "nested-cleared", "exit", cmd.ProcessState.ExitCode())
+	}
 }
 
 func clearEntry(root *os.Root, name string, depth int) int {
@@ -110,7 +168,7 @@ func (s *Server) clear(w http.ResponseWriter, r *http.Request) {
 		refuse(w, p)
 		return
 	}
-	left, p := s.clearWorkspace()
+	left, p := s.clearWorkspace(r.Context())
 	if p != nil {
 		refuse(w, p)
 		return

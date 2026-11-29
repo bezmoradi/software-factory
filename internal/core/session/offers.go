@@ -87,8 +87,12 @@ func PushWait(i Info, v GateView) string {
 }
 
 func pushWaits(i Info, v GateView) (string, string) {
-	if why := OfferReview(i, v).Reason; why != "" {
-		return errorPushWaits, why
+	o := OfferReview(i, v)
+	switch {
+	case o.TypeOff != "" && !i.Doubled:
+		return errorPushWaits, v.PushWait
+	case o.Reason != "":
+		return errorPushWaits, o.Reason
 	}
 	if agentWorking(i) {
 		return errorWorking, pushWorking(i)
@@ -115,7 +119,7 @@ func pushWaitOf(v GateView, pushes, refused, unsandboxed bool) string {
 	}
 	counted := slices.DeleteFunc(slices.Clone(v.Reviewers), func(r WorkReviewer) bool { return r.State == WorkNotInstalled || r.Capped })
 	switch {
-	case slices.ContainsFunc(counted, func(r WorkReviewer) bool { return r.State == "block" && r.Override == "" }):
+	case slices.ContainsFunc(counted, func(r WorkReviewer) bool { return r.State == "block" && r.Override == "" && !r.blockedElsewhere }):
 		return pushNeedsOverride
 	case slices.ContainsFunc(counted, func(r WorkReviewer) bool { return slices.Contains(noVerdictStates, r.State) }):
 		return pushNeedsReview

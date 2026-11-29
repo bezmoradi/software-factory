@@ -542,8 +542,8 @@
   title: "The helper is reported down while it answers"
   edits:
     - file: "cmd/server/boxes.go"
-      find: "\tdown := err != nil\n"
-      replace: "\tdown := err == nil\n"
+      find: "\tdown := failing && time.Since(b.failing) >= helperGrace\n"
+      replace: "\tdown := !failing\n"
 - id: CMD-011
   title: "The agents' proxy answers every network, not only the session containers' subnets"
   edits:
@@ -716,8 +716,8 @@
   title: "The gate drops every other item (flags, approvals, file lists) from what a push needs"
   edits:
     - file: "internal/core/gate/decision.go"
-      find: "missing := append([]string{}, f.Items...)"
-      replace: "missing := []string{}"
+      find: "\t\tmissing = append(missing, it.Text)\n"
+      replace: ""
 - id: GATE-019
   title: "The developer's answer is read backwards: Deny lets the push through and Allow denies it"
   edits:
@@ -740,8 +740,8 @@
   title: "Off-by-one: a push with exactly one missing item is allowed"
   edits:
     - file: "internal/core/gate/decision.go"
-      find: "if len(missing) == 0 {\n\t\treturn Decision{Result: Allowed}\n\t}\n\treturn"
-      replace: "if len(missing) <= 1 {\n\t\treturn Decision{Result: Allowed}\n\t}\n\treturn"
+      find: "if len(missing) == 0 {\n\t\treturn Decision{Result: Allowed}\n\t}\n\td := held"
+      replace: "if len(missing) <= 1 {\n\t\treturn Decision{Result: Allowed}\n\t}\n\td := held"
 - id: GATE-023
   title: "A # inside a word starts a comment, so `echo x#; git push` hides the push"
   edits:
@@ -874,6 +874,12 @@
     - file: "internal/core/gate/hazard.go"
       find: "|\\b(?:drop|truncate|dropdb)\\b|` + claudeWord)"
       replace: "|\\b(?:drop|truncate|dropdb)\\b|\\bclaude\\b`)"
+- id: GATE-089
+  title: "A held push's Allow pushes whatever is missing when it arrives, not only the list the card showed, so REV-004's Allow sent with the card's first version pushes"
+  edits:
+    - file: "internal/core/gate/decision.go"
+      find: "\t\tif f.Answer.Version != version {\n"
+      replace: "\t\tif false {\n"
 - id: FLOW-001
   title: "Approving the requirements no longer checks the approved text's hash, so a stale approval counts"
   edits:
@@ -1048,6 +1054,306 @@
     - file: "internal/core/shared/request.go"
       find: "return append(slices.Clone(args), RequestKey, t.id)"
       replace: "return slices.Clone(args)"
+- id: CORE-014
+  title: "Every history line that isn't a lifecycle line is shown as a warning, so an ordinary change reads like a problem"
+  edits:
+    - file: "internal/core/session/audithistory.go"
+      find: "\t\treturn \"warn\"\n\t}\n\treturn \"\"\n}\n"
+      replace: "\t\treturn \"warn\"\n\t}\n\treturn \"warn\"\n}\n"
+- id: CORE-015
+  title: "A verification run's end doesn't record how it ended, so its history line can't tell a pass from a failure"
+  edits:
+    - file: "internal/core/session/verify.go"
+      find: "\t\tby, verdict = ByEngine, r.State\n"
+      replace: "\t\tby = ByEngine\n"
+- id: CORE-016
+  title: "A Delete offer given before a Wake still counts after it, so SES-001's resent worktree offer deletes the session with what its worktree holds after the Wake instead of 409 offer"
+  edits:
+    - file: "internal/core/session/starter.go"
+      find: "\td.setOffer(r, nil)\n\td.gateBox(r)\n"
+      replace: "\td.gateBox(r)\n"
+- id: CORE-017
+  title: "A host the engine doesn't know as download-only stays Low risk, so EVS-040's check of api.example.org rates it Low"
+  edits:
+    - file: "internal/core/session/grantrisk.go"
+      find: "\t\tif r.Level == RiskLow {\n\t\t\tr.Level = RiskMedium\n\t\t}\n\t\tunknown := "
+      replace: "\t\tunknown := "
+- id: CORE-018
+  title: "A credential whose secret is shaped like a GitHub or GitLab token is saved: FLD-T13's token, vars and file rows are accepted instead of refused with 409 git host on value, vars or contents"
+  edits:
+    - file: "internal/core/session/credentials.go"
+      find: "\tif c.holdsGitToken(nil) {\n\t\treturn Credential{}, gitTokenRefusal(c)\n"
+      replace: "\tif false {\n\t\treturn Credential{}, gitTokenRefusal(c)\n"
+- id: CORE-019
+  title: "A credential's variable may be one git's tools read: FLD-T42's GITHUB_TOKEN and GH_TOKEN rows are accepted instead of refused with 400 on variable or vars"
+  edits:
+    - file: "internal/core/session/credentials.go"
+      find: "\tif slices.Contains(GitTokenVariables, name) {\n"
+      replace: "\tif false {\n"
+- id: CORE-020
+  title: "A credential's variable may start with GIT_, which git reads: FLD-T42's GIT_ASKPASS row is accepted instead of refused with 400 on variable"
+  edits:
+    - file: "internal/core/session/credentials.go"
+      find: "\tif strings.HasPrefix(name, gitVariablePrefix) {\n"
+      replace: "\tif false {\n"
+- id: CORE-021
+  title: "A credential's file may be one git's tools read: FLD-T42's ~/.git-credentials and ~/.config/gh rows are accepted instead of refused with 400 on path"
+  edits:
+    - file: "internal/core/session/credentials.go"
+      find: "\tfor _, r := range gitHomePaths {\n"
+      replace: "\tfor _, r := range gitHomePaths[:0] {\n"
+- id: CORE-022
+  title: "A credential's variable may be one Claude Code signs in to a model with: FLD-T42's AWS_BEARER_TOKEN_BEDROCK and GOOGLE_APPLICATION_CREDENTIALS rows are accepted instead of refused with 400 on variable or vars"
+  edits:
+    - file: "internal/core/session/credentials.go"
+      find: "\tif slices.Contains(ModelSignInVariables, name) {\n"
+      replace: "\tif false {\n"
+- id: CORE-023
+  title: "Bedrock's runtime host isn't a model's API, so FLD-T43's credential bound to bedrock-runtime.us-east-1.amazonaws.com is accepted instead of refused with 409 model credential"
+  edits:
+    - file: "internal/core/session/egresshosts.go"
+      find: "(l == \"bedrock\" || strings.HasPrefix(l, \"bedrock-\"))"
+      replace: "(l == \"bedrock\")"
+- id: CORE-024
+  title: "Vertex AI's hosts aren't a model's API, so FLD-T43's credential bound to us-east5-aiplatform.googleapis.com is accepted instead of refused with 409 model credential"
+  edits:
+    - file: "internal/core/session/egresshosts.go"
+      find: "\t\treturn slices.ContainsFunc(labels, func(l string) bool { return l == \"aiplatform\" || strings.HasSuffix(l, \"-aiplatform\") })\n"
+      replace: "\t\treturn false\n"
+- id: CORE-025
+  title: "A wildcard that covers Bedrock isn't refused, so FLD-T43's credential bound to .amazonaws.com is accepted instead of refused with 409 model credential"
+  edits:
+    - file: "internal/core/session/egresshosts.go"
+      find: "\t\treturn wild && !slices.ContainsFunc(parts,"
+      replace: "\t\treturn false && !slices.ContainsFunc(parts,"
+- id: CORE-026
+  title: "The audit records only the first switch to auto mode a session reports, so EVS-097 finds one mode-switch entry instead of two"
+  edits:
+    - file: "internal/core/session/permaudit.go"
+      find: "\tif mode == ModeAuto && (!known || was != ModeAuto) {\n"
+      replace: "\tif mode == ModeAuto && !known {\n"
+- id: CORE-027
+  title: "A credential equal to a saved git host token is saved (the hand check under No grant or credential opens a git host in gate-hand-checks.md: the dev git host's token saved as a credential is accepted instead of refused with 409 git host on value)"
+  edits:
+    - file: "internal/core/session/credentialpage.go"
+      find: "\tif c.holdsGitToken(tokens) {\n\t\tg.mu.Unlock()\n"
+      replace: "\tif c.holdsGitToken(nil) {\n\t\tg.mu.Unlock()\n"
+- id: CORE-028
+  title: "A saved credential that holds a git host token or reaches a model's API stays saved once a host token or the gateway makes it one (the hand check under No grant or credential opens a git host in gate-hand-checks.md: the credential and its grants stay instead of being dropped within 15 seconds)"
+  edits:
+    - file: "internal/core/session/grants.go"
+      find: "\tg.dropRefusedCredentials(ctx, targets)\n"
+      replace: ""
+- id: CORE-050
+  title: "A team file you approved that main changed, deleted or broke adds no item to a push, so its verification runs, reviewers and file rules stop applying and the push isn't held (D-03)"
+  edits:
+    - file: "internal/core/session/work.go"
+      find: "\tif held := g.setup.held.item(); held != \"\" {\n"
+      replace: "\tif held := g.setup.held.item(); false && held != \"\" {\n"
+- id: CORE-051
+  title: "A team file you approved that changed on main since counts as held by nothing, so pushes go out under the built-in setup until you approve the new version (D-03)"
+  edits:
+    - file: "internal/core/session/work.go"
+      find: "\tcase a.SHA != t.sha:\n\t\treturn held(teamChanged)\n"
+      replace: "\tcase a.SHA != t.sha:\n\t\treturn nil, false, \"\", \"\"\n"
+- id: CORE-052
+  title: "Stop of a session whose container the engine no longer routes, such as an unhealthy one, never asks the box helper to stop it and says it wasn't running (D-06)"
+  edits:
+    - file: "internal/core/session/starter.go"
+      find: "stopReason(why, d.stopListed(ctx, r.box).unrouted())"
+      replace: "stopReason(why, \"its container wasn't running\")"
+- id: CORE-053
+  title: "The sandbox check's round no longer stops containers no running session owns, so one whose route dropped keeps running until the engine restarts (D-06)"
+  edits:
+    - file: "internal/core/session/sandboxbox.go"
+      find: "\t\t\td.pruneRoutes(listed)\n\t\t\td.sweepLeftovers(ctx, listed)\n"
+      replace: "\t\t\td.pruneRoutes(listed)\n"
+- id: CORE-054
+  title: "A cap reached while a turn runs in a read-only session only says the engine will try again, and never stops the session, so the turn runs past the cap and SES-015 sees no stop (D-07)"
+  edits:
+    - file: "internal/core/session/capsrun.go"
+      find: "\tcase code != \"read-only\" && since < LiveFor:\n"
+      replace: "\tcase true:\n"
+- id: CORE-055
+  title: "While a cap holds, the engine no longer sends the interrupt again each second to a turn still running, nor stops a session whose connection stays gone, so only the first try counts (D-07)"
+  edits:
+    - file: "internal/core/session/capsrun.go"
+      find: "\t\tgo l.interrupt(c.sid, c.kind, c.since)\n"
+      replace: ""
+- id: CORE-056
+  title: "A new Docker session's daemon is never started, so agent-host holds it and SES-008's /api/session-work shows docker state held (D-18)"
+  edits:
+    - file: "internal/core/session/starter.go"
+      find: "\tif err := d.startDocker(ctx, r); err != nil {\n\t\td.mu.Lock()\n\t\td.started = time.Time{}\n"
+      replace: "\tif err := error(nil); err != nil {\n\t\td.mu.Lock()\n\t\td.started = time.Time{}\n"
+- id: CORE-057
+  title: "A woken Docker session's daemon is never started, so agent-host holds it and SES-009's /api/session-work after the Wake shows docker state held (D-18)"
+  edits:
+    - file: "internal/core/session/starter.go"
+      find: "\tif err := d.startDocker(ctx, r); err != nil {\n\t\treturn err\n\t}\n"
+      replace: ""
+- id: CORE-058
+  title: "A commit that makes .knackpack, or a pack's documents folder, a symbolic link no longer counts as carrying workflow documents, so GATE-078's push isn't refused (D-11)"
+  edits:
+    - file: "internal/core/session/docrefusal.go"
+      find: " || g.scan.links[p] && folderLink(p, folders)"
+      replace: ""
+- id: CORE-059
+  title: "reviews.json's 4 MiB cut drops the oldest blocks nobody overrode like any other record, with no hold, so a session at a dropped block's commit can pass (REQ-35, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/reviewcut.go"
+      find: "return heldBlock(e), blockStays(e) }"
+      replace: "return heldBlock(e), false }"
+- id: CORE-060
+  title: "A review record that dropped blocks nobody overrode no longer holds pushes, so a push whose own reviews passed goes out though its commit's block may be among those dropped (REQ-35, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/pushes.go"
+      find: "\t\t\tf.Items = append(f.Items, gate.Item{Text: item, Key: \"reviews\\x00lost\"})\n"
+      replace: "\t\t\t_ = item\n"
+- id: CORE-061
+  title: "Reading reviews.json drops a block whose run model the engine no longer offers, so the next save forgets it and its commit can pass (REQ-35, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/adapters/git/state/reviews.go"
+      find: "\t\t\tif !stays {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tr.RunModel, r.RunEffort = \"\", \"\"\n"
+      replace: "\t\t\tcontinue\n"
+- id: CORE-062
+  title: "The LFS check reads only the head commit's .gitattributes again, so a file an earlier pushed commit's .gitattributes gave to Git LFS, which the head's no longer names, is pushed, so GATE-079's /api/gate lists nothing under lfs and no refusal (REQ-36)"
+  edits:
+    - file: "internal/core/session/flag.go"
+      find: "\tfor _, c := range set.Earlier {\n\t\tout.lfs = append(out.lfs, lfs.Paths(c.Attributes, filtered(c.Files))...)\n\t}\n"
+      replace: ""
+- id: CORE-063
+  title: "Past the newest 500 review records the engine keeps only the 500 newest blocks nobody overrode again, so an older block is forgotten and a session at its commit can pass (REQ-35, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/review.go"
+      find: "\treturn append(held, list...)\n}"
+      replace: "\treturn append(held[max(len(held)-500, 0):], list...)\n}"
+- id: CORE-064
+  title: "A symbolic link whose name a .gitattributes gives to Git LFS counts as an LFS file again, so a push that carries one is refused though git applies no filter to a link, and GATE-080's /api/gate lists the link under lfs with the refusal"
+  edits:
+    - file: "internal/core/session/flag.go"
+      find: "if f.Mode != push.ModeSymlink && f.Mode != push.ModeSubmodule"
+      replace: "if f.Mode != push.ModeSubmodule"
+- id: CORE-065
+  title: "An import no longer carries the exported engine's blocks nobody overrode into the review records the gate reads, so a session at a blocked commit passes after the import (REQ-33, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/review.go"
+      find: "\t\tif !blockStays(e) {\n\t\t\tcontinue\n\t\t}\n\t\te = heldBlock(e)\n"
+      replace: "\t\tif true {\n\t\t\tcontinue\n\t\t}\n\t\te = heldBlock(e)\n"
+- id: CORE-066
+  title: "The Git LFS check no longer charges the earlier commits' file lists it keeps to their 16 MiB, so an agent's many commits under changing .gitattributes keep every list until the scan ends, the engine's memory grows with commits times files, and the push isn't held (REQ-41, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/adapters/git/files/pushed.go"
+      find: "\te.left -= cost\n"
+      replace: ""
+- id: CORE-067
+  title: "The Git LFS check reads the head commit's .gitattributes with no 8 MiB bound in all again, so .gitattributes of up to 1 MiB in many folders take the engine's memory up with folders times their size, and a push whose head holds more than 8 MiB of them isn't held (REQ-41, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/adapters/git/files/pushed.go"
+      find: "attrs := attributeReader{r: r, data: map[string][]byte{}, left: maxHeadAttrRead}"
+      replace: "attrs := attributeReader{r: r, data: map[string][]byte{}, left: 1 << 62}"
+- id: CORE-068
+  title: "The Git LFS check no longer counts the work of matching the pushed files against the .gitattributes lines, so thousands of patterns and thousands of files keep the push gate's scan, which every session's gate waits for, busy for minutes, and the push isn't held (checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/workflow/lfs.go"
+      find: "\tc.left -= n\n"
+      replace: ""
+- id: CORE-069
+  title: "A push gate scan that fails isn't kept, so every gate view of the same head runs it again while every session's gate waits for it (checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/work.go"
+      find: "\t\tif ctx.Err() != nil {\n\t\t\treturn out\n\t\t}\n"
+      replace: "\t\treturn out\n"
+- id: CORE-030
+  title: "A reply whose pass line isn't its last line counts as a pass again, so REV-001's LATE-PASS reply, which concludes that changes are required, passes"
+  edits:
+    - file: "internal/core/review/verdict.go"
+      find: "\t\t}\n\t}\n\treturn Verdict{State: Unknown}\n}\n\nfunc ClosingPass"
+      replace: "\t\t}\n\t}\n\tfor _, l := range lines {\n\t\tif machineLine.MatchString(l) {\n\t\t\treturn Verdict{State: stateOf(machines[0]), Verdict: clip(l, 200), Channel: Machine}\n\t\t}\n\t}\n\treturn Verdict{State: Unknown}\n}\n\nfunc ClosingPass"
+- id: CORE-031
+  title: "A knackpack pass whose findings table the engine couldn't count, or that disagrees with its findings line, counts as a pass, so REV-002's bolded blocking High row under a findings line that counts none passes"
+  edits:
+    - file: "internal/core/session/reviewrole.go"
+      find: "\tcase review.Uncounted:\n"
+      replace: "\tcase review.Withheld:\n"
+- id: CORE-032
+  title: "A findings line that counts fewer findings than the findings table goes unnoticed, so REV-002's reason names a severe finding instead of the two counts"
+  edits:
+    - file: "internal/core/review/table.go"
+      find: "\tif said != table {\n"
+      replace: "\tif false {\n"
+- id: CORE-033
+  title: "Run all again runs a reviewer that blocked the commit again, so REV-003's block is replaced by the later pass"
+  edits:
+    - file: "internal/core/session/reviewretry.go"
+      find: "\treturn blockStays(e)\n}"
+      replace: "\treturn false\n}"
+- id: CORE-034
+  title: "A findings-table row's severity is read with Markdown's emphasis left on, so PCK-004's pack reviewers pass with a bolded High row"
+  edits:
+    - file: "internal/core/review/severity.go"
+      find: "severeRow.MatchString(severityMarkup.Replace(l))"
+      replace: "severeRow.MatchString(l)"
+- id: CORE-035
+  title: "A pack's or your own reviewer's pass that lists a Critical or High finding counts again, so PCK-004's pack reviewers pass"
+  edits:
+    - file: "internal/core/session/reviewrole.go"
+      find: "\t\tcase review.SevereFinding(text):\n"
+      replace: "\t\tcase false:\n"
+- id: CORE-036
+  title: "A later passing verification run of the same commit, command and image clears a failed one, so the push goes out (D-21, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/verify.go"
+      find: "\tcase failedOnce:\n"
+      replace: "\tcase failedOnce && false:\n"
+- id: CORE-037
+  title: "A block in another session's review of the same commit no longer holds the push, so REV-005's second session, whose reviewers passed after the first session was deleted, lists no item for the first session's blocks (REQ-33)"
+  edits:
+    - file: "internal/core/review/record.go"
+      find: "\tif at, ok := KeptBlock(records, k); ok {\n"
+      replace: "\tif at, ok := KeptBlock(records, k); ok && false {\n"
+- id: CORE-038
+  title: "A session's reviewers show their own verdicts even when another session's review blocked the same commit, so REV-005's second session shows both reviewers passing (REQ-33)"
+  edits:
+    - file: "internal/core/session/reviewdepth.go"
+      find: "func(e ReviewEntry) review.Record { return e.Record }); kept && (!found"
+      replace: "func(e ReviewEntry) review.Record { return e.Record }); kept && false && (!found"
+- id: CORE-039
+  title: "A block nobody overrode goes with its branch's records once the engine keeps more than 500, so a session at that commit can pass again (REQ-33, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/review.go"
+      find: "if drop(e) && blockStays(e) {"
+      replace: "if false && drop(e) && blockStays(e) {"
+- id: CORE-040
+  title: "An override clears only its own session's block, so another session's block of the same commit by the same reviewer keeps holding pushes of it (REQ-33, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/review.go"
+      find: "\tblocking = append(blocking, elsewhere...)\n"
+      replace: ""
+- id: CORE-041
+  title: "A session's Delete forgets its failed verification runs, so SES-016's new session at the same commit shows no current run (REQ-33)"
+  edits:
+    - file: "internal/core/session/verify.go"
+      find: "\tv.forgetLocked(func(r VerifyRun) bool { return r.SID == sid }, true)\n"
+      replace: "\tv.forgetLocked(func(r VerifyRun) bool { return r.SID == sid }, false)\n"
+- id: CORE-042
+  title: "A failed verification run older than the 500 newest runs is forgotten, so a later pass of its commit clears it (REQ-33, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/verify.go"
+      find: "holdsCommit(r) && !seen[h] && len(held) < MaxVerifyHolds"
+      replace: "false && holdsCommit(r) && !seen[h] && len(held) < MaxVerifyHolds"
+- id: CORE-043
+  title: "An engine that couldn't read its record of verification runs at start forgets every failure and writes a new record over it, so a pass clears a commit that failed (REQ-33, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/verify.go"
+      find: "\tcase unreadable:\n\t\treturn of + "
+      replace: "\tcase false:\n\t\treturn of + "
+- id: CORE-044
+  title: "A symbolic link at a folder the team file's protect list covers isn't listed among the files that match it, so the change's facts don't say a protected folder now points elsewhere (D-11's follow-up, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/taskmatch.go"
+      find: "i >= 0 && c.NewMode == push.ModeSymlink"
+      replace: "i >= 0 && false"
 - id: SESS-001
   title: "Agent files with control characters are accepted"
   edits:
@@ -1088,8 +1394,8 @@
   title: "The reason a person types is written to the audit log without masking tokens"
   edits:
     - file: "internal/core/session/audit.go"
-      find: "e.Reason, e.PersonReason, e.Path = maskCut(boundReason(e.Reason)), maskCut(e.PersonReason), maskSecrets(e.Path)"
-      replace: "e.Reason, e.Path = maskCut(boundReason(e.Reason)), maskSecrets(e.Path)"
+      find: "e.Reason, e.PersonReason, e.Title, e.Path = maskCut(boundReason(e.Reason)), maskCut(e.PersonReason), maskCut(e.Title), maskSecrets(e.Path)"
+      replace: "e.Reason, e.Title, e.Path = maskCut(boundReason(e.Reason)), maskCut(e.Title), maskSecrets(e.Path)"
 - id: SESS-008
   title: "Away mode approves permission cards instead of denying them"
   edits:
@@ -1148,8 +1454,8 @@
   title: "At start the engine doesn't stop session containers left running"
   edits:
     - file: "internal/core/session/boxsessions.go"
-      find: "\td.sweepLeftovers(ctx)\n\td.dropPending(true)"
-      replace: "\td.dropPending(true)"
+      find: "\t\td.sweepLeftovers(ctx, listed)\n\t}\n\td.dropPending(true)"
+      replace: "\t}\n\td.dropPending(true)"
 - id: SESS-018
   title: "The engine uses any worktree path agent-host answers"
   edits:
@@ -1622,8 +1928,8 @@
   title: "The gate is never told the requirements or plan still need approval"
   edits:
     - file: "internal/core/session/pushes.go"
-      find: "f.Type, f.Required, f.Items, f.NeedsApproval = wf.Type, wf.Required, slices.Clone(wf.Items), wf.NeedsApproval"
-      replace: "f.Type, f.Required, f.Items, f.NeedsApproval = wf.Type, wf.Required, slices.Clone(wf.Items), false"
+      find: "f.Type, f.Required, f.Items, f.NeedsApproval = wf.Type, wf.Required, gate.Items(wf.Items...), wf.NeedsApproval"
+      replace: "f.Type, f.Required, f.Items, f.NeedsApproval = wf.Type, wf.Required, gate.Items(wf.Items...), false"
 - id: SESS-515
   title: "Passed and overridden reviews are counted the wrong way round"
   edits:
@@ -2252,8 +2558,8 @@
   title: "gitlab.com is no longer a refused git host: a CONNECT to gitlab.com:443 is refused not_allowlisted instead of git_host, and an allowlist naming gitlab.com is accepted"
   edits:
     - file: "internal/adapters/egress/policy.go"
-      find: "var gitHosts = []string{\"github.com\", \"githubusercontent.com\", \"gitlab.com\", \"bitbucket.org\"}"
-      replace: "var gitHosts = []string{\"github.com\", \"githubusercontent.com\", \"bitbucket.org\"}"
+      find: "var gitHosts = []string{\"github.com\", \"githubusercontent.com\", \"githubcopilot.com\", \"ghe.com\", \"gitlab.com\", \"bitbucket.org\"}"
+      replace: "var gitHosts = []string{\"github.com\", \"githubusercontent.com\", \"githubcopilot.com\", \"ghe.com\", \"bitbucket.org\"}"
 - id: EGR-002
   title: "Egress accepts a CONNECT to port 22 as well as 443 (and tunnels it to the host's 443), so CONNECT api.anthropic.com:22 answers 200 instead of 403 port"
   edits:
@@ -2398,6 +2704,24 @@
     - file: "internal/adapters/egress/boxes.go"
       find: "\tfor _, c := range closing {\n\t\t_ = c.Conn.Close()\n\t}"
       replace: "\tfor range closing {\n\t}"
+- id: EGR-013
+  title: "githubcopilot.com is no longer a git host: FLD-T13's credential bound to api.githubcopilot.com is accepted and GATE-012's Access check of it gives a risk card instead of 409 git host, and egress allows a CONNECT to it once granted"
+  edits:
+    - file: "internal/adapters/egress/policy.go"
+      find: "\"githubusercontent.com\", \"githubcopilot.com\", \"ghe.com\","
+      replace: "\"githubusercontent.com\", \"ghe.com\","
+- id: EGR-014
+  title: "ghe.com is no longer a git host: FLD-T13's credential bound to proctor.ghe.com is accepted instead of refused with 409 git host"
+  edits:
+    - file: "internal/adapters/egress/policy.go"
+      find: "\"githubcopilot.com\", \"ghe.com\", \"gitlab.com\""
+      replace: "\"githubcopilot.com\", \"gitlab.com\""
+- id: EGR-015
+  title: "Egress's HTTPS path dials an allowed name that resolves to a git host's address (the hand check under Egress refuses git hosts and IP addresses in gate-hand-checks.md: the CONNECT answers 200 instead of 403 git_host)"
+  edits:
+    - file: "internal/adapters/egress/proxy.go"
+      find: "\t\tif slices.ContainsFunc(addrs, p.grants.known.gitAddress) {\n"
+      replace: "\t\tif false {\n"
 - id: STACK-001
   title: "The default allowlist also names example.org, so every session's agent can reach it through egress (the engine reads the same list, so the sandbox check still passes)"
   edits:
@@ -3554,8 +3878,8 @@
   title: "The scan for workflow documents finds none of the paths a push carries"
   edits:
     - file: "internal/core/session/docrefusal.go"
-      find: "if workflow.DocumentFolder(p, folders) != \"\" {"
-      replace: "if false && workflow.DocumentFolder(p, folders) != \"\" {"
+      find: "if workflow.DocumentFolder(p, folders) != \"\" || g.scan.links[p] && folderLink(p, folders) {"
+      replace: "if false && (workflow.DocumentFolder(p, folders) != \"\" || g.scan.links[p] && folderLink(p, folders)) {"
 - id: SESS-768
   title: "A push of more than 1,000 commits, of which the engine read only the first, isn't refused for the commits it couldn't check"
   edits:
@@ -4240,3 +4564,438 @@
     - file: "internal/adapters/sandbox/boxes/recipe.go"
       find: "Target: session.ScratchAt, VolumeOptions:"
       replace: "Target: session.ScratchAt, ReadOnly: true, VolumeOptions:"
+- id: PAGE-215
+  title: "/api/project turns Docker on for a project's sessions without the person accepting its risk"
+  edits:
+    - file: "internal/core/session/workoptions.go"
+      find: "\t\t\tif on && !p.Docker && !confirmed {"
+      replace: "\t\t\tif false {"
+- id: PAGE-216
+  title: "/api/projects shows Docker off for every project, whatever the setting"
+  edits:
+    - file: "internal/adapters/http/page/start.go"
+      find: "\t\t\tp.Docker = info.Docker\n"
+      replace: ""
+- id: PAGE-217
+  title: "/api/project takes a confirmed that isn't true or false as not confirmed, instead of refusing the request's field"
+  edits:
+    - file: "internal/adapters/http/page/workflow.go"
+      find: "\t\t\tif _, has := body[\"confirmed\"]; has && !given {"
+      replace: "\t\t\tif _ = given; false {"
+- id: BOX-062
+  title: "A Docker box gets NET_ADMIN besides SETGID and SETUID"
+  edits:
+    - file: "internal/adapters/sandbox/boxes/recipe.go"
+      find: "\th.CapAdd = []string{\"SETGID\", \"SETUID\"}"
+      replace: "\th.CapAdd = []string{\"NET_ADMIN\", \"SETGID\", \"SETUID\"}"
+- id: BOX-063
+  title: "A Docker box gets no /dev/net/tun, so the nested daemon's slirp4netns can't start"
+  edits:
+    - file: "internal/adapters/sandbox/boxes/recipe.go"
+      find: "\th.Devices = []deviceJSON{{PathOnHost: tunDevice, PathInContainer: tunDevice, CgroupPermissions: \"rwm\"}}\n"
+      replace: ""
+- id: BOX-064
+  title: "A Docker box gets no tmpfs for the nested daemon's socket and runtime files"
+  edits:
+    - file: "internal/adapters/sandbox/boxes/recipe.go"
+      find: "\th.Tmpfs[dockerRun] = dockerRunMount\n"
+      replace: ""
+- id: BOX-065
+  title: "A Docker box mounts no data volume, so the nested daemon's images and build cache land in the session's home"
+  edits:
+    - file: "internal/adapters/sandbox/boxes/recipe.go"
+      find: "\th.Mounts = append(h.Mounts, mountJSON{Type: \"volume\", Source: dockerName(r.project, box), Target: dockerTarget})\n"
+      replace: ""
+- id: BOX-066
+  title: "A Docker box isn't labelled as one, so the helper reports docker=off and the engine can't tell the kinds apart"
+  edits:
+    - file: "internal/adapters/sandbox/boxes/recipe.go"
+      find: "\t\tout[LabelDocker] = string(mode)\n"
+      replace: "\t\t_ = mode\n"
+- id: BOX-067
+  title: "A session's Docker data volume isn't removed with the session, so its images and build cache are left behind"
+  edits:
+    - file: "internal/adapters/sandbox/boxes/ops.go"
+      find: "\tif err := h.dropVolume(ctx, dockerPrefix, box); err != nil {\n\t\treturn recipe, err\n\t}\n"
+      replace: ""
+- id: BOX-068
+  title: "agent-host starts a Docker session's nested daemon with its container again, so containers left with --restart=always run while the Wake's question waits, before the settings check and the start-up files' approval (D-18)"
+  edits:
+    - file: "internal/adapters/agenthost/server.go"
+      find: "\t\ts.docker = d\n\t\tlog.Info(\"agent-host docker\", \"event\", \"held\")\n"
+      replace: "\t\ts.docker = d\n\t\td.begin()\n"
+- id: BOX-039
+  title: "A Docker box's seccomp profile allows keyctl again, so every Docker session shares the kernel's keyrings and key quota for the agent's user"
+  edits:
+    - file: "internal/adapters/sandbox/boxes/docker-seccomp.json"
+      find: "\"fspick\",\"mount\",\"mount_setattr\""
+      replace: "\"fspick\",\"keyctl\",\"mount\",\"mount_setattr\""
+    - file: "internal/adapters/sandbox/boxes/docker-seccomp.json"
+      find: ",{\"names\":[\"add_key\",\"keyctl\",\"request_key\"],\"action\":\"SCMP_ACT_ERRNO\",\"errnoRet\":38}"
+      replace: ""
+- id: BOX-040
+  title: "A Docker box's seccomp profile answers keyctl, add_key and request_key with EPERM instead of ENOSYS"
+  edits:
+    - file: "internal/adapters/sandbox/boxes/docker-seccomp.json"
+      find: "\"errnoRet\":38}"
+      replace: "\"errnoRet\":1}"
+- id: SESS-961
+  title: "The box kind ignores the project's Docker setting: every session gets an ordinary box"
+  edits:
+    - file: "internal/core/session/boxsessions.go"
+      find: "\tif d.cfg.Work != nil && d.cfg.Work.DockerOn(project) {"
+      replace: "\tif false {"
+- id: SESS-962
+  title: "Every session gets a Docker box, whatever its project's setting"
+  edits:
+    - file: "internal/core/session/boxsessions.go"
+      find: "\tif d.cfg.Work != nil && d.cfg.Work.DockerOn(project) {"
+      replace: "\tif true {"
+- id: SESS-963
+  title: "A wake keeps the kind of box the session last ran in instead of following the project's current Docker setting"
+  edits:
+    - file: "internal/core/session/boxsessions.go"
+      find: "\treturn d.wakeAs(ctx, box, d.kindOf(project))"
+      replace: "\tkind, _ := d.recordedKind(box)\n\treturn d.wakeAs(ctx, box, kind)"
+- id: SESS-964
+  title: "A start in a Docker box gives the agent no Docker note"
+  edits:
+    - file: "internal/core/session/ports.go"
+      find: "\td.noteDocker(r, base)\n"
+      replace: ""
+- id: SESS-965
+  title: "A wake gives the agent no Docker note and drops none, so a Docker box's wake says nothing and an ordinary box's wake keeps a note its start left"
+  edits:
+    - file: "internal/core/session/interrupted.go"
+      find: "\td.wokeDocker(r)\n"
+      replace: ""
+- id: SESS-966
+  title: "A wake into an ordinary box keeps the Docker note an earlier Docker start left, so the agent is told Docker works where it doesn't"
+  edits:
+    - file: "internal/core/session/dockerstate.go"
+      find: "\t\tw.cfg.DockerNote(r.sid, \"\")\n"
+      replace: ""
+- id: SESS-967
+  title: "/api/session-work leaves out the Docker daemon's state"
+  edits:
+    - file: "internal/adapters/http/page/sessionwork.go"
+      find: "\tanswer.Docker = dockerJSONOf(s.work.Docker(ctx, sid))\n"
+      replace: ""
+- id: SESS-968
+  title: "/api/session-work shows a Docker state for a stopped Docker session too"
+  edits:
+    - file: "internal/core/session/dockerstate.go"
+      find: "\tif !d.liveBox(box) || !d.dockerBox(box) {"
+      replace: "\tif !d.dockerBox(box) {"
+- id: SESS-969
+  title: "The sessions frame never says a session runs Docker"
+  edits:
+    - file: "internal/core/session/registry.go"
+      find: "\t\tinfo.Docker = a.Docker && a.running\n"
+      replace: ""
+- id: SESS-970
+  title: "An action may run docker, so a saved action could drive a Docker daemon from the session image"
+  edits:
+    - file: "internal/core/session/actions.go"
+      find: "\"dockerd-rootless.sh\", \"docker\","
+      replace: "\"dockerd-rootless.sh\","
+- id: SESS-971
+  title: "A refused program is looked up only by its name with any version suffix taken off, so containerd-shim-runc-v2 passes"
+  edits:
+    - file: "internal/core/session/actions.go"
+      find: "\t\tif slices.Contains(k.names, name) || slices.Contains(k.names, base) {"
+      replace: "\t\tif slices.Contains(k.names, name) {"
+- id: PAGE-218
+  title: "/api/project refuses Docker on without confirmed while Docker is already on, so the page's Save of an unchanged Docker setting is refused"
+  edits:
+    - file: "internal/core/session/workoptions.go"
+      find: "\t\t\tif on && !p.Docker && !confirmed {"
+      replace: "\t\t\tif on && !confirmed {"
+- id: PAGE-219
+  title: "/api/project answers Saved for a Docker setting that is already what was asked, instead of No change"
+  edits:
+    - file: "internal/core/session/workoptions.go"
+      find: "\t\t\tchanged = p.Docker != on\n"
+      replace: "\t\t\tchanged = true\n"
+- id: PAGE-220
+  title: "Turning Docker on or off for a project's sessions writes no audit line"
+  edits:
+    - file: "internal/core/session/workoptions.go"
+      find: "\tw.audit(e)\n\treturn true, nil\n"
+      replace: "\t_ = e\n\treturn true, nil\n"
+- id: PAGE-221
+  title: "The Docker audit line is kept to its session's branch, so no session of the project lists it"
+  edits:
+    - file: "internal/core/session/audit.go"
+      find: "AuditApproveStartup, AuditAccess, AuditDocker}, kind)"
+      replace: "AuditApproveStartup, AuditAccess}, kind)"
+- id: PAGE-222
+  title: "/api/project answers Saved without words, so the page has no message to show"
+  edits:
+    - file: "internal/adapters/http/page/workflow.go"
+      find: "\tsend(w, http.StatusOK, said.ok())\n"
+      replace: "\tsend(w, http.StatusOK, map[string]bool{\"ok\": true})\n"
+- id: PAGE-223
+  title: "/api/project answers Saved for review rounds that are already what was asked, instead of No change"
+  edits:
+    - file: "internal/core/session/work.go"
+      find: "\t\t\tchanged = cmp.Or(p.Rounds, DefaultRounds) != rounds\n"
+      replace: "\t\t\tchanged = true\n"
+- id: PAGE-224
+  title: "/api/project answers Saved for a default work type that is already what was asked, instead of No change"
+  edits:
+    - file: "internal/core/session/work.go"
+      find: "\t\t\tchanged = p.Type != kind\n"
+      replace: "\t\t\tchanged = true\n"
+- id: PAGE-225
+  title: "/api/project answers Saved for automatic Send findings that is already what was asked, instead of No change"
+  edits:
+    - file: "internal/core/session/findingsetting.go"
+      find: "\t\tchanged = p.Findings != on\n"
+      replace: "\t\tchanged = true\n"
+- id: PAGE-226
+  title: "/api/project answers Saved for a pull request comment setting that is already what was asked, instead of No change"
+  edits:
+    - file: "internal/core/session/workoptions.go"
+      find: "\t\t\tchanged = p.PRComment != on\n"
+      replace: "\t\t\tchanged = true\n"
+- id: PAGE-227
+  title: "/api/project answers Saved for push holds that are already what was asked, instead of No change"
+  edits:
+    - file: "internal/core/session/approvalaudit.go"
+      find: "\t\tchanged = p.Hold != h\n"
+      replace: "\t\tchanged = true\n"
+- id: PAGE-228
+  title: "/api/project's Saved words for review rounds and the default work type are swapped"
+  edits:
+    - file: "internal/adapters/http/page/workflow.go"
+      find: "\t\tif op == \"rounds\" {\n\t\t\tdone = saidRoundsSaved\n"
+      replace: "\t\tif op == \"type\" {\n\t\t\tdone = saidRoundsSaved\n"
+- id: PAGE-229
+  title: "/api/project answers the words for automatic Send findings on when it is turned off"
+  edits:
+    - file: "internal/adapters/http/page/workflow.go"
+      find: "onOff(on, saidFindingsOn, saidFindingsOff)"
+      replace: "onOff(true, saidFindingsOn, saidFindingsOff)"
+- id: PAGE-230
+  title: "/api/project answers the words for the pull request comment off when it is turned on"
+  edits:
+    - file: "internal/adapters/http/page/workflow.go"
+      find: "onOff(on, saidCommentOn, saidCommentOff)"
+      replace: "onOff(false, saidCommentOn, saidCommentOff)"
+- id: PAGE-231
+  title: "/api/projects shows every project's push holds off, whatever the setting"
+  edits:
+    - file: "internal/adapters/http/page/start.go"
+      find: "\t\t\tp.Hold = holdJSONOf(info.Hold)\n"
+      replace: ""
+- id: PAGE-232
+  title: "A Save that changes nothing answers No change with tone ok, so the page shows it like a save"
+  edits:
+    - file: "internal/adapters/http/page/wording.go"
+      find: "\treturn savedSaid{Message: unchanged, Tone: \"warn\"}\n"
+      replace: "\treturn savedSaid{Message: unchanged, Tone: \"ok\"}\n"
+- id: PAGE-233
+  title: "The preview relays a service worker's script request to the app, so a worker it registers goes on answering after the preview moves to another port or session"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "\tcase r.Header.Get(\"Service-Worker\") == \"script\":\n\t\tshared.For(r.Context(), s.logger).Info(\"preview\", \"event\", \"worker-refused\")\n\t\tpreviewSay(w, http.StatusForbidden, saidPreviewWorker)\n\t\treturn\n"
+      replace: ""
+- id: PAGE-234
+  title: "The preview keeps the app's own caching headers, so the browser can answer one port's request from another port's cached page"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "\t\t\tresp.Header.Set(\"Cache-Control\", \"no-store\")\n"
+      replace: ""
+- id: PAGE-235
+  title: "The preview's own refusals can be cached"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "\th.Set(\"Cache-Control\", \"no-store\")\n\th.Set(\"Content-Security-Policy\", previewSays)\n"
+      replace: "\th.Set(\"Content-Security-Policy\", previewSays)\n"
+- id: PAGE-236
+  title: "The preview takes 127.0.0.1 as its host, so it answers at an origin every session and the page share instead of refusing it with 421"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "\tbox, ok := previewBox(r.Host, public)\n\tif !ok {\n"
+      replace: "\tbox, ok := previewBox(r.Host, public)\n\tif !ok && r.Host != \"127.0.0.1:\"+strconv.Itoa(public) {\n"
+- id: PAGE-237
+  title: "The preview's cookie loses SameSite=Strict, so another site's request into the preview carries it"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "Path: \"/\", HttpOnly: true, SameSite: http.SameSiteStrictMode})"
+      replace: "Path: \"/\", HttpOnly: true, SameSite: http.SameSiteLaxMode})"
+- id: PAGE-238
+  title: "The code swap answers 303 to / again, so the tab, which arrives from the page's site, never sends the Strict cookie and the preview refuses it"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "\th.Set(\"Content-Security-Policy\", previewSays)\n\tw.WriteHeader(http.StatusOK)\n\t_, _ = io.WriteString(w, previewOpened)\n"
+      replace: "\th.Set(\"Location\", \"/\")\n\tw.WriteHeader(http.StatusSeeOther)\n"
+- id: PAGE-239
+  title: "The preview's relayed answers lose frame-ancestors, so any site can frame the session's app"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "\t\t\tresp.Header.Add(\"Content-Security-Policy\", \"frame-ancestors 'self'\")\n"
+      replace: ""
+- id: SESS-974
+  title: "The preview serves the current session's app at another session's host, so one session's origin shows another's app"
+  edits:
+    - file: "internal/core/session/preview.go"
+      find: "\tif host != box {\n\t\treturn PreviewTarget{}\n\t}\n"
+      replace: ""
+- id: SESS-975
+  title: "A preview code works at any session's host, so the cookie lands on another session's origin"
+  edits:
+    - file: "internal/core/session/preview.go"
+      find: "\tif box != p.box {\n\t\treturn \"\", false\n\t}\n"
+      replace: ""
+- id: PAGE-240
+  title: "/api/preview's read opens the preview, so viewing the Preview dialog makes a code, answers a tab and ends the preview tab already open"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "\t\toffer, err = p.Ports(sid)\n"
+      replace: "\t\toffer, err = p.Open(sid, 0)\n"
+- id: SESS-976
+  title: "A preview read ends the current cookie, so viewing the Preview dialog ends the preview tab already open"
+  edits:
+    - file: "internal/core/session/preview.go"
+      find: "\tif p.sid == sid && p.box == offer.Box {\n\t\toffer.Port = p.port\n\t}\n"
+      replace: "\tp.cookie = \"\"\n\tif p.sid == sid && p.box == offer.Box {\n\t\toffer.Port = p.port\n\t}\n"
+- id: SESS-977
+  title: "A preview read makes a new code, so an Open's code not yet swapped stops working after the Preview dialog is viewed"
+  edits:
+    - file: "internal/core/session/preview.go"
+      find: "\tif p.sid == sid && p.box == offer.Box {\n\t\toffer.Port = p.port\n\t}\n"
+      replace: "\tp.code = randomHex(32)\n\tif p.sid == sid && p.box == offer.Box {\n\t\toffer.Port = p.port\n\t}\n"
+- id: SESS-978
+  title: "A preview read always answers the first port, so the Preview dialog doesn't show the port the open preview shows"
+  edits:
+    - file: "internal/core/session/preview.go"
+      find: "\tif p.sid == sid && p.box == offer.Box {\n\t\toffer.Port = p.port\n\t}\n"
+      replace: ""
+- id: PAGE-263
+  title: "A new preview open keeps the cookie of the open before it, so an older preview tab goes on loading the app after the preview moves to another port"
+  edits:
+    - file: "internal/core/session/preview.go"
+      find: "\tp.code, p.until, p.cookie = offer.Code, p.now().Add(PreviewCodeFor), \"\"\n"
+      replace: "\tp.code, p.until = offer.Code, p.now().Add(PreviewCodeFor)\n"
+- id: PAGE-264
+  title: "The preview's cookie loses HttpOnly, so the session's app reads it with document.cookie"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "Path: \"/\", HttpOnly: true,"
+      replace: "Path: \"/\", HttpOnly: false,"
+- id: PAGE-265
+  title: "A preview code swaps more than once, so a code seen in a tab's history or a log opens the preview again"
+  edits:
+    - file: "internal/core/session/preview.go"
+      find: "\tp.code = \"\"\n\tp.cookie = randomHex(32)\n"
+      replace: "\tp.cookie = randomHex(32)\n"
+- id: PAGE-266
+  title: "The preview takes a session host with a trailing dot as the session's own, an origin the page never opens"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "\tbox, ok := previewBox(r.Host, public)\n"
+      replace: "\tbox, ok := previewBox(strings.Replace(r.Host, \".:\", \":\", 1), public)\n"
+- id: PAGE-267
+  title: "The preview folds its host to lower case, so a box written in upper case is taken as the session's own, an origin the page never opens"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "box, ok := strings.CutSuffix(host, previewHost"
+      replace: "box, ok := strings.CutSuffix(strings.ToLower(host), previewHost"
+- id: PAGE-268
+  title: "The preview takes a host with labels before the box as the box's own, so x.<box>.localhost, an origin the page never opens, reaches the session"
+  edits:
+    - file: "internal/adapters/http/page/preview.go"
+      find: "\treturn box, ok && session.ValidBox(box)\n"
+      replace: "\tbox = box[strings.LastIndex(box, \".\")+1:]\n\treturn box, ok && session.ValidBox(box)\n"
+- id: SESS-972
+  title: "Wake is offered while a stop of the session is still running, so pressing it is refused with 429 busy"
+  edits:
+    - file: "internal/core/session/sessionstate.go"
+      find: "\treturn stoppedBox(i) && !i.Acting\n"
+      replace: "\treturn stoppedBox(i)\n"
+- id: SESS-973
+  title: "The end of an action on a session isn't shown, so Wake stays off after a stop has finished"
+  edits:
+    - file: "internal/core/session/starter.go"
+      find: "\tr.busy = false\n\td.mu.Unlock()\n\td.showActing(r)\n"
+      replace: "\tr.busy = false\n\td.mu.Unlock()\n"
+- id: SESS-990
+  title: "A history line for Docker in sessions doesn't say whether it was turned on or off"
+  edits:
+    - file: "internal/core/session/audithistory.go"
+      find: "\tAuditDocker:              {ResultOn: \"Docker in sessions turned on\", ResultOff: \"Docker in sessions turned off\", \"\": \"Docker in sessions\"},\n"
+      replace: "\tAuditDocker:              {\"\": \"Docker in sessions\"},\n"
+- id: SESS-991
+  title: "The history line for turning Docker on doesn't say its high risk was accepted"
+  edits:
+    - file: "internal/core/session/audithistory.go"
+      find: "\t\t\twords = recapLower(DockerRisk().Label) + \" accepted\"\n"
+      replace: "\t\t\twords = \"\"\n"
+- id: SESS-992
+  title: "A history line other than a push or a lifecycle line doesn't say who acted"
+  edits:
+    - file: "internal/core/session/audithistory.go"
+      find: "\tline += historyBy[e.By]\n\tif detail != \"\" {\n"
+      replace: "\tif detail != \"\" {\n"
+- id: SESS-993
+  title: "A verification run's audit line leaves out its exit code"
+  edits:
+    - file: "internal/core/session/verify.go"
+      find: "\t\t\treason += \", exit code \" + strconv.Itoa(r.Code)\n"
+      replace: "\t\t\treason += \"\"\n"
+- id: SESS-994
+  title: "A verification run that couldn't run gets an exit code in its audit line, as if its command had run"
+  edits:
+    - file: "internal/core/session/verify.go"
+      find: "\t\tif r.State == RunPassed || r.State == RunFailed {\n\t\t\treason += \", exit code \""
+      replace: "\t\tif r.Ran() {\n\t\t\treason += \", exit code \""
+- id: SESS-995
+  title: "A browser check run's audit line calls it a check run"
+  edits:
+    - file: "internal/core/session/verify.go"
+      find: "\tif r.Kind == VerifyBrowser {\n\t\twhat = \"the browser check run\"\n\t}\n"
+      replace: ""
+- id: SESS-996
+  title: "A verification run's end is audited as by whoever started it, not by the engine"
+  edits:
+    - file: "internal/core/session/verify.go"
+      find: "\tby, verdict := r.By, \"\"\n\tif r.Ran() {\n\t\tby, verdict = ByEngine, r.State\n\t}\n"
+      replace: "\tby, verdict := r.By, \"\"\n\tif r.Ran() {\n\t\tverdict = r.State\n\t}\n"
+- id: SESS-997
+  title: "An Explore session's review offer doesn't say its work type needs no review and can't push"
+  edits:
+    - file: "internal/core/session/sessionstate.go"
+      find: "\tif v.Chosen && v.Profile == workflow.Explore {\n\t\to.TypeOff = NoReviewTypeText\n\t}\n"
+      replace: ""
+- id: SESS-998
+  title: "An Explore session's Push waits for reviews or commits instead of saying the work type doesn't push"
+  edits:
+    - file: "internal/core/session/offers.go"
+      find: "\tcase o.TypeOff != \"\" && !i.Doubled:\n\t\treturn errorPushWaits, v.PushWait\n"
+      replace: ""
+- id: SESS-999
+  title: "The history line of a verification run's end reads like its start"
+  edits:
+    - file: "internal/core/session/audithistory.go"
+      find: "\"ended\": \"Verification run ended\""
+      replace: "\"ended\": \"Verification run started\""
+- id: PAGE-260
+  title: "/api/gate's review offer leaves out why the work type offers no review or push"
+  edits:
+    - file: "internal/adapters/http/page/workflow.go"
+      find: "Reason: o.Reason, TypeOff: o.TypeOff, Wait:"
+      replace: "Reason: o.Reason, Wait:"
+- id: PAGE-261
+  title: "/api/gate offers Review in an Explore session with commits, whose review the engine always refuses"
+  edits:
+    - file: "internal/adapters/http/page/workflow.go"
+      find: "Available: o.Reason == \"\" && o.TypeOff == \"\","
+      replace: "Available: o.Reason == \"\","
+- id: PAGE-262
+  title: "/api/audit's history lines carry no time, so the page shows a history line without when it happened"
+  edits:
+    - file: "internal/adapters/http/page/audit.go"
+      find: "historyLineJSON{Time: millis(l.Time), Text: l.Text, Tone: l.Tone}"
+      replace: "historyLineJSON{Text: l.Text, Tone: l.Tone}"

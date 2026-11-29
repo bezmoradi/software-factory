@@ -54,8 +54,8 @@ function reviewKey(v: PullFollowView): string {
   return JSON.stringify([v.sid, r.commit, r.branch, passed.map(x => [x.agent, x.message.length])])
 }
 
-export function pullFollowOf(sid: string, info: SessionInfo, connected: boolean): PullFollowView | null {
-  if (!info.verified) return null
+export function pullFollowOf(sid: string, info: SessionInfo, connected: boolean, typeOff: string): PullFollowView | null {
+  if (!info.verified || (typeOff && !info.follow?.state)) return null
   const off = (a: 'ask' | 'bringMainNow' | 'deleteNow' | 'pullOpen') => visible(info.actions?.[a] ?? '')
   return { sid, follow: info.follow ?? null, review: info.review ?? null, running: !!info.running, disabled: info.readOnly || (connected ? '' : 'Actions work once the page is connected again.'), connected, ask: off('ask'), main: off('bringMainNow'), deleteOff: off('deleteNow'), openOff: off('pullOpen') }
 }

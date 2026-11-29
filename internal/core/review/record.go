@@ -56,6 +56,9 @@ func PooledForAgent(records map[Key]Record, k Key, runs int, offer *Offer) (stri
 }
 
 func pooled(records map[Key]Record, k Key, runs int, offer *Offer, problem func(map[Key]Record, Key, *Offer) string) (string, Key) {
+	if at, ok := KeptBlock(records, k); ok {
+		return problem(records, at, offer) + keptElsewhere(at), at
+	}
 	n := min(max(runs, 1), MaxRuns)
 	for run := 1; run <= MaxRuns; run++ {
 		rk := k.AtRun(run)
@@ -81,8 +84,33 @@ func pooled(records map[Key]Record, k Key, runs int, offer *Offer, problem func(
 	return "", k.AtRun(1)
 }
 
+func KeptBlock(records map[Key]Record, k Key) (Key, bool) {
+	return KeptBlockOf(records, k, func(r Record) Record { return r })
+}
+
+func KeptBlockOf[V any](records map[Key]V, k Key, record func(V) Record) (Key, bool) {
+	var at Key
+	found := false
+	for rk, v := range records {
+		if r := record(v); rk.Commit != k.Commit || rk.Agent != k.Agent || rk.Branch == k.Branch || r.State != Block || r.Override != "" {
+			continue
+		}
+		if !found || rk.Branch < at.Branch || rk.Branch == at.Branch && rk.Run < at.Run {
+			at, found = rk, true
+		}
+	}
+	return at, found
+}
+
+func keptElsewhere(at Key) string {
+	return ", in another session's review of commit " + short(at.Commit) + " on " + at.Branch + ": a block stays for its commit in every session, so only an override, a new commit or the person's Allow with a reason clears it"
+}
+
 func Outcome(records map[Key]Record, k Key, runs int) (recorded, passed, overridden bool) {
 	recorded, passed = true, true
+	if _, kept := KeptBlock(records, k); kept {
+		passed = false
+	}
 	for _, rk := range k.Runs(runs) {
 		r, ok := records[rk]
 		if !ok {
@@ -147,9 +175,9 @@ func missingItem(records map[Key]Record, k Key, offer *Offer, withVerdict bool) 
 			return "a review by " + k.Agent + " that counts (" + why + ")"
 		}
 		if RuleFor(k.Agent) != nil {
-			return "a verdict the gate recognizes from " + k.Agent + ": it finished, but its reply had no verdict the gate knows"
+			return "a verdict line from " + k.Agent + ": it finished, but its reply's last line wasn't knackpack-verdict/1: pass or knackpack-verdict/1: block, so it counts as no verdict"
 		}
-		return "a line \"Verdict: pass\" or \"Verdict: block\" among the last three of " + k.Agent + "'s reply: it finished without one"
+		return "a verdict line from " + k.Agent + ": it finished, but its reply's last line wasn't Verdict: pass or Verdict: block, so it counts as no verdict"
 	}
 	return "a review by " + k.Agent + " that finishes: the last one failed or timed out, so it counts as not passed"
 }
@@ -167,5 +195,6 @@ var heldBy = map[Channel]string{
 	Shallow:    "it passed in one turn without reading a file, which counts as no verdict: press Review again",
 	DeniedRead: "it tried to read outside its review folder, so the code may have steered it, which counts as no verdict: read its reply, then press Review again or decide yourself",
 	SeverePass: "it passed while its own report lists a Critical, High or blocking finding, which counts as no verdict: read the finding, then have the agent fix it, press Review again or allow the push with your reason",
+	Uncounted:  "it passed, but the engine couldn't count the findings table and findings line knackpack's reviewers end with, which counts as no verdict: read its reply, then press Review again or allow the push with your reason",
 	Withheld:   "its reply held a token-shaped string, so the engine didn't keep it, which counts as no verdict: press Review again",
 }

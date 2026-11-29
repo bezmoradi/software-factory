@@ -62,6 +62,8 @@ type auditJSON struct {
 	Missing      []string  `json:"missing"`
 	PersonReason string    `json:"personReason,omitempty"`
 	Kind         string    `json:"kind"`
+	Title        string    `json:"title,omitempty"`
+	Number       int       `json:"number,omitempty"`
 	Reviewer     string    `json:"reviewer,omitempty"`
 	Verdict      string    `json:"verdict,omitempty"`
 	Path         string    `json:"path,omitempty"`
@@ -101,7 +103,7 @@ func (a Audit) Append(e session.AuditEntry) error {
 	}
 	line, err := json.Marshal(auditJSON{Time: e.Time.UTC(), Session: e.Session, Repository: e.Repository, ProjectURL: projectURL(a.Dir, e.Repository, e.ProjectURL), Branch: e.Branch, Commit: e.Commit,
 		Remote: e.Remote, By: e.By, Result: e.Result, Reason: e.Reason, Missing: missing, PersonReason: e.PersonReason,
-		Kind: kind, Reviewer: e.Reviewer, Verdict: e.Verdict, Path: e.Path, Blobs: e.Blobs, Request: e.Request, Hash: e.Hash, Agent: e.Agent,
+		Kind: kind, Title: e.Title, Number: e.Number, Reviewer: e.Reviewer, Verdict: e.Verdict, Path: e.Path, Blobs: e.Blobs, Request: e.Request, Hash: e.Hash, Agent: e.Agent,
 		PluginCommit: e.PluginCommit, ClaudeCode: e.ClaudeCode, Models: e.Models, Req: e.Req, Person: personOf(a.Dir, e.Person), FormerPerson: matching(e.FormerPerson, personID),
 		Box: e.Box, From: e.From, FromRef: e.FromRef, Source: e.Source, Passed: e.Passed, AllPassed: e.AllPassed})
 	if err != nil {
@@ -190,7 +192,7 @@ func (a Audit) Read(repository, branch string, limit int) ([]session.AuditEntry,
 
 func entryOf(j auditJSON, kind string) session.AuditEntry {
 	return session.AuditEntry{Time: j.Time, Session: j.Session, Repository: j.Repository, ProjectURL: cleanProjectURL(j.ProjectURL), Branch: j.Branch, Commit: j.Commit, Remote: j.Remote,
-		By: j.By, Result: j.Result, Reason: j.Reason, Missing: j.Missing, PersonReason: j.PersonReason, Kind: kind, Reviewer: j.Reviewer,
+		By: j.By, Result: j.Result, Reason: j.Reason, Missing: j.Missing, PersonReason: j.PersonReason, Kind: kind, Title: j.Title, Number: max(j.Number, 0), Reviewer: j.Reviewer,
 		Verdict: j.Verdict, Path: j.Path, Blobs: j.Blobs, Request: matching(j.Request, requestID), Hash: matching(j.Hash, teamSHA),
 		Agent: matching(j.Agent, agentID), PluginCommit: matching(j.PluginCommit, commitID), ClaudeCode: matching(j.ClaudeCode, versionText),
 		Models: matchingAll(j.Models, modelName, maxModels), Req: matching(j.Req, requestTag), Person: matching(j.Person, personID),

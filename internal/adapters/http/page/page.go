@@ -547,7 +547,6 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Clear-Site-Data", `"storage"`)
-		w.Header().Set("Content-Security-Policy", s.pageCSP())
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, html)

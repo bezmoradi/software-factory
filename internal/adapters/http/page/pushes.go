@@ -21,8 +21,9 @@ const (
 )
 
 var (
-	pushCard  = regexp.MustCompile(`^[0-9a-f]{32}$`)
-	commitHex = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	pushCard    = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	commitHex   = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	listVersion = regexp.MustCompile(`^([0-9a-f]{64})?$`)
 )
 
 type pushAuditJSON struct {
@@ -47,6 +48,7 @@ type pushJSON struct {
 	Branch      string         `json:"branch"`
 	Remote      string         `json:"remote"`
 	Missing     []string       `json:"missing"`
+	Version     string         `json:"version"`
 	Items       []missingJSON  `json:"missingItems"`
 	Look        pushLookJSON   `json:"look"`
 	Decision    string         `json:"decision"`
@@ -130,7 +132,7 @@ func pushOf(v *session.PushView, all []session.AgentCheck, r *session.ReviewView
 		return nil
 	}
 	out := &pushJSON{Running: v.Running, Result: v.Result, Reason: v.Reason, Card: v.Card, Commit: v.Commit, Branch: v.Branch, Remote: v.Remote,
-		Missing: nonNil(v.Missing), NeedsReason: v.NeedsReason, Expires: millis(v.Expires), At: millis(v.At), Handoff: v.Handoff, Passed: v.Passed, Overridden: v.Overridden,
+		Missing: nonNil(v.Missing), Version: v.Version, NeedsReason: v.NeedsReason, Expires: millis(v.Expires), At: millis(v.At), Handoff: v.Handoff, Passed: v.Passed, Overridden: v.Overridden,
 		Findings: v.Findings, FindingsSent: millis(v.FindingsSent)}
 	out.Extra = extraOf(v.Extra)
 	out.ResultSaid = saidPtr(session.PushResultSaid(v.Result))
@@ -301,6 +303,7 @@ func (s *Server) pushPage(w http.ResponseWriter, r *http.Request, body map[strin
 	case answerRoute:
 		card, okCard := body["card"].(string)
 		commit, okCommit := body["commit"].(string)
+		version, okVersion := body["version"].(string)
 		allow, okAllow := body["allow"].(bool)
 		reason := ""
 		if raw, present := body["reason"]; present {
@@ -311,11 +314,11 @@ func (s *Server) pushPage(w http.ResponseWriter, r *http.Request, body map[strin
 			}
 			reason = text
 		}
-		if !keysWithin(body, "sid", "card", "commit", "allow", "reason") || !okCard || !pushCard.MatchString(card) || !okCommit || !commitHex.MatchString(commit) || !okAllow {
+		if !keysWithin(body, "sid", "card", "commit", "version", "allow", "reason") || !okCard || !pushCard.MatchString(card) || !okCommit || !commitHex.MatchString(commit) || !okVersion || !listVersion.MatchString(version) || !okAllow {
 			refuseFields(w)
 			return
 		}
-		err := s.cfg.Pushes.Answer(ctx, sid, card, commit, allow, reason)
+		err := s.cfg.Pushes.Answer(ctx, sid, card, commit, version, allow, reason)
 		shared.For(r.Context(), s.logger).Info("push answer", "allow", allow, "ok", err == nil)
 		reply(w, err, http.StatusAccepted)
 	case handoffRoute:

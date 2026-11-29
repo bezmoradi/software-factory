@@ -105,6 +105,7 @@ type GrantsConfig struct {
 	InBox      func(box string) (string, bool)
 	Host       func(box string) (HandoverHost, bool)
 	Projects   func() []string
+	HostTokens func() ([]string, error)
 	Stack      func() []netip.Prefix
 	GitAddress func(netip.Addr) string
 	Apply      func(ctx context.Context) error
@@ -151,8 +152,8 @@ type Grants struct {
 }
 
 func NewGrants(cfg GrantsConfig) (*Grants, error) {
-	if cfg.Store == nil || cfg.Creds == nil || cfg.Presets == nil || cfg.SSH == nil || cfg.AWS == nil || cfg.Allow == nil || cfg.Session == nil || cfg.Targets == nil || cfg.InBox == nil || cfg.Host == nil {
-		return nil, errors.New("grants: need the stores, the signer, the AWS copier, the allowlist, the sessions and their hosts")
+	if cfg.Store == nil || cfg.Creds == nil || cfg.Presets == nil || cfg.SSH == nil || cfg.AWS == nil || cfg.Allow == nil || cfg.Session == nil || cfg.Targets == nil || cfg.InBox == nil || cfg.Host == nil || cfg.HostTokens == nil {
+		return nil, errors.New("grants: need the stores, the signer, the AWS copier, the allowlist, the sessions and their hosts, and the git host tokens")
 	}
 	if cfg.Projects == nil {
 		cfg.Projects = func() []string { return nil }
@@ -414,6 +415,7 @@ func (g *Grants) Tend(ctx context.Context) {
 	for _, t := range g.cfg.Targets() {
 		targets[t.SID] = t
 	}
+	g.dropRefusedCredentials(ctx, targets)
 	git := g.gitHosts()
 	g.mu.Lock()
 	var ended []endedGrant

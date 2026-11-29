@@ -103,6 +103,19 @@ var reservedVariables = []string{
 
 var reservedVariablePrefixes = []string{"ANTHROPIC_", "CLAUDE_", "SF_", "LD_", "DYLD_", "BASH_FUNC_"}
 
+var ModelSignInVariables = []string{
+	"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "AWS_BEARER_TOKEN_BEDROCK", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+	"GOOGLE_APPLICATION_CREDENTIALS",
+}
+
+var GitTokenVariables = []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GITLAB_TOKEN", "GL_TOKEN"}
+
+const gitVariablePrefix = "GIT_"
+
+var gitHomePaths = []string{".git-credentials", ".config/gh", ".config/glab-cli"}
+
+var secretFields = map[string]string{CredentialToken: "value", CredentialVars: "vars", CredentialFile: "contents", CredentialAWS: "secretKey", CredentialSSH: "password"}
+
 var reservedHomePaths = []string{
 	".claude", ".claude.json", ".config/software-factory", ".ssh", ".aws", ".gitconfig", ".config/git", ".profile", ".bashrc", ".bash_profile",
 	".bash_login", ".bash_logout", ".zshenv", ".zprofile", ".zshrc", ".zlogin", ".config/fish",
@@ -135,6 +148,25 @@ func ModelCredentialText(s string) bool {
 	return strings.Contains(s, "sk-ant-")
 }
 
+func gitTokenText(s string) bool {
+	return gitTokenShape.MatchString(s)
+}
+
+func (c Credential) holdsGitToken(tokens []string) bool {
+	return slices.ContainsFunc(c.secretTexts(), func(s string) bool { return s != "" && (gitTokenText(s) || slices.Contains(tokens, s)) })
+}
+
+func (c Credential) secretField() string {
+	if c.Type == CredentialSSH && c.Secret.PrivateKey != "" {
+		return "privateKey"
+	}
+	return secretFields[c.Type]
+}
+
+func gitTokenRefusal(c Credential) error {
+	return onField(c.secretField(), conflict("git host", "Holds a git host token: only Software Factory reaches it."))
+}
+
 func (c Credential) secretTexts() []string {
 	s := c.Secret
 	out := []string{s.Value, s.KeyID, s.SecretKey, s.PrivateKey, s.Password, s.Contents}
@@ -155,6 +187,15 @@ func checkVariable(field, name string) error {
 	if slices.Contains(reservedVariables, name) {
 		return onField(field, invalid(field, withName("Needs another name; ", name, " is taken.")))
 	}
+	if slices.Contains(ModelSignInVariables, name) {
+		return onField(field, invalid(field, withName("Claude Code signs in with ", name, ".")))
+	}
+	if slices.Contains(GitTokenVariables, name) {
+		return onField(field, invalid(field, withName("Needs another name; git tools read ", name, ".")))
+	}
+	if strings.HasPrefix(name, gitVariablePrefix) {
+		return onField(field, invalid(field, "Needs a name that doesn't start with GIT_; git reads those."))
+	}
 	for _, p := range reservedVariablePrefixes {
 		if strings.HasPrefix(name, p) {
 			return onField(field, invalid(field, withName("Needs a name that doesn't start with ", p, ".")))
@@ -170,6 +211,11 @@ func checkHomePath(p string) error {
 	for _, r := range reservedHomePaths {
 		if p == r || strings.HasPrefix(p, r+"/") {
 			return onField("path", invalid("path", withName("Needs another path; ~/", r, " holds settings.")))
+		}
+	}
+	for _, r := range gitHomePaths {
+		if p == r || strings.HasPrefix(p, r+"/") {
+			return onField("path", invalid("path", withName("Needs another path; git tools read ~/", r, ".")))
 		}
 	}
 	return nil
@@ -294,6 +340,7 @@ func (g *Grants) checkCredential(raw Credential) (Credential, error) {
 		return Credential{}, onField("bound", invalid("bound", "Bind it to 1 to 16 hosts."))
 	}
 	bound := make([]string, 0, len(c.Bound))
+	gw := g.gateway()
 	for _, raw := range c.Bound {
 		name := HostName(raw)
 		if h, p, err := net.SplitHostPort(name); err == nil {
@@ -308,6 +355,9 @@ func (g *Grants) checkCredential(raw Credential) (Credential, error) {
 			if len(g.gitsOf([]string{PortTarget(host, n)})) > 0 {
 				return Credential{}, onField("bound", conflict("git host", "Holds a git host: only Software Factory reaches it."))
 			}
+			if err := modelRefusal(host, gw); err != nil {
+				return Credential{}, onField("bound", err)
+			}
 			bound = append(bound, PortTarget(host, n))
 			continue
 		}
@@ -319,6 +369,9 @@ func (g *Grants) checkCredential(raw Credential) (Credential, error) {
 		}
 		if ClaudeVendorHost(name) {
 			return Credential{}, onField("bound", conflict("vendor", withName("Can't hold ", name, ", Claude Code's vendor.")))
+		}
+		if err := modelRefusal(name, gw); err != nil {
+			return Credential{}, onField("bound", err)
 		}
 		if err := g.cfg.Allow.refuseOutside(name); err != nil {
 			return Credential{}, onField("bound", err)
@@ -351,6 +404,9 @@ func (g *Grants) checkCredential(raw Credential) (Credential, error) {
 	}
 	if slices.ContainsFunc(c.secretTexts(), ModelCredentialText) {
 		return Credential{}, conflict("model credential", "That looks like an Anthropic API key or a Claude Code sign-in token. Software Factory never holds a model credential: sign Claude Code in on the page instead.")
+	}
+	if c.holdsGitToken(nil) {
+		return Credential{}, gitTokenRefusal(c)
 	}
 	return c, nil
 }

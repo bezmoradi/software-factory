@@ -51,7 +51,7 @@ tools/  # small project-root helpers
 
 ```bash
 make up            # start the Docker stack, wait until healthy, open the page (SF_PORT changes the port)
-make dev           # make up from this folder's code, images built first, rebuilt on every save: the engine alone for a page change, the engine, egress and box helper for Go, the images and whole stack for the Dockerfile, plugin/ or configs/claude-code/, and each session's container from its next start and each reviewer container from its start (dev/watch)
+make dev           # make up from this folder's code, images built first, rebuilt on every save: the engine alone for a page change, the engine, egress and box helper for Go, the images and whole stack for the Dockerfile, plugin/, configs/claude-code/ or configs/chromium/, and each session's container from its next start and each reviewer container from its start (dev/watch)
 make down          # stop the Docker stack; volumes and their data stay
 make run           # run the app (serves on :7799; override with PORT)
 ```
@@ -63,7 +63,7 @@ There are no automated tests (the owner's choice). Check a change with:
 ```bash
 go build ./... && go vet ./...
 make lint          # golangci-lint
-make arch-check    # the layer rules
+make arch-check    # the layer rules, and no json:" tag under internal/core
 make fix-check     # Go's modernizers
 make vuln          # govulncheck
 make pins          # each pinned npm package's build provenance and OSV advisories for the pins, from the npm registry and api.osv.dev
@@ -96,7 +96,7 @@ This file holds only what applies to every change. Claude Code loads it at every
 |---|---|
 | [`dependency-rule.md`](.claude/rules/dependency-rule.md) | The layer rules for Go (`cmd → adapters → core`) and for the page's modules, how `make arch-check` and `make web-arch` enforce them, the stack, adding a feature, and the Go conventions |
 | [`page-server.md`](.claude/rules/page-server.md) | The health probe, the page's routes and the middleware chain |
-| [`web-page.md`](.claude/rules/web-page.md) | Where the page's modules live and how they're named and imported, the stylesheet layout the engine reads, that the page is only a presentation layer and all input validation is the engine's, that every form and dialog is built by one wrapper, and the page's accessibility baseline (WCAG 2.2 AA) |
+| [`web-page.md`](.claude/rules/web-page.md) | Where the page's modules live and how they're named and imported, the stylesheet layout the engine reads, that the page is only a presentation layer and all input validation is the engine's, that every form and dialog is built by one wrapper, that the page reuses its components and makes anything used in more than one place a component, and the page's accessibility baseline (WCAG 2.2 AA) |
 | [`performance-budgets.md`](.claude/rules/performance-budgets.md) | The page's three time budgets and how to measure them in the containerized Chromium |
 | [`compose-hand-checks.md`](.claude/rules/compose-hand-checks.md) | Hand checks of the Docker stack, where live checks run, the release's files and check, and what the development fakes do |
 | [`gate-hand-checks.md`](.claude/rules/gate-hand-checks.md) | Hand checks of the trust boundary, the gate, reviews and pushes, with their setup |

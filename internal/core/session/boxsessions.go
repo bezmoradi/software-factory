@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -39,11 +40,13 @@ func CloneProject(p string) (string, bool) {
 }
 
 type BoxRecord struct {
-	Box     string
-	Project string
-	Agent   string
-	Created time.Time
-	Pending bool
+	Box       string
+	Project   string
+	Agent     string
+	Created   time.Time
+	Pending   bool
+	Kind      BoxKind
+	RanDocker bool
 }
 
 type BoxStore interface {
@@ -182,7 +185,6 @@ type boxBook struct {
 	seen      map[string]BoxInfo
 	seenAt    time.Time
 	sweepMu   sync.Mutex
-	swept     bool
 	synced    map[string]string
 	unsynced  map[string]syncFailure
 }
@@ -396,6 +398,57 @@ func (d *Dispatcher) recordBox(box, project, agent string) error {
 	})
 }
 
+func (d *Dispatcher) kindOf(project string) BoxKind {
+	if d.cfg.Work != nil && d.cfg.Work.DockerOn(project) {
+		return BoxDocker
+	}
+	return BoxOrdinary
+}
+
+func (d *Dispatcher) recordedKind(box string) (BoxKind, error) {
+	list, err := d.loadBoxes()
+	if err != nil {
+		return BoxOrdinary, err
+	}
+	if i := slices.IndexFunc(list, func(b BoxRecord) bool { return b.Box == box }); i >= 0 {
+		return list[i].Kind, nil
+	}
+	return BoxOrdinary, nil
+}
+
+func (d *Dispatcher) clearKind(box string) BoxKind {
+	list, err := d.loadBoxes()
+	if err != nil {
+		return BoxOrdinary
+	}
+	i := slices.IndexFunc(list, func(b BoxRecord) bool { return b.Box == box })
+	if i < 0 {
+		return BoxOrdinary
+	}
+	if list[i].RanDocker || d.kindOf(list[i].Project).Docker() {
+		return BoxClear
+	}
+	return BoxOrdinary
+}
+
+func (d *Dispatcher) recordKind(box string, kind BoxKind) error {
+	if kind == BoxClear {
+		return nil
+	}
+	return d.changeBoxes(func(list []BoxRecord) ([]BoxRecord, error) {
+		i := slices.IndexFunc(list, func(b BoxRecord) bool { return b.Box == box })
+		if i < 0 {
+			if !kind.Docker() {
+				return list, nil
+			}
+			return nil, errors.New("boxes.json doesn't record the session's container")
+		}
+		list[i].Kind = kind
+		list[i].RanDocker = list[i].RanDocker || kind.Docker()
+		return list, nil
+	})
+}
+
 func (d *Dispatcher) settleBox(box string) {
 	err := d.changeBoxes(func(list []BoxRecord) ([]BoxRecord, error) {
 		for i := range list {
@@ -438,12 +491,13 @@ func (d *Dispatcher) openBox(ctx context.Context, project, agent string) (string
 	}
 	bctx, cancel := context.WithTimeout(ctx, boxCallFor)
 	defer cancel()
-	if err := d.cfg.Boxes.Create(bctx, box); err != nil {
+	kind := d.kindOf(project)
+	if err := d.cfg.Boxes.Create(bctx, box, kind); err != nil {
 		shared.For(ctx, d.cfg.Logger).Warn("boxes", "event", "not-created", "box", box)
 		d.dropBox(box, false)
 		return "", boxError(err)
 	}
-	if err := d.upBox(bctx, box); err != nil {
+	if err := d.upBox(bctx, box, kind); err != nil {
 		d.dropBox(box, false)
 		return "", err
 	}
@@ -451,8 +505,8 @@ func (d *Dispatcher) openBox(ctx context.Context, project, agent string) (string
 	return box, nil
 }
 
-func (d *Dispatcher) upBox(ctx context.Context, box string) error {
-	info, err := d.cfg.Boxes.Start(ctx, box)
+func (d *Dispatcher) upBox(ctx context.Context, box string, kind BoxKind) error {
+	info, err := d.cfg.Boxes.Start(ctx, box, kind)
 	if err != nil {
 		d.markUnstopped(box, true)
 		shared.For(ctx, d.cfg.Logger).Warn("boxes", "event", "not-started", "box", box)
@@ -461,6 +515,16 @@ func (d *Dispatcher) upBox(ctx context.Context, box string) error {
 	if info.Box != box || !info.Agent.IsValid() || !info.Engine.IsValid() || !info.Subnet.IsValid() {
 		_ = d.cfg.Boxes.Stop(context.WithoutCancel(ctx), box)
 		return conflict("box", "The box helper answered with a container the engine can't use.")
+	}
+	if factsOf(info.Facts)["docker"] != kind.Fact() {
+		_ = d.cfg.Boxes.Stop(context.WithoutCancel(ctx), box)
+		shared.For(ctx, d.cfg.Logger).Warn("boxes", "event", "kind-differs", "box", box, "docker", kind.Fact())
+		return conflict("box kind", "The box helper didn't start the session's container with Docker on or off as the engine asked, so the engine stopped it.")
+	}
+	if err := d.recordKind(box, kind); err != nil {
+		_ = d.cfg.Boxes.Stop(context.WithoutCancel(ctx), box)
+		shared.For(ctx, d.cfg.Logger).Warn("boxes", "event", "kind-not-recorded", "box", box)
+		return conflict("state", "The engine couldn't record whether the session's container runs Docker, so it stopped it.")
 	}
 	d.forgetSeen()
 	if err := d.cfg.Routes.Up(ctx, info); err != nil {
@@ -472,11 +536,22 @@ func (d *Dispatcher) upBox(ctx context.Context, box string) error {
 	return nil
 }
 
-func (d *Dispatcher) wakeBox(ctx context.Context, box string) error {
+func (d *Dispatcher) wakeBox(ctx context.Context, project, box string) error {
+	return d.wakeAs(ctx, box, d.kindOf(project))
+}
+
+func (d *Dispatcher) wakeForGit(ctx context.Context, box string) error {
+	return d.wakeAs(ctx, box, d.clearKind(box))
+}
+
+func (d *Dispatcher) wakeAs(ctx context.Context, box string, kind BoxKind) error {
 	if !d.boxed() {
 		return conflict("no agent-host", "This engine has no box helper to start sessions' containers in.")
 	}
-	if d.liveBox(box) {
+	if d.liveBox(box) && kind == BoxClear {
+		d.cfg.Routes.Down(box)
+		d.forgetSeen()
+	} else if d.liveBox(box) {
 		err := d.ConfirmBox(ctx, box)
 		if err == nil || d.liveBox(box) {
 			return err
@@ -492,12 +567,12 @@ func (d *Dispatcher) wakeBox(ctx context.Context, box string) error {
 	}
 	bctx, cancel := context.WithTimeout(ctx, boxCallFor)
 	defer cancel()
-	return d.upBox(bctx, box)
+	return d.upBox(bctx, box, kind)
 }
 
-func (d *Dispatcher) stopBox(ctx context.Context, box string) {
+func (d *Dispatcher) stopBox(ctx context.Context, box string) bool {
 	if !d.boxed() || box == "" {
-		return
+		return true
 	}
 	d.cfg.Routes.Down(box)
 	d.forgetSeen()
@@ -506,10 +581,63 @@ func (d *Dispatcher) stopBox(ctx context.Context, box string) {
 	if err := d.cfg.Boxes.Stop(bctx, box); err != nil && !errors.Is(err, ErrBoxUnknown) {
 		d.markUnstopped(box, true)
 		shared.For(ctx, d.cfg.Logger).Warn("boxes", "event", "not-stopped", "box", box)
-		return
+		return false
 	}
 	d.markUnstopped(box, false)
 	shared.For(ctx, d.cfg.Logger).Info("boxes", "event", "stopped", "box", box)
+	return true
+}
+
+func boxDown(state string) bool {
+	return state == "" || state == "stopped" || state == "exited" || state == "dead"
+}
+
+type listedStop struct {
+	before string
+	known  bool
+	left   string
+}
+
+func (d *Dispatcher) stopListed(ctx context.Context, box string) listedStop {
+	var out listedStop
+	if listed, err := d.seenBoxes(ctx); err == nil {
+		out.before, out.known = listed[box].State, true
+	}
+	if !d.stopBox(ctx, box) {
+		out.left = "the box helper couldn't stop its container, so the engine retries at every sandbox check"
+		return out
+	}
+	listed, err := d.listBoxes(ctx)
+	if err != nil {
+		out.left = "the box helper answered the stop, but the engine couldn't list its containers after it"
+		return out
+	}
+	if after := listed[box].State; !boxDown(after) {
+		d.markUnstopped(box, true)
+		out.left = "the box helper still lists its container as " + clip(after, 40) + " after the stop, so the engine retries at every sandbox check"
+	}
+	return out
+}
+
+func (s listedStop) unrouted() string {
+	was := ""
+	switch {
+	case !s.known:
+		was = "the engine had no route to its container and couldn't list it before the stop"
+	case boxDown(s.before):
+		was = "its container wasn't running"
+	case s.before == "running":
+		was = "its container was running at another address than the engine's route to it"
+	default:
+		was = "its container was " + clip(s.before, 40) + ", not running at the engine's route to it"
+	}
+	switch {
+	case s.left != "":
+		return was + "; " + s.left
+	case !s.known || !boxDown(s.before):
+		return was + "; the box helper stopped it"
+	}
+	return was
 }
 
 func (d *Dispatcher) clearBox(ctx context.Context, box string) {
@@ -539,11 +667,12 @@ func (d *Dispatcher) clearGone(box string) bool {
 		d.cfg.Logger.Warn("boxes", "event", "folders-not-made", "box", box)
 		return false
 	}
-	if err := d.cfg.Boxes.Create(ctx, box); err != nil {
+	kind := d.clearKind(box)
+	if err := d.cfg.Boxes.Create(ctx, box, kind); err != nil {
 		d.cfg.Logger.Warn("boxes", "event", "not-created", "box", box)
 		return false
 	}
-	up := d.upBox(ctx, box) == nil
+	up := d.upBox(ctx, box, kind) == nil
 	if up {
 		d.clearBox(ctx, box)
 	}
@@ -637,6 +766,7 @@ func (d *Dispatcher) idleBox(r *run) {
 	}
 	r.busy = true
 	d.mu.Unlock()
+	d.showActing(r)
 	defer d.release(r)
 	d.stopBox(context.Background(), r.box)
 }
@@ -657,35 +787,32 @@ func (d *Dispatcher) StopLeftovers(ctx context.Context) {
 	if !d.boxed() {
 		return
 	}
-	d.sweepLeftovers(ctx)
+	listed, err := d.listBoxes(ctx)
+	if err != nil {
+		shared.For(ctx, d.cfg.Logger).Warn("boxes", "event", "leftovers-not-listed")
+	} else {
+		d.sweepLeftovers(ctx, listed)
+	}
 	d.dropPending(true)
 	d.pruneExpectations()
 }
 
-func (d *Dispatcher) sweepLeftovers(ctx context.Context) {
+func (d *Dispatcher) sweepLeftovers(ctx context.Context, listed map[string]BoxInfo) {
 	if !d.boxed() {
 		return
 	}
 	d.boxes.sweepMu.Lock()
 	defer d.boxes.sweepMu.Unlock()
-	if d.boxes.swept {
-		return
-	}
-	list, err := d.cfg.Boxes.List(ctx)
-	if err != nil {
-		shared.For(ctx, d.cfg.Logger).Warn("boxes", "event", "leftovers-not-listed")
-		return
-	}
+	boxes := slices.Sorted(maps.Keys(listed))
 	stopped := 0
-	for _, b := range list {
-		if !ValidBox(b.Box) || b.State == "stopped" {
+	for _, box := range boxes {
+		if listed[box].State == "stopped" {
 			continue
 		}
-		if d.stopLeftover(ctx, b.Box) {
+		if d.stopLeftover(ctx, box) {
 			stopped++
 		}
 	}
-	d.boxes.swept = true
 	if stopped > 0 {
 		shared.For(ctx, d.cfg.Logger).Info("boxes", "event", "leftovers-stopped", "count", stopped)
 	}
@@ -711,12 +838,13 @@ func (d *Dispatcher) stopLeftover(ctx context.Context, box string) bool {
 		return true
 	}
 	waits := !owner.waitAt.IsZero() && d.reg.now().Sub(owner.waitAt) < PendingBoxFor
-	if owner.running || owner.busy || waits {
+	if owner.running || owner.busy || waits || d.starting {
 		d.mu.Unlock()
 		return false
 	}
 	owner.busy = true
 	d.mu.Unlock()
+	d.showActing(owner)
 	defer d.release(owner)
 	d.stopBox(ctx, box)
 	return true
@@ -1022,6 +1150,7 @@ func (d *Dispatcher) SyncClones(ctx context.Context, name, branch, commit string
 		if !free {
 			continue
 		}
+		d.showActing(r)
 		err := d.syncTo(r, branch, commit)
 		d.release(r)
 		if err == nil {

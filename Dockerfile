@@ -39,6 +39,8 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -o /out/s
  && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -o /out/sf-fake-claude ./fakeclaude \
  && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -o /out/sf-gitserver ./gitserver
 
+FROM docker:29.10.1-dind-rootless@sha256:5e9c9ba41ba85de700f2b27e8fca05e85c05c68a5412ac7fd790b07fe039262f AS docker-rootless
+
 FROM node:26.13.1-trixie-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc AS system
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git netcat-openbsd openssh-client procps rsync sshpass \
@@ -64,6 +66,8 @@ RUN apt-get update \
  && install -d -o engine -g sf -m 0755 /workspace/s \
  && install -d -o engine -g sf -m 0755 /opt/software-factory/agents /opt/software-factory/agents/bin \
  && install -d -o agent -g sf -m 0700 /home/agent /run/sf \
+ && install -d -o agent -g sf -m 0755 /home/agent/.local /home/agent/.local/share \
+ && install -d -o agent -g sf -m 0700 /home/agent/.local/share/docker \
  && install -d -o reviewer -g reviewer -m 0700 /home/reviewer \
  && install -d -o engine -g sf -m 0755 /reviews \
  && install -d -o engine -g sf -m 0755 /verify \
@@ -93,19 +97,37 @@ RUN sed -i \
       chromium-common=156.0.8078.79-1~deb13u1 \
       fonts-dejavu-core=2.37-8 \
       fonts-liberation=1:2.1.5-3 \
+      iproute2=6.15.0-1 \
+      iptables=1.8.11-2 \
+      libcap2-bin=1:2.75-10+deb13u1+b3 \
+      slirp4netns=1.2.1-1.1 \
+      uidmap=1:4.17.4-2 \
+ && chmod 0755 /usr/bin/newuidmap /usr/bin/newgidmap \
+ && setcap cap_setuid=ep /usr/bin/newuidmap \
+ && setcap cap_setgid=ep /usr/bin/newgidmap \
+ && find / -xdev -type f -perm /6000 -print -exec chmod ug-s {} + \
  && rm -rf /var/lib/apt/lists/* \
- && install -d -m 0755 /etc/chromium.d \
- && printf '%s\n' 'export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox --disable-dev-shm-usage"' > /etc/chromium.d/software-factory \
- && chmod 0644 /etc/chromium.d/software-factory \
+ && printf '%s\n' 'agent:100000:65536' > /etc/subuid \
+ && printf '%s\n' 'agent:100000:65536' > /etc/subgid \
+ && chmod 0644 /etc/subuid /etc/subgid \
+ && rm /etc/chromium.d/apikeys /etc/chromium.d/extensions \
+ && mv /usr/lib/chromium/chromium /usr/lib/chromium/chromium.bin \
+ && install -d -m 0755 /etc/chromium/policies /etc/chromium/policies/managed \
  && install -d -o 10006 -g 10006 -m 0700 /out
 COPY --from=go /out/software-factory /usr/local/bin/software-factory
 COPY --chown=root:root --chmod=a=rX,u+w plugin/.claude-plugin/plugin.json /opt/software-factory/plugin/.claude-plugin/plugin.json
 COPY --chown=root:root --chmod=a=rX,u+w plugin/hooks/ /opt/software-factory/plugin/hooks/
 COPY --chown=root:root --chmod=a=rX,u+w configs/claude-code/managed-settings.json /etc/claude-code/managed-settings.json
+COPY --chown=root:root --chmod=0755 configs/chromium/chromium.sh /usr/lib/chromium/chromium
+COPY --chown=root:root --chmod=0644 configs/chromium/policies.json /etc/chromium/policies/managed/software-factory.json
 COPY --from=go /out/licenses/ /usr/share/doc/software-factory/go/
 COPY --from=page /src/web/node_modules/typescript/LICENSE /src/web/node_modules/typescript/NOTICE.txt /usr/share/doc/software-factory/typescript/
 COPY LICENSE /usr/share/doc/software-factory/LICENSE
-COPY --chmod=0644 third_party/node/LICENSE /usr/share/doc/software-factory/node/LICENSE
+COPY --chown=root:root --chmod=a=rX,u+w third_party/ /usr/share/doc/software-factory/
+COPY --from=docker-rootless /usr/local/bin/dockerd /usr/local/bin/docker-proxy /usr/local/bin/docker-init /usr/local/bin/containerd-shim-runc-v2 /usr/local/bin/runc /usr/local/bin/rootlesskit /usr/local/bin/docker /usr/local/bin/
+COPY --from=docker-rootless /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/
+ADD --checksum=sha256:200203633806081a401e60aefdf68a8fa73fc7dc80aa854c52a69d47710a3488 --chmod=0755 https://raw.githubusercontent.com/moby/moby/docker-v29.10.1/contrib/dockerd-rootless.sh /usr/local/bin/dockerd-rootless.sh
+RUN ! find / -xdev -type f -perm /6000 | grep .
 ENV PATH=/opt/software-factory/agents/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     SF_STATE_DIR=/var/lib/software-factory \
     SF_WORKSPACE=/workspace \

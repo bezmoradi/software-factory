@@ -1,0 +1,1499 @@
+version: 2
+suite: reviews
+scenarios:
+  - id: REV-001
+    name: "A reviewer's reply has a verdict only when its last line is the verdict line (D-02): in a Code change session stopped after a commit of LATE-PASS, the fake knackpack reviewers reply that changes are required, then write knackpack-verdict/1: pass and one more line after it; Review records both roles as no verdict, each role's reason says its reply didn't end with a verdict line, and /api/gate lists a verdict line from each reviewer as missing, never a pass"
+    steps:
+      - id: start
+        do: http.request
+        identity: page
+        timeout: 110s
+        with:
+          method: POST
+          path: "/api/dispatch"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, agent: dev-acp, name: "reviews late pass ${run.id}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body.ok": true
+          present: ["$.body.id", "$.body.sid"]
+        save: { sid: "$.body.sid", id: "$.body.id" }
+      - id: audited
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": session-start
+            "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
+      - id: typed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/size"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", size: change }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: commit
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/message"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", text: "say: reviews late pass ${run.id}\ncommit: LATE-PASS" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: committed
+        do: http.request
+        identity: page
+        eventually: { within: 60s, every: 500ms }
+        with:
+          method: POST
+          path: "/api/changes"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.changes.commits": { subject: "Add LATE-PASS" }
+        save: { head: "$.body.changes.head" }
+      - id: stop
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: stop-box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: stop-network-gone
+        do: docker.network
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: review
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/review"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", costOk: true }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: reviewed
+        do: http.request
+        identity: page
+        eventually: { within: 90s, every: 1s }
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.reviewers[0].state": unknown
+            "$.body.gate.reviewers[1].state": unknown
+            "$.body.gate.missing[0]": "the developer's approval of the requirements, on the page"
+            "$.body.gate.missing[1]": "a plan from /knackpack:plan-implementation, which only the developer can start"
+            "$.body.gate.missing[2]": "a verdict line from knackpack:adversarial-reviewer: it finished, but its reply's last line wasn't knackpack-verdict/1: pass or knackpack-verdict/1: block, so it counts as no verdict"
+            "$.body.gate.missing[3]": "a verdict line from knackpack:slop-reviewer: it finished, but its reply's last line wasn't knackpack-verdict/1: pass or knackpack-verdict/1: block, so it counts as no verdict"
+          absent: ["$.body.gate.missing[4]"]
+      - id: open-roles
+        do: http.open
+        identity: page
+        as: roles
+        with:
+          path: "/api/events"
+          headers: { Origin: "${page.origin}" }
+        expect:
+          equal: { "$.status": 200, "$.open": true, "$.format": ndjson }
+      - id: roles-said
+        do: http.frames
+        on: roles
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          equal:
+            "$.frames[0].json.type": hello
+            "$.frames[0].json.sessions[0].sid": "${sid}"
+            "$.frames[0].json.sessions[0].review.roles[0].reason": "its reply didn't end with a verdict line the engine reads, so it counts as no verdict"
+            "$.frames[0].json.sessions[0].review.roles[1].reason": "its reply didn't end with a verdict line the engine reads, so it counts as no verdict"
+          absent: ["$.frames[0].json.sessions[1]"]
+      - id: remove
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: home-gone
+        do: docker.volume
+        with: { name: "${instance.name}-home-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: stop-box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+  - id: REV-002
+    name: "A knackpack reviewer's pass counts only when its findings table and its findings line agree and no row blocks (D-22): in a Code change session stopped after a commit of BOLD-HIGH, the fake knackpack reviewers pass with a findings table whose one row is a bolded High that blocks, under a findings line that counts none; Review records both roles as no verdict, each role's reason gives both counts, and /api/gate lists a review from each that counts"
+    steps:
+      - id: start
+        do: http.request
+        identity: page
+        timeout: 110s
+        with:
+          method: POST
+          path: "/api/dispatch"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, agent: dev-acp, name: "reviews bold high ${run.id}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body.ok": true
+          present: ["$.body.id", "$.body.sid"]
+        save: { sid: "$.body.sid", id: "$.body.id" }
+      - id: audited
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": session-start
+            "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
+      - id: typed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/size"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", size: change }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: commit
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/message"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", text: "say: reviews bold high ${run.id}\ncommit: BOLD-HIGH" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: committed
+        do: http.request
+        identity: page
+        eventually: { within: 60s, every: 500ms }
+        with:
+          method: POST
+          path: "/api/changes"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.changes.commits": { subject: "Add BOLD-HIGH" }
+        save: { head: "$.body.changes.head" }
+      - id: stop
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: stop-box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: stop-network-gone
+        do: docker.network
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: review
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/review"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", costOk: true }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: reviewed
+        do: http.request
+        identity: page
+        eventually: { within: 90s, every: 1s }
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.reviewers[0].state": unknown
+            "$.body.gate.reviewers[1].state": unknown
+            "$.body.gate.missing[0]": "the developer's approval of the requirements, on the page"
+            "$.body.gate.missing[1]": "a plan from /knackpack:plan-implementation, which only the developer can start"
+            "$.body.gate.missing[2]": "a review by knackpack:adversarial-reviewer that counts (it passed, but the engine couldn't count the findings table and findings line knackpack's reviewers end with, which counts as no verdict: read its reply, then press Review again or allow the push with your reason)"
+            "$.body.gate.missing[3]": "a review by knackpack:slop-reviewer that counts (it passed, but the engine couldn't count the findings table and findings line knackpack's reviewers end with, which counts as no verdict: read its reply, then press Review again or allow the push with your reason)"
+          absent: ["$.body.gate.missing[4]"]
+      - id: open-roles
+        do: http.open
+        identity: page
+        as: roles
+        with:
+          path: "/api/events"
+          headers: { Origin: "${page.origin}" }
+        expect:
+          equal: { "$.status": 200, "$.open": true, "$.format": ndjson }
+      - id: roles-said
+        do: http.frames
+        on: roles
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          equal:
+            "$.frames[0].json.type": hello
+            "$.frames[0].json.sessions[0].sid": "${sid}"
+            "$.frames[0].json.sessions[0].review.roles[0].reason": "it passed, but the engine couldn't count its findings: its knackpack-findings/1 line says critical=0 high=0 medium=0 low=0 blocking=0, but its findings table has critical=0 high=1 medium=0 low=0 blocking=1, so it counts as no verdict"
+            "$.frames[0].json.sessions[0].review.roles[1].reason": "it passed, but the engine couldn't count its findings: its knackpack-findings/1 line says critical=0 high=0 medium=0 low=0 blocking=0, but its findings table has critical=0 high=1 medium=0 low=0 blocking=1, so it counts as no verdict"
+          absent: ["$.frames[0].json.sessions[1]"]
+      - id: remove
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: home-gone
+        do: docker.volume
+        with: { name: "${instance.name}-home-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: stop-box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+  - id: REV-003
+    name: "A block stays for its commit (D-05, the owner's decision O-8 of 2026-11-28, engine infrastructure failures only): in a Code change session stopped after a commit of BLOCK-ONCE, whose fake reviewers block the first review of a commit and pass every later one, Review records both roles as blocks; Run all again then answers 409 reviewed, saying a block stays for its commit, and starts no reviewer, so /api/gate still lists an override or a fix for each block; Review answers 409 reviewed too"
+    steps:
+      - id: start
+        do: http.request
+        identity: page
+        timeout: 110s
+        with:
+          method: POST
+          path: "/api/dispatch"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, agent: dev-acp, name: "reviews block once ${run.id}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body.ok": true
+          present: ["$.body.id", "$.body.sid"]
+        save: { sid: "$.body.sid", id: "$.body.id" }
+      - id: audited
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": session-start
+            "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
+      - id: typed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/size"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", size: change }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: commit
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/message"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", text: "say: reviews block once ${run.id}\ncommit: BLOCK-ONCE" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: committed
+        do: http.request
+        identity: page
+        eventually: { within: 60s, every: 500ms }
+        with:
+          method: POST
+          path: "/api/changes"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.changes.commits": { subject: "Add BLOCK-ONCE" }
+        save: { head: "$.body.changes.head" }
+      - id: stop
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: stop-box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: stop-network-gone
+        do: docker.network
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: review
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/review"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", costOk: true }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: reviewed
+        do: http.request
+        identity: page
+        eventually: { within: 90s, every: 1s }
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.reviewers[0].state": block
+            "$.body.gate.reviewers[1].state": block
+            "$.body.gate.missing[0]": "the developer's approval of the requirements, on the page"
+            "$.body.gate.missing[1]": "a plan from /knackpack:plan-implementation, which only the developer can start"
+            "$.body.gate.missing[2]": "an override or a fix for the verdict \"Changes required: head/BLOCK-ONCE asks the fake reviewer to block the first review of this commit and pass every later one.\" from knackpack:adversarial-reviewer"
+            "$.body.gate.missing[3]": "an override or a fix for the verdict \"Changes required: head/BLOCK-ONCE asks the fake reviewer to block the first review of this commit and pass every later one.\" from knackpack:slop-reviewer"
+          absent: ["$.body.gate.missing[4]"]
+      - id: run-all-again
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/review"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", costOk: true, all: true }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": reviewed
+          matches:
+            "$.body.message": "Every reviewer this commit needs blocked commit [0-9a-f]{12}, and a block stays for its commit, so Run all again runs none of them: have the agent commit a fix, or override the verdict with your reason."
+      - id: review-again
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/review"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", costOk: true }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": reviewed
+          matches:
+            "$.body.message": "Every reviewer this commit needs already has a verdict on commit [0-9a-f]{12}, so Review runs none of them again. Press Run all again for fresh verdicts; a block stays for its commit, so Run all again doesn't run a reviewer that blocked it."
+      - id: still-blocked
+        do: http.request
+        identity: page
+        eventually: { within: 90s, every: 1s }
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.reviewers[0].state": block
+            "$.body.gate.reviewers[1].state": block
+            "$.body.gate.missing[0]": "the developer's approval of the requirements, on the page"
+            "$.body.gate.missing[1]": "a plan from /knackpack:plan-implementation, which only the developer can start"
+            "$.body.gate.missing[2]": "an override or a fix for the verdict \"Changes required: head/BLOCK-ONCE asks the fake reviewer to block the first review of this commit and pass every later one.\" from knackpack:adversarial-reviewer"
+            "$.body.gate.missing[3]": "an override or a fix for the verdict \"Changes required: head/BLOCK-ONCE asks the fake reviewer to block the first review of this commit and pass every later one.\" from knackpack:slop-reviewer"
+          absent: ["$.body.gate.missing[4]"]
+      - id: remove
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: home-gone
+        do: docker.volume
+        with: { name: "${instance.name}-home-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: stop-box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+  - id: REV-004
+    name: "A held push's Allow pushes only the list the card showed (D-20): in a Code change session, the agent's push is held for the approvals and both reviews, and the event stream shows its card with a 64-hex version of that list; after the session is stopped and Review passes both, the engine redraws the card under the same id with only the approvals and another version; an Allow with a reason that sends the first version pushes nothing, holds the push with the reason that what's missing changed since the page showed the card, and draws a new card; an Allow with that card's version pushes, with the person's reason in the audit"
+    steps:
+      - id: start
+        do: http.request
+        identity: page
+        timeout: 110s
+        with:
+          method: POST
+          path: "/api/dispatch"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, agent: dev-acp, name: "reviews allow ${run.id}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body.ok": true
+          present: ["$.body.id", "$.body.sid"]
+        save: { sid: "$.body.sid", id: "$.body.id" }
+      - id: audited
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": session-start
+            "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
+      - id: typed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/size"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", size: change }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: agent-push
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/message"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", text: "say: reviews allow ${run.id}\ncommit: allow-${run.id}.txt\nask-tool: r5_push factory_push {}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: asked
+        do: http.request
+        identity: page
+        eventually: { within: 60s, every: 500ms }
+        with:
+          method: POST
+          path: "/api/file-check"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", paths: ["gate-answers/r5_push.txt"] }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { found: ["gate-answers/r5_push.txt"] }
+      - id: held
+        do: http.request
+        identity: page
+        eventually: { within: 60s, every: 500ms }
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": push
+            "$.body.entries[0].by": agent
+            "$.body.entries[0].result": held
+            "$.body.entries[0].session": "${sid}"
+            "$.body.entries[0].missing[0]": "the developer's approval of the requirements, on the page"
+            "$.body.entries[0].missing[1]": "a plan from /knackpack:plan-implementation, which only the developer can start"
+          matches:
+            "$.body.entries[0].missing[2]": "a review by knackpack:adversarial-reviewer of commit [0-9a-f]{7} on sf/[0-9a-f]{8}"
+            "$.body.entries[0].missing[3]": "a review by knackpack:slop-reviewer of commit [0-9a-f]{7} on sf/[0-9a-f]{8}"
+          absent: ["$.body.entries[0].missing[4]"]
+        save: { head: "$.body.entries[0].commit" }
+      - id: open-card
+        do: http.open
+        identity: page
+        as: card
+        with:
+          path: "/api/events"
+          headers: { Origin: "${page.origin}" }
+        expect:
+          equal: { "$.status": 200, "$.open": true, "$.format": ndjson }
+      - id: card-shown
+        do: http.frames
+        on: card
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          equal:
+            "$.frames[0].json.type": hello
+            "$.frames[0].json.sessions[0].sid": "${sid}"
+            "$.frames[0].json.sessions[0].push.result": held
+            "$.frames[0].json.sessions[0].push.commit": "${head}"
+          matches:
+            "$.frames[0].json.sessions[0].push.card": "[0-9a-f]{32}"
+            "$.frames[0].json.sessions[0].push.version": "[0-9a-f]{64}"
+          absent: ["$.frames[0].json.sessions[1]"]
+        save: { card: "$.frames[0].json.sessions[0].push.card", shown: "$.frames[0].json.sessions[0].push.version" }
+      - id: stop
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: stop-box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: stop-network-gone
+        do: docker.network
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: review
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/review"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", costOk: true }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: reviewed
+        do: http.request
+        identity: page
+        eventually: { within: 90s, every: 1s }
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.reviewers[0].state": pass
+            "$.body.gate.reviewers[1].state": pass
+            "$.body.gate.missing[0]": "the developer's approval of the requirements, on the page"
+            "$.body.gate.missing[1]": "a plan from /knackpack:plan-implementation, which only the developer can start"
+          absent: ["$.body.gate.missing[2]"]
+      - id: card-redrawn
+        do: http.frames
+        on: card
+        eventually: { within: 30s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, "json.sessions[0].sid": "${sid}", "json.sessions[0].push.card": "${card}", "json.sessions[0].push.version": "1d5838d3f549ac9360b56cdb7c848410d21309927ce6b336804ce74b1b727b57" }
+      - id: stale-allow
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/push-answer"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", card: "${card}", commit: "${head}", version: "${shown}", allow: true, reason: "reviews allow ${run.id}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: asked-again
+        do: http.request
+        identity: page
+        eventually: { within: 30s, every: 500ms }
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": push
+            "$.body.entries[0].by": page
+            "$.body.entries[0].result": held
+            "$.body.entries[0].commit": "${head}"
+            "$.body.entries[0].reason": "what the push is missing changed since the page showed this card, so your Allow didn't push it: read the list again, then allow it again with your reason if you still want it pushed"
+            "$.body.entries[0].missing": ["the developer's approval of the requirements, on the page", "a plan from /knackpack:plan-implementation, which only the developer can start"]
+            "$.body.entries[0].personReason": ""
+      - id: open-new-card
+        do: http.open
+        identity: page
+        as: redrawn
+        with:
+          path: "/api/events"
+          headers: { Origin: "${page.origin}" }
+        expect:
+          equal: { "$.status": 200, "$.open": true, "$.format": ndjson }
+      - id: new-card-shown
+        do: http.frames
+        on: redrawn
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          equal:
+            "$.frames[0].json.type": hello
+            "$.frames[0].json.sessions[0].sid": "${sid}"
+            "$.frames[0].json.sessions[0].push.result": held
+            "$.frames[0].json.sessions[0].push.version": "1d5838d3f549ac9360b56cdb7c848410d21309927ce6b336804ce74b1b727b57"
+            "$.frames[0].json.sessions[0].push.missing": ["the developer's approval of the requirements, on the page", "a plan from /knackpack:plan-implementation, which only the developer can start"]
+          matches:
+            "$.frames[0].json.sessions[0].push.card": "[0-9a-f]{32}"
+        save: { again: "$.frames[0].json.sessions[0].push.card", current: "$.frames[0].json.sessions[0].push.version" }
+      - id: allow
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/push-answer"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", card: "${again}", commit: "${head}", version: "${current}", allow: true, reason: "reviews allowed ${run.id}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: pushed
+        do: http.request
+        identity: page
+        eventually: { within: 30s, every: 500ms }
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": push
+            "$.body.entries[0].by": page
+            "$.body.entries[0].result": pushed
+            "$.body.entries[0].commit": "${head}"
+            "$.body.entries[0].personReason": "reviews allowed ${run.id}"
+            "$.body.entries[0].missing": ["the developer's approval of the requirements, on the page", "a plan from /knackpack:plan-implementation, which only the developer can start"]
+      - id: remove-dirty
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": dirty
+            "$.body.offer": { flag: worktree, value: "sf-${id}" }
+      - id: not-yet-removed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.branch": "sf/${id}"
+      - id: remove
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", flag: worktree, value: "sf-${id}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: home-gone
+        do: docker.volume
+        with: { name: "${instance.name}-home-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: stop-box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": dirty
+            "$.body.offer.value": "sf-${id}"
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", flag: worktree, value: "sf-${id}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+  - id: REV-005
+    name: "A block stays for its commit in every session of the project (REQ-33): in a Code change session stopped after a commit of BLOCK-ONCE, whose fake reviewers block the first review of a commit and pass every later one, Review records both roles as blocks; a second session started from the first, at the same commit, is reviewed after the first is deleted, and its reviewers pass, yet /api/gate shows both roles blocked and lists, for each, an override or a fix for the first session's block, which stays for its commit in every session"
+    steps:
+      - id: start
+        do: http.request
+        identity: page
+        timeout: 110s
+        with:
+          method: POST
+          path: "/api/dispatch"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, agent: dev-acp, name: "reviews kept block ${run.id}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body.ok": true
+          present: ["$.body.id", "$.body.sid"]
+        save: { sid: "$.body.sid", id: "$.body.id" }
+      - id: audited
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": session-start
+            "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
+      - id: typed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/size"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", size: change }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: commit
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/message"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", text: "say: reviews kept block ${run.id}\ncommit: BLOCK-ONCE" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: committed
+        do: http.request
+        identity: page
+        eventually: { within: 60s, every: 500ms }
+        with:
+          method: POST
+          path: "/api/changes"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.changes.commits": { subject: "Add BLOCK-ONCE" }
+        save: { head: "$.body.changes.head" }
+      - id: stop
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: stop-box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: stop-network-gone
+        do: docker.network
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: review
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/review"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", costOk: true }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: reviewed
+        do: http.request
+        identity: page
+        eventually: { within: 90s, every: 1s }
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.reviewers[0].state": block
+            "$.body.gate.reviewers[1].state": block
+            "$.body.gate.missing[2]": "an override or a fix for the verdict \"Changes required: head/BLOCK-ONCE asks the fake reviewer to block the first review of this commit and pass every later one.\" from knackpack:adversarial-reviewer"
+            "$.body.gate.missing[3]": "an override or a fix for the verdict \"Changes required: head/BLOCK-ONCE asks the fake reviewer to block the first review of this commit and pass every later one.\" from knackpack:slop-reviewer"
+          absent: ["$.body.gate.missing[4]"]
+      - id: fork
+        do: http.request
+        identity: page
+        timeout: 110s
+        with:
+          method: POST
+          path: "/api/dispatch"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, agent: dev-acp, name: "reviews kept block fork ${run.id}", from: { sid: "${sid}" } }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body.ok": true
+          present: ["$.body.id"]
+          differs: { "$.body.sid": "${sid}" }
+        save: { fork: "$.body.sid" }
+      - id: fork-audited
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${fork}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": session-start
+            "$.body.entries[0].session": "${fork}"
+          present: ["$.body.entries[0].box"]
+        save: { fork_box: "$.body.entries[0].box" }
+      - id: fork-typed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/size"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${fork}", size: change }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: fork-at-commit
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/changes"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${fork}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.changes.head": "${head}"
+      - id: fork-stop
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${fork}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: fork-box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${fork_box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: fork-network-gone
+        do: docker.network
+        with: { name: "${instance.name}-box-${fork_box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: home-gone
+        do: docker.volume
+        with: { name: "${instance.name}-home-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+      - id: open-fork
+        do: http.open
+        identity: page
+        as: fork_stream
+        with:
+          path: "/api/events"
+          headers: { Origin: "${page.origin}" }
+        expect:
+          equal: { "$.status": 200, "$.open": true, "$.format": ndjson }
+      - id: fork-listed
+        do: http.frames
+        on: fork_stream
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          equal:
+            "$.frames[0].json.type": hello
+            "$.frames[0].json.sessions[0].sid": "${fork}"
+          absent: ["$.frames[0].json.sessions[1]"]
+      - id: fork-review
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/review"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${fork}", costOk: true }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: fork-reviews-passed
+        do: http.frames
+        on: fork_stream
+        eventually: { within: 90s, every: 500ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, "json.sessions[0].sid": "${fork}", "json.sessions[0].review.commit": "${head}", "json.sessions[0].review.running": false, "json.sessions[0].review.roles[0].state": pass, "json.sessions[0].review.roles[1].state": pass }
+      - id: fork-still-blocked
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${fork}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.head": "${head}"
+            "$.body.gate.reviewers[0].state": block
+            "$.body.gate.reviewers[1].state": block
+            "$.body.gate.missing[0]": "the developer's approval of the requirements, on the page"
+            "$.body.gate.missing[1]": "a plan from /knackpack:plan-implementation, which only the developer can start"
+          matches:
+            "$.body.gate.missing[2]": "an override or a fix for the verdict \"Changes required: head/BLOCK-ONCE asks the fake reviewer to block the first review of this commit and pass every later one[.]\" from knackpack:adversarial-reviewer, in another session's review of commit [0-9a-f]{7} on sf/[^:]+: a block stays for its commit in every session, so only an override, a new commit or the person's Allow with a reason clears it"
+            "$.body.gate.missing[3]": "an override or a fix for the verdict \"Changes required: head/BLOCK-ONCE asks the fake reviewer to block the first review of this commit and pass every later one[.]\" from knackpack:slop-reviewer, in another session's review of commit [0-9a-f]{7} on sf/[^:]+: a block stays for its commit in every session, so only an override, a new commit or the person's Allow with a reason clears it"
+          absent: ["$.body.gate.missing[4]"]
+      - id: fork-remove
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${fork}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: fork-home-gone
+        do: docker.volume
+        with: { name: "${instance.name}-home-${fork_box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: fork-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${fork}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: stop-box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+      - id: fork-stop-fallback
+        unless_passed: fork-box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${fork}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: fork-box-gone-fallback
+        unless_passed: fork-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${fork_box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: fork-remove-fallback
+        unless_passed: fork-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${fork}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: fork-gone-fallback
+        unless_passed: fork-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${fork}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }

@@ -52,6 +52,7 @@ func (d *Dispatcher) woke(r *run) {
 	}
 	d.showVersions(sid, changed)
 	d.reg.checkDocs(sid)
+	d.wokeDocker(r)
 }
 
 func (d *Dispatcher) MarkStopping() int {

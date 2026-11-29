@@ -18,17 +18,18 @@ const (
 )
 
 type SessionWorkConfig struct {
-	Repos    interface{ List() ([]Repository, error) }
-	Commands ProjectCommandStore
-	Queues   QueueStore
-	Ports    PortStore
-	Models   ModelStore
-	Audit    Audit
-	Note     func(sid, text string)
-	PortNote func(sid, text string)
-	Base     context.Context
-	Now      func() time.Time
-	Logger   shared.Logger
+	Repos      interface{ List() ([]Repository, error) }
+	Commands   ProjectCommandStore
+	Queues     QueueStore
+	Ports      PortStore
+	Models     ModelStore
+	Audit      Audit
+	Note       func(sid, text string)
+	PortNote   func(sid, text string)
+	DockerNote func(sid, text string)
+	Base       context.Context
+	Now        func() time.Time
+	Logger     shared.Logger
 
 	HelperCount func(box string) (int, error)
 }
@@ -89,6 +90,9 @@ func NewSessionWork(reg *Registry, d *Dispatcher, cfg SessionWorkConfig) *Sessio
 	}
 	if cfg.PortNote == nil {
 		cfg.PortNote = func(string, string) {}
+	}
+	if cfg.DockerNote == nil {
+		cfg.DockerNote = func(string, string) {}
 	}
 	cfg.Audit = masking(cfg.Audit)
 	w := &SessionWork{cfg: cfg, reg: reg, d: d, projects: map[ProjectID]ProjectCommands{}, runs: map[string]*sessionRuns{},

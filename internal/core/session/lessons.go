@@ -791,13 +791,11 @@ func (r *Reviews) projectRun(ctx context.Context, plugin string, files []Snapsho
 		}
 	}()
 	dir := strings.TrimRight(r.cfg.Dir, "/") + "/" + snap.ID
-	rctx, cancel := context.WithTimeout(ctx, r.cfg.Timeout+reviewSlack)
-	defer cancel()
-	res, err := r.reviewerRun(rctx, Command{Argv: TestListArgv(r.cfg.Command, plugin, prompt), Dir: dir, Pass: []string{"DISABLE_AUTOUPDATER"}, Timeout: r.cfg.Timeout}, nil)
+	res, err := r.reviewerRun(ctx, Command{Argv: TestListArgv(r.cfg.Command, plugin, prompt), Dir: dir, Pass: []string{"DISABLE_AUTOUPDATER"}, Timeout: r.cfg.Timeout, Backstop: r.cfg.Timeout + reviewSlack}, nil)
 	switch {
 	case err != nil && ctx.Err() != nil:
 		return "", 0, testListStopped
-	case err != nil && rctx.Err() != nil, err == nil && res.TimedOut:
+	case errors.Is(err, ErrBackstop), err == nil && res.TimedOut:
 		return "", 0, timedOut(r.cfg.Timeout)
 	case err != nil:
 		why, _ := reviewHostProblem(err)

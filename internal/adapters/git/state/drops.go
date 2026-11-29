@@ -144,23 +144,31 @@ type reviewKeyJSON struct {
 	Agent  string `json:"agent"`
 }
 
-func reviewsGone(dir string, kept []session.ReviewEntry) int {
+func reviewsBefore(dir string) ([]reviewKeyJSON, *lostJSON, error) {
 	data, err := read(dir, reviewsFile)
 	if err != nil || data == nil {
-		return 0
+		return nil, nil, err
 	}
 	var f struct {
+		Lost    *lostJSON       `json:"lost"`
 		Reviews []reviewKeyJSON `json:"reviews"`
 	}
-	if json.Unmarshal(data, &f) != nil {
-		return 0
+	if err := json.Unmarshal(data, &f); err != nil {
+		return nil, nil, errors.New("it isn't a review record this engine reads")
 	}
+	if f.Lost != nil {
+		f.Lost.Blocks = max(f.Lost.Blocks, 1)
+	}
+	return f.Reviews, f.Lost, nil
+}
+
+func reviewsGone(before []reviewKeyJSON, kept []session.ReviewEntry) int {
 	keep := make(map[reviewKeyJSON]bool, len(kept))
 	for _, e := range kept {
 		keep[reviewKeyJSON{Commit: e.Key.Commit, Branch: e.Key.Branch, Agent: e.Key.Agent}] = true
 	}
 	gone := 0
-	for _, k := range f.Reviews {
+	for _, k := range before {
 		if !keep[k] {
 			gone++
 		}

@@ -31,7 +31,7 @@ const (
 	ReasonOwnNetwork     = "own_network"
 )
 
-var gitHosts = []string{"github.com", "githubusercontent.com", "gitlab.com", "bitbucket.org"}
+var gitHosts = []string{"github.com", "githubusercontent.com", "githubcopilot.com", "ghe.com", "gitlab.com", "bitbucket.org"}
 
 type Policy struct {
 	allow   []string

@@ -175,7 +175,7 @@ scenarios:
             "$.frames[0].json.type": hello
             "$.frames[0].json.sessions": []
             "$.frames[0].json.supervisor": ""
-            "$.frames[0].json.compose": "docker compose -p sf-proctor"
+            "$.frames[0].json.compose": "docker compose -p ${instance.name}"
             "$.frames[0].json.imageTypes": [image/gif, image/jpeg, image/png, image/webp]
             "$.frames[1].json": { type: halt, awayAll: false, away: [] }
           matches: { "$.frames[0].json.stream": "[0-9a-f]{24}" }
@@ -431,6 +431,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped
         do: http.request
         identity: page
@@ -539,6 +545,68 @@ scenarios:
         expect:
           any:
             "$.frames": { json.type: sessions, json.sessions: [] }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": dirty
+            "$.body.offer.value": "sf-${id}"
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", flag: worktree, value: "sf-${id}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
 
   - id: EVS-012
     name: "The event stream opens for no key a newer sign-in replaced, and its refusal says why replaced, which the page shows as opened somewhere else"
@@ -608,6 +676,8 @@ scenarios:
             "$.status": 200
             "$.body.entries[0].kind": session-start
             "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
       - id: typed
         do: http.request
         identity: page
@@ -690,6 +760,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped
         do: http.request
         identity: page
@@ -790,6 +866,68 @@ scenarios:
         expect:
           any:
             "$.frames": { json.type: sessions, json.sessions: [] }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": dirty
+            "$.body.offer.value": "sf-${id}"
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", flag: worktree, value: "sf-${id}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
   - id: EVS-014
     name: "A session's subagents reach the open stream as the engine's rows in the session listing: each with its type, its task with control characters and runs of space made one space and cut at 120 characters, Running, Done or Failed, its start and end, and its latest tool line; a subagent that ends while another still runs stays listed as Done or Failed, and once none runs the list is empty, so the last one to end is never listed as ended; Working stays on while a background subagent runs after the turn ended, and a message sent while it still runs drops the finished rows; the frames are read after the session is removed, so a failed read leaves no session behind"
     steps:
@@ -838,6 +976,8 @@ scenarios:
             "$.status": 200
             "$.body.entries[0].kind": session-start
             "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
       - id: typed
         do: http.request
         identity: page
@@ -947,6 +1087,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped
         do: http.request
         identity: page
@@ -1036,6 +1182,68 @@ scenarios:
               - { json.type: sessions, "json.sessions[0].sid": "${sid}", "json.sessions[0].busy": false, "json.sessions[0].summary.word": idle, "json.sessions[0].subagents[0].state": running }
               - { json.type: sessions, "json.sessions[0].sid": "${sid}", "json.sessions[0].subagents[1].task": "Second ${run.id}", "json.sessions[0].subagents[2].type": Plan }
               - { json.type: sessions, "json.sessions[0].sid": "${sid}", "json.sessions[0].subagents[0].state": done }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": dirty
+            "$.body.offer.value": "sf-${id}"
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", flag: worktree, value: "sf-${id}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
   - id: EVS-015
     name: "A Claude Code session's background tasks reach the open stream as the engine's rows in the session listing, from the reports the development agent sends as Claude Code's plugin does: each with its kind, Command or Monitor, what it runs with control characters and runs of space made one space and cut at 160 characters, and Running, Done, Failed or Stopped; a task that ends while another still runs stays listed as Done, Failed or Stopped, and once none runs the list is empty, so the last one to end is never listed as ended; a running task doesn't keep the session Working, and the idle state says how many run instead, as idle · 3 tasks running; the listing says the session is still in the mode it started in, Manual, with modeChanged false; the reports themselves never reach the page, and a message sent while a task still runs drops the finished rows; the frames are read after the session is removed, so a failed read leaves no session behind"
     steps:
@@ -1084,6 +1292,8 @@ scenarios:
             "$.status": 200
             "$.body.entries[0].kind": session-start
             "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
       - id: typed
         do: http.request
         identity: page
@@ -1193,6 +1403,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped
         do: http.request
         identity: page
@@ -1286,6 +1502,68 @@ scenarios:
               - { json.type: sessions, "json.sessions[0].sid": "${sid}", "json.sessions[0].tasks[0].state": done }
               - { json.type: task, json.sid: "${sid}" }
               - { json.type: tasks, json.sid: "${sid}" }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": dirty
+            "$.body.offer.value": "sf-${id}"
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", flag: worktree, value: "sf-${id}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
   - id: EVS-019
     name: "A Code change session's typed messages that go as Define's command reach the open stream with the person's own words and the step they started, not the command (the owner's decision REQ-55 of 2026-11-26): each carries step define and the engine's label Started Define, while the agent still gets Define's command, which the fake shows by writing the brief from the lines after the command's own; a page reload's replay of the session's events shows both again with the same words and label; once the brief is there, a message goes as typed and its frame carries no step; the frames are read after the session is removed, so a failed read leaves no session behind"
     steps:
@@ -1454,6 +1732,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped
         do: http.request
         identity: page
@@ -1512,6 +1796,54 @@ scenarios:
             "$.frames":
               - { json.type: prompt, json.sid: "${sid}", json.text: "/knackpack:challenge-requirements Export the orders\nfor managers ${run.id}" }
               - { json.type: prompt, json.sid: "${sid}", json.text: "say: define after ${run.id}\ncommit: define-${run.id}.txt", json.step: define }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
   - id: EVS-020
     name: "An Incident session's typed messages that go as triage's command reach the open stream with the person's own words and the step they started, not the command (the owner's decision REQ-55 of 2026-11-26): each carries step triage and the engine's label Started triage, while the agent still gets triage's command, which the fake shows by writing the triage in ROOT-CAUSE.md; once the triage is there, a message goes as typed and its frame carries no step; the frames are read after the session is removed, so a failed read leaves no session behind"
     steps:
@@ -1678,6 +2010,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped
         do: http.request
         identity: page
@@ -1736,6 +2074,54 @@ scenarios:
             "$.frames":
               - { json.type: prompt, json.sid: "${sid}", json.text: "/knackpack:debug-incident The export answers 500\nsince the deploy ${run.id}" }
               - { json.type: prompt, json.sid: "${sid}", json.text: "say: triage after ${run.id}\ncommit: triage-${run.id}.txt", json.step: triage }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
   - id: EVS-070
     name: "An Incident session's Correct the diagnosis reaches the open stream with its own label, not as a message that started triage (T-37): after triage writes ROOT-CAUSE.md, the engine's message from Correct the diagnosis carries step root-cause and the label Corrected the diagnosis, with the text after triage's command, while the agent still gets triage's command, which the fake shows by writing the next incident step; the two messages that started triage keep Started triage (a say: line goes first, so the report isn't the session's first message, whose text also carries the engine's notes), and a later marker message, which lands as a committed file, shows the agent got both; the frames are read after the session is removed, so a failed read leaves no session behind"
     steps:
@@ -1929,6 +2315,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped
         do: http.request
         identity: page
@@ -1987,6 +2379,54 @@ scenarios:
             "$.frames":
               - { json.type: prompt, json.sid: "${sid}", json.step: triage, json.text: "Correct the diagnosis in /workspace/s/${box}/docs/${sid}/ROOT-CAUSE.md: The cause is the stale cache ${run.id}" }
               - { json.type: prompt, json.sid: "${sid}", json.text: "/knackpack:debug-incident Correct the diagnosis in /workspace/s/${box}/docs/${sid}/ROOT-CAUSE.md: The cause is the stale cache ${run.id}" }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
   - id: EVS-026
     name: "The Execution path offers no step while the agent works (the owner's decision REQ-60): after Define's turn ends with a background subagent still running, the path says the session is busy, Define offers no Continue defining and neither it nor the step card says to press it; once the subagent is done, the path isn't busy and Continue defining and its hint come back"
     steps:
@@ -2035,6 +2475,8 @@ scenarios:
             "$.status": 200
             "$.body.entries[0].kind": session-start
             "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
       - id: not-run
         do: http.request
         identity: page
@@ -2136,6 +2578,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped
         do: http.request
         identity: page
@@ -2195,6 +2643,68 @@ scenarios:
           path: "/api/audit"
           headers: { Origin: "${page.origin}" }
           body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": dirty
+            "$.body.offer.value": "sf-${id}"
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", flag: worktree, value: "sf-${id}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
         expect:
           equal:
             "$.status": 409
@@ -2320,7 +2830,6 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: working, message: "Waits until Development ACP agent finishes: reviews start by themselves when it asks to push." }
-        no_state_check: "refused with 409 by Dispatcher.Review's page offer check before it plans or starts a reviewer run, so nothing started; no declared read shows a review request"
       - id: busy-offers
         do: http.request
         identity: page
@@ -2336,6 +2845,8 @@ scenarios:
             "$.body.gate.path.notice.text": "The agent is changing files before the requirements are approved."
             "$.body.gate.review.wait": "Waits until Development ACP agent finishes: reviews start by themselves when it asks to push."
             "$.body.gate.review.primary": false
+            "$.body.gate.reviewers[0].state": none
+            "$.body.gate.reviewers[1].state": none
             "$.body.gate.pushOffer": { available: false, reason: "Waits until Development ACP agent finishes: it asks to push once its work is done." }
       - id: file-written
         do: http.request
@@ -2400,7 +2911,7 @@ scenarios:
             "$.body": { ok: true }
       - id: box-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -2469,6 +2980,68 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": dirty
+            "$.body.offer.value": "sf-${id}"
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", flag: worktree, value: "sf-${id}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
   - id: EVS-031
     name: "The Execution path says when the agent works outside the project before any approval (the owner's decision REQ-69): after a turn that changes nothing in the worktree and ends with a background subagent still running, before the requirements are approved, the path's note, as information rather than a warning, says the agent is working outside the project and nothing in it has changed yet; once the subagent is done, the note is gone; the branch has no commit"
     steps:
@@ -2517,6 +3090,8 @@ scenarios:
             "$.status": 200
             "$.body.entries[0].kind": session-start
             "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
       - id: idle-at-start
         do: http.request
         identity: page
@@ -2622,6 +3197,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped
         do: http.request
         identity: page
@@ -2660,8 +3241,56 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
   - id: EVS-040
-    name: "The engine sends each offer with the words it refuses with (the owner's decision REQ-65): while a session of demo exists, running or stopped, /api/projects gives demo's removeOff and /api/remove-repo refuses with those words; while the agent is in its turn, the listing's bringMainNow says to wait and /api/bring-main refuses with the same words, and once the turn ends it is empty, as ask is while the page controls the running session; once the session is stopped, ask says the session isn't connected, and Access's check gives the This session risks the off that /api/access's allow refuses with; Delete waits for Stop (deleteNow) and Open pull request for a push the engine made (pullOpen); once the session is stopped, bringMainNow says to wake it, Access's read gives actionsOff, and an action run is refused with those words; once the session is deleted, demo has no removeOff"
+    name: "The engine sends each offer with the words it refuses with (the owner's decision REQ-65): while a session of demo exists, running or stopped, /api/projects gives demo's removeOff and /api/remove-repo refuses with those words; while the agent is in its turn, the listing's bringMainNow says to wait and /api/bring-main refuses with the same words, and once the turn ends it is empty, as ask is while the page controls the running session; once the session is stopped, ask says the session isn't connected; while the stop still runs, after the agent has ended, wake says to wait with the words /api/wake refuses with then (429 busy), and once the stop has ended it is offered; and Access's check gives the This session risks the off that /api/access's allow refuses with, and rates api.example.org Medium risk for a session and an hour, since the engine doesn't know what it accepts; Delete waits for Stop (deleteNow) and Open pull request for a push the engine made (pullOpen); once the session is stopped, bringMainNow says to wake it, Access's read gives actionsOff, and an action run is refused with those words; once the session is deleted, demo has no removeOff"
     steps:
       - id: open
         do: http.open
@@ -2708,6 +3337,8 @@ scenarios:
             "$.status": 200
             "$.body.entries[0].kind": session-start
             "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
       - id: remove-offered-off
         do: http.request
         identity: page
@@ -2844,6 +3475,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped
         do: http.request
         identity: page
@@ -2865,6 +3502,20 @@ scenarios:
         expect:
           any:
             "$.frames": { json.type: sessions, "json.sessions[0].sid": "${sid}", "json.sessions[0].running": false, "json.sessions[0].live": false, "json.sessions[0].actions.ask": "The session isn't connected to the engine now. Wait for it to reconnect, or wake it.", "json.sessions[0].actions.bringMainNow": "The session isn't running. Wake it, then bring in the latest main.", "json.sessions[0].actions.deleteNow": "" }
+      - id: wake-waits
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, "json.sessions[0].sid": "${sid}", "json.sessions[0].running": false, "json.sessions[0].live": false, "json.sessions[0].actions.wake": "Wait for the last action on this session to finish." }
+      - id: wake-offered
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, "json.sessions[0].sid": "${sid}", "json.sessions[0].running": false, "json.sessions[0].live": false, "json.sessions[0].actions.wake": "" }
       - id: still-off
         do: http.request
         identity: page
@@ -2890,6 +3541,10 @@ scenarios:
           equal:
             "$.status": 200
             "$.body.card.host": api.example.org
+            "$.body.card.risks[0].scope": session
+            "$.body.card.risks[0].expires": hour
+            "$.body.card.risks[0].level": medium
+            "$.body.card.risks[0].label": "Medium risk"
           any:
             "$.body.card.risks": { scope: session, expires: hour, off: "This session isn't running, and a session's grants end when it stops. Wake it first, or choose This project." }
           none:
@@ -2999,6 +3654,68 @@ scenarios:
             "$.status": 200
             "$.body.projects[0].name": demo
           absent: ["$.body.projects[0].removeOff"]
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": dirty
+            "$.body.offer.value": "sf-${id}"
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", flag: worktree, value: "sf-${id}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
   - id: EVS-060
     name: "The push check diagram's text version comes as two parts (the owner's words in T-53), and its wires carry their state (T-56): in a new Code change session, /api/gate's flow sends the gate's decision as its status, with the gate's icon and tone and its words first, \"Waiting for reviews; no push decided yet.\", and the commit and the required reviewers' count as its detail, \"Commit <7 hex>. 2 required reviewers: 2 waiting.\"; with no review started, the snapshot, verdicts and decision wires are all waiting, with no tone; the key names the colours as well as the line styles; the one caption and the outLive flag it sent before are gone, and a live flow has no expired status"
     steps:
@@ -3030,6 +3747,8 @@ scenarios:
             "$.status": 200
             "$.body.entries[0].kind": session-start
             "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
       - id: flow-status
         do: http.request
         identity: page
@@ -3069,6 +3788,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped
         do: http.request
         identity: page
@@ -3103,6 +3828,54 @@ scenarios:
           path: "/api/audit"
           headers: { Origin: "${page.origin}" }
           body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
         expect:
           equal:
             "$.status": 409
@@ -3155,6 +3928,8 @@ scenarios:
             "$.status": 200
             "$.body.entries[0].kind": session-start
             "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
       - id: ask
         do: http.request
         identity: page
@@ -3206,6 +3981,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped
         do: http.request
         identity: page
@@ -3288,6 +4069,68 @@ scenarios:
             "$.frames":
               - { json.type: sessions, "json.sessions[0].sid": "${sid}", "json.sessions[0].busy": false, "json.sessions[0].actions.stop": "" }
               - { json.type: sessions, "json.sessions[0].sid": "${sid}", "json.sessions[0].busy": true, "json.sessions[0].actions.stop": "Development ACP agent’s subagents are working; Stop works on Development ACP agent’s own turn." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": dirty
+            "$.body.offer.value": "sf-${id}"
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", flag: worktree, value: "sf-${id}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
   - id: EVS-085
     name: "A write in the session's own helper copy shows its own words (the owner's decision REQ-67 of 2026-11-26): the fake's write under /workspace/s/${box}/helpers/h-x/ reaches the open stream with its whole path, kept in view with \"In a helper's copy\", not \"Writes outside the worktree\"; the frames are read after the session is removed, so a failed read leaves no session behind"
     steps:
@@ -3410,7 +4253,7 @@ scenarios:
             "$.body": { ok: true }
       - id: box-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -3485,6 +4328,68 @@ scenarios:
           any:
             "$.frames":
               - { json.type: tool, json.sid: "${sid}", json.tool: edit, json.summary: "Write /workspace/s/${box}/helpers/h-x/a-${run.id}.txt", json.line: { path: "/workspace/s/${box}/helpers/h-x/a-${run.id}.txt", outside: true, kept: "In a helper's copy" } }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": dirty
+            "$.body.offer.value": "sf-${id}"
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", flag: worktree, value: "sf-${id}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
   - id: EVS-086
     name: "Only the session's own helper copies get the helper's words: a write under another box's helpers folder, one under the session's helpers folder in a folder not named h- (sf-0000000a), and one in /srv each reach the open stream with their whole path and \"Writes outside the worktree\", as today; the frames are read after the session is removed, so a failed read leaves no session behind"
     steps:
@@ -3607,7 +4512,7 @@ scenarios:
             "$.body": { ok: true }
       - id: box-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -3684,8 +4589,70 @@ scenarios:
               - { json.type: tool, json.sid: "${sid}", json.tool: edit, json.summary: "Write /workspace/s/0000000000000000/helpers/h-x/a-${run.id}.txt", json.line: { path: "/workspace/s/0000000000000000/helpers/h-x/a-${run.id}.txt", outside: true, kept: "Writes outside the worktree" } }
               - { json.type: tool, json.sid: "${sid}", json.tool: edit, json.summary: "Write /workspace/s/${box}/helpers/sf-0000000a/a-${run.id}.txt", json.line: { path: "/workspace/s/${box}/helpers/sf-0000000a/a-${run.id}.txt", outside: true, kept: "Writes outside the worktree" } }
               - { json.type: tool, json.sid: "${sid}", json.tool: edit, json.summary: "Write /srv/outside-${run.id}.txt", json.line: { path: "/srv/outside-${run.id}.txt", outside: true, kept: "Writes outside the worktree" } }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": dirty
+            "$.body.offer.value": "sf-${id}"
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", flag: worktree, value: "sf-${id}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
   - id: EVS-090
-    name: "The preview of a session's app (REQ-79): /api/preview refuses a session the engine doesn't know, offers the preview while the session runs (the listing's preview is empty), refuses a port outside the session's 10 with words that name its ports, answers a one-time code on the preview's own port with the session's 10 ports and the first as the default, and once the session is stopped the listing's preview and /api/preview's refusal give the same words"
+    name: "The preview of a session's app (REQ-79): /api/preview refuses a session the engine doesn't know and an op it doesn't take, offers the preview while the session runs (the listing's preview is empty), refuses a port outside the session's 10 with words that name its ports; its read answers the session's 10 ports and the first as the default with no tab or code; its open answers a tab URL with a one-time code at a session's own host on the preview's port (REQ-18, REQ-21), no frame URL, the port asked for and the 10 ports, and a read after it answers that port and still no tab; the preview's port refuses 127.0.0.1 as the host, a code sent there included, with 421 and words naming the session's own address and sets no cookie; at a well-formed session host that isn't the preview's, it refuses a request without the preview's cookie, a service worker's script request among them, and a code the engine never issued with 403 and the same words, as plain text with no-store, nosniff and frame-ancestors 'none', and sets no cookie for that code; and once the session is stopped the listing's preview and /api/preview's refusals of a read and an open give the same words"
     steps:
       - id: unknown
         do: http.request
@@ -3694,12 +4661,25 @@ scenarios:
           method: POST
           path: "/api/preview"
           headers: { Origin: "${page.origin}" }
-          body: { sid: "00000000-0000-4000-8000-000000000000" }
+          body: { op: open, sid: "00000000-0000-4000-8000-000000000000" }
         expect:
           equal:
             "$.status": 404
             "$.body": { error: session, message: "The engine has no session of that id." }
         no_state_check: "refused with 404 by Previews.Open before it makes a code or changes the preview's target, since the engine has no session of that id; no page read shows the preview's target, which only the preview listener reads"
+      - id: op-refused
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/preview"
+          headers: { Origin: "${page.origin}" }
+          body: { op: peek, sid: "00000000-0000-4000-8000-000000000000" }
+        expect:
+          equal:
+            "$.status": 400
+            "$.body": { error: op, message: "That op isn't one this route takes. Reload the page and try again." }
+        no_state_check: "refused with 400 by the page's preview handler before it calls Previews, since peek is no op the route takes; no page read shows the preview's target, which only the preview listener reads"
       - id: open
         do: http.open
         identity: page
@@ -3745,6 +4725,8 @@ scenarios:
             "$.status": 200
             "$.body.entries[0].kind": session-start
             "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
       - id: preview-offered
         do: http.frames
         on: events
@@ -3759,13 +4741,47 @@ scenarios:
           method: POST
           path: "/api/preview"
           headers: { Origin: "${page.origin}" }
-          body: { sid: "${sid}", port: 1 }
+          body: { op: open, sid: "${sid}", port: 1 }
         expect:
           equal:
             "$.status": 400
             "$.body.error": port
           matches: { "$.body.message": "Port 1 isn't one of this session's ports \\(4[0-9]{4} to 4[0-9]{4}\\)\\." }
         no_state_check: "refused with 400 by Previews.Open before it makes a code or changes the preview's target, since port 1 isn't one of the session's 10; no page read shows the preview's target, which only the preview listener reads"
+      - id: read
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/preview"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read, sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+          matches:
+            "$.body.port": "4[0-9]{4}"
+            "$.body.ports[0]": "4[0-9]{4}"
+            "$.body.ports[1]": "4[0-9]{4}"
+            "$.body.ports[9]": "4[0-9]{4}"
+          absent: ["$.body.ports[10]", "$.body.tab", "$.body.url", "$.body.code"]
+        save: { p0: "$.body.ports[0]", p1: "$.body.ports[1]" }
+        no_state_check: "a read: Previews.Ports makes no code and leaves the preview's target and cookie as they are, which only the preview listener reads; the route isn't a declared read, since its op decides between reading and opening"
+      - id: read-first
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/preview"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read, sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.port": "${p0}"
+            "$.body.ports[0]": "${p0}"
+          absent: ["$.body.tab"]
+        no_state_check: "a read: Previews.Ports makes no code and leaves the preview's target and cookie as they are, which only the preview listener reads; the route isn't a declared read, since its op decides between reading and opening"
       - id: opened
         do: http.request
         identity: page
@@ -3773,18 +4789,103 @@ scenarios:
           method: POST
           path: "/api/preview"
           headers: { Origin: "${page.origin}" }
-          body: { sid: "${sid}" }
+          body: { op: open, sid: "${sid}", port: "${p1}" }
         expect:
           equal:
             "$.status": 200
-            "$.body.tab": "http://127.0.0.1:${page.preview_port}/"
+            "$.body.port": "${p1}"
+            "$.body.ports[0]": "${p0}"
           matches:
-            "$.body.url": "http://127\\.0\\.0\\.1:[0-9]+/\\.sf-preview\\?code=[0-9a-f]{64}"
-            "$.body.port": "4[0-9]{4}"
-            "$.body.ports[0]": "4[0-9]{4}"
+            "$.body.tab": "http://[0-9a-f]{16}\\.localhost:[0-9]+/\\.sf-preview\\?code=[0-9a-f]{64}"
             "$.body.ports[9]": "4[0-9]{4}"
-          absent: ["$.body.ports[10]"]
-        no_state_check: "the code and the preview's target are kept in memory and read only by the preview listener on its own port, which no page read reaches; the answer itself shows the code, the port and the session's 10 ports"
+          absent: ["$.body.ports[10]", "$.body.url"]
+        save: { code: { from: "$.body.tab", capture: "[?]code=([0-9a-f]{64})$", secret: true } }
+        no_state_check: "the code and the preview's target are kept in memory and read only by the preview listener on its own port; read-after-open's read of the same route shows the target's port, but the route isn't a declared read, since its op decides between reading and opening"
+      - id: read-after-open
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/preview"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read, sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.port": "${p1}"
+            "$.body.ports[0]": "${p0}"
+          absent: ["$.body.tab", "$.body.url"]
+        no_state_check: "a read: Previews.Ports makes no code and leaves the preview's target and cookie as they are, which only the preview listener reads; the route isn't a declared read, since its op decides between reading and opening"
+      - id: preview-misdirected
+        do: http_preview.request
+        identity: anonymous
+        with:
+          method: GET
+          path: "/"
+        expect:
+          equal:
+            "$.status": 421
+            "$.headers.content-type": ["text/plain; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.headers.x-content-type-options": ["nosniff"]
+            "$.headers.content-security-policy": ["default-src 'none'; frame-ancestors 'none'"]
+            "$.body_text": "The preview answers only at its session's own address, http://<session>.localhost:${page.preview_port}, which Software Factory's page opens.\n"
+      - id: preview-misdirected-code
+        do: http_preview.request
+        identity: anonymous
+        with:
+          method: GET
+          path: "/.sf-preview"
+          query: { code: "0000000000000000000000000000000000000000000000000000000000000000" }
+        expect:
+          equal:
+            "$.status": 421
+            "$.headers.cache-control": ["no-store"]
+            "$.body_text": "The preview answers only at its session's own address, http://<session>.localhost:${page.preview_port}, which Software Factory's page opens.\n"
+          absent: ["$.headers.set-cookie", "$.headers.location"]
+      - id: preview-no-cookie
+        do: http_preview.request
+        identity: anonymous
+        with:
+          method: GET
+          host: "0000000000000000.localhost"
+          path: "/"
+        expect:
+          equal:
+            "$.status": 403
+            "$.headers.content-type": ["text/plain; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.headers.x-content-type-options": ["nosniff"]
+            "$.headers.content-security-policy": ["default-src 'none'; frame-ancestors 'none'"]
+            "$.body_text": "Open the preview from Software Factory's page.\n"
+      - id: preview-worker-no-cookie
+        do: http_preview.request
+        identity: anonymous
+        with:
+          method: GET
+          host: "0000000000000000.localhost"
+          path: "/sw.js"
+          headers: { Service-Worker: script }
+        expect:
+          equal:
+            "$.status": 403
+            "$.headers.cache-control": ["no-store"]
+            "$.body_text": "Open the preview from Software Factory's page.\n"
+      - id: preview-unknown-code
+        do: http_preview.request
+        identity: anonymous
+        with:
+          method: GET
+          host: "0000000000000000.localhost"
+          path: "/.sf-preview"
+          query: { code: "0000000000000000000000000000000000000000000000000000000000000000" }
+        expect:
+          equal:
+            "$.status": 403
+            "$.headers.content-type": ["text/plain; charset=utf-8"]
+            "$.headers.cache-control": ["no-store"]
+            "$.body_text": "Open the preview from Software Factory's page.\n"
+          absent: ["$.headers.set-cookie", "$.headers.location"]
       - id: stop
         do: http.request
         identity: page
@@ -3797,6 +4898,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped
         do: http.request
         identity: page
@@ -3825,12 +4932,25 @@ scenarios:
           method: POST
           path: "/api/preview"
           headers: { Origin: "${page.origin}" }
-          body: { sid: "${sid}" }
+          body: { op: open, sid: "${sid}" }
         expect:
           equal:
             "$.status": 409
             "$.body": { error: stopped, message: "This session isn't running. Wake it first." }
         no_state_check: "refused with 409 by Previews.Open before it makes a code or changes the preview's target, since the session's container isn't running; no page read shows the preview's target, which only the preview listener reads"
+      - id: stopped-read-refused
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/preview"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read, sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: stopped, message: "This session isn't running. Wake it first." }
+        no_state_check: "refused with 409 by Previews.Ports, a read that changes nothing, since the session's container isn't running"
       - id: not-yet-removed
         do: http.request
         identity: page
@@ -3863,6 +4983,54 @@ scenarios:
           path: "/api/audit"
           headers: { Origin: "${page.origin}" }
           body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
         expect:
           equal:
             "$.status": 409
@@ -3916,6 +5084,8 @@ scenarios:
             "$.status": 200
             "$.body.entries[0].kind": session-start
             "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
       - id: typed
         do: http.request
         identity: page
@@ -4077,6 +5247,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped
         do: http.request
         identity: page
@@ -4148,6 +5324,68 @@ scenarios:
           any:
             "$.frames":
               - { json.type: prompt, json.sid: "${sid}", json.from: page, json.text: "say: after ${run.id}" }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": dirty
+            "$.body.offer.value": "sf-${id}"
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", flag: worktree, value: "sf-${id}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
 
   - id: EVS-096
     name: "The engine answers the agent's own access request by itself (T-67): once the agent's factory_request_access card is declined while the agent is idle, the engine sends the session one [Software Factory] message saying the person didn't allow it, not to ask again for 10 minutes, and to carry on without it, which starts the agent's turn; a card accepted while the agent's turn still runs sends no message then, and its words ride as a note at the front of the person's next message"
@@ -4197,6 +5435,8 @@ scenarios:
             "$.status": 200
             "$.body.entries[0].kind": session-start
             "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
       - id: typed
         do: http.request
         identity: page
@@ -4407,6 +5647,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped
         do: http.request
         identity: page
@@ -4478,3 +5724,315 @@ scenarios:
           any:
             "$.frames":
               - { json.type: prompt, json.sid: "${sid}", json.from: page, json.text: "[Software Factory] The person allowed proctor-busy-${sid}.example.org for this session, until taken back, on Software Factory's page, so you can reach it over HTTPS through the proxy now. Carry on with your task.\n\nsay: after ${run.id}" }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": dirty
+            "$.body.offer.value": "sf-${id}"
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", flag: worktree, value: "sf-${id}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+
+  - id: EVS-097
+    name: "Every switch to auto mode the session's agent reports is in the audit (the owner's decision on D-08: the card's Yes, and switch to auto mode stays, and each switch is recorded): the engine writes one mode-switch entry by the engine for each change to auto, none for a report of auto while already in auto, and none for a change to another mode, so a session that goes to auto, stays, leaves and goes back holds two"
+    steps:
+      - id: start
+        do: http.request
+        identity: page
+        timeout: 110s
+        with:
+          method: POST
+          path: "/api/dispatch"
+          headers: { Origin: "${page.origin}" }
+          body: { path: /workspace/base/demo, agent: dev-acp, name: "proctor mode ${run.id}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body.ok": true
+          present: ["$.body.id", "$.body.sid"]
+        save: { sid: "$.body.sid", id: "$.body.id" }
+      - id: audited
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.entries[0].kind": session-start
+            "$.body.entries[0].session": "${sid}"
+          present: ["$.body.entries[0].box"]
+        save: { box: "$.body.entries[0].box" }
+      - id: typed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/size"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", size: explore }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; Explore wraps no message and holds no write, so the script below reaches the fake agent as typed, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
+      - id: typed-shown
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.chosen": true
+            "$.body.gate.workType": explore
+      - id: switch
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/message"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", text: "say: proctor mode ${run.id}\nmode: auto\nmode: auto\nmode: default\nmode: auto\nwrite: mode-${run.id}.md" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: written
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/file-check"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", paths: ["mode-${run.id}.md"] }
+        eventually: { within: 30s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { found: ["mode-${run.id}.md"] }
+      - id: stop
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: file-text
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/file"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", path: "mode-${run.id}.md" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { path: "mode-${run.id}.md", text: "ok\n" }
+      - id: switched
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 30s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.entries":
+              - { kind: mode-switch, by: engine, result: auto, session: "${sid}", branch: "sf/${id}", reason: "the session's Claude Code reported auto mode: from here on Claude Code's classifier, not you, answers every permission request of the session" }
+              - { kind: session-stop, by: page, result: stopped, session: "${sid}", branch: "sf/${id}" }
+          count:
+            "$.body.entries": { where: { kind: mode-switch }, is: 2 }
+      - id: remove-dirty
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": dirty
+            "$.body.offer": { flag: worktree, value: "sf-${id}" }
+      - id: not-yet-removed
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.branch": "sf/${id}"
+      - id: remove
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", flag: worktree, value: "sf-${id}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: home-gone
+        do: docker.volume
+        with: { name: "${instance.name}-home-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+    cleanup:
+      - id: stop-fallback
+        unless_passed: box-gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/stop-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: box-gone-fallback
+        unless_passed: gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
+      - id: remove-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body.error": dirty
+            "$.body.offer.value": "sf-${id}"
+      - id: remove-worktree-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/remove-session"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", flag: worktree, value: "sf-${id}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { ok: true }
+      - id: gone-fallback
+        unless_passed: gone
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/audit"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        eventually: { within: 10s, every: 500ms }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }

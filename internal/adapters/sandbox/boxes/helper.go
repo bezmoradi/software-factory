@@ -26,6 +26,7 @@ const (
 	volumeDevBin   = "dev-bin"
 	boxPrefix      = "-box-"
 	homePrefix     = "-home-"
+	dockerPrefix   = "-docker-"
 	oneOffTrue     = "True"
 	stateRunning   = "running"
 	healthHealthy  = "healthy"
@@ -79,6 +80,9 @@ var _ session.Boxes = (*Helper)(nil)
 func NewHelper(ctx context.Context, hc HelperConfig) (*Helper, error) {
 	if hc.Docker == nil || hc.Logger == nil {
 		return nil, errors.New("box helper: needs Docker and a logger")
+	}
+	if dockerSeccomp == "" {
+		return nil, errors.New("box helper: the seccomp profile it embeds for Docker boxes isn't JSON")
 	}
 	version, err := hc.Docker.CheckVersion(ctx)
 	if err != nil {

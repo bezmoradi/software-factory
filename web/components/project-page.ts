@@ -3,6 +3,7 @@ import { crumbTrail, emptyState, pageHead, welcomeCrumb } from '../lib/page.ts'
 import { factsSource, type FactsSection, type FactsSource } from './project-facts.ts'
 import './team-rules.ts'
 import './caps.ts'
+import './project-docker.ts'
 import './project-commands.ts'
 import './metrics.ts'
 import './decision-log.ts'
@@ -17,7 +18,7 @@ export interface ProjectPageView {
   known: boolean
 }
 
-export type ProjectPart = 'commands' | 'caps' | 'depth' | 'lookups' | FactsSection | 'team' | 'metrics' | 'decisions' | 'lessons'
+export type ProjectPart = 'commands' | 'caps' | 'docker' | 'depth' | 'lookups' | FactsSection | 'team' | 'metrics' | 'decisions' | 'lessons'
 
 interface PartSpec {
   id: ProjectPart
@@ -41,6 +42,7 @@ function facts(section: FactsSection) {
 const PARTS: PartSpec[] = [
   { id: 'commands', title: 'Check and setup commands', make: p => part('sf-project-commands', n => { n.project = p.name }) },
   { id: 'caps', title: 'Caps', make: p => part('sf-project-caps', n => { n.project = p.name }) },
+  { id: 'docker', title: 'Docker in sessions', make: p => part('sf-project-docker', n => { n.path = p.path }) },
   { id: 'depth', title: 'Review depth', make: p => part('sf-review-depth', n => { n.path = p.path }) },
   { id: 'lookups', title: 'New packages', make: p => part('sf-package-lookups', n => { n.project = p.name }) },
   { id: 'readiness', title: 'Ready for agents', make: facts('readiness') },

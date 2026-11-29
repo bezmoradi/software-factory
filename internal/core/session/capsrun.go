@@ -2,9 +2,13 @@ package session
 
 import (
 	"context"
+	"errors"
 	"math"
 	"reflect"
+	"strconv"
 	"time"
+
+	"github.com/bezmoradi/software-factory/internal/core/shared"
 )
 
 const capContinueText = "The usage limit has reset. Continue where you stopped."
@@ -116,7 +120,7 @@ func (l *Limits) turnBegan(sid, project string, fresh bool) {
 		l.unsaved = true
 	}
 	if !l.checkLocked(sid, s) && s.reached != "" {
-		go l.interrupt(sid)
+		go l.interrupt(sid, s.reached, l.now().Sub(s.reachedAt))
 	}
 }
 
@@ -164,8 +168,8 @@ func (l *Limits) reachLocked(sid string, s *capSession, kind string, c Caps) {
 	if kind == CapDisk {
 		until = "the engine measures the session's folder under the cap again, the person raises the cap, or the person stops the session"
 	}
-	reason := "the session reached its " + capWords(kind, c) + " (" + usedWords(kind, s.used) + " used), so the engine interrupted its turn, holds its automatic reviews and automatic Send findings, and passes on no message until " + until
-	go l.reached(sid, kind, reason)
+	reason := "the session reached its " + capWords(kind, c) + " (" + usedWords(kind, s.used) + " used), so the engine holds its automatic reviews and automatic Send findings, and passes on no message until " + until
+	go l.reached(sid, kind, "its "+capWords(kind, c), reason)
 }
 
 func usedWords(kind string, u CapsUsed) string {
@@ -189,9 +193,9 @@ func usedWords(kind string, u CapsUsed) string {
 	return ""
 }
 
-func (l *Limits) reached(sid, kind, reason string) {
-	l.interrupt(sid)
-	l.audit(AuditEntry{Session: sid, Kind: AuditCapReached, Result: kind, By: ByEngine, Reason: reason})
+func (l *Limits) reached(sid, kind, which, reason string) {
+	said := l.interruptAt(sid, which, 0)
+	l.audit(AuditEntry{Session: sid, Kind: AuditCapReached, Result: kind, By: ByEngine, Reason: reason + "; " + said})
 	l.mu.Lock()
 	logger := l.cfg.Logger
 	l.mu.Unlock()
@@ -200,8 +204,75 @@ func (l *Limits) reached(sid, kind, reason string) {
 	l.flush(true)
 }
 
-func (l *Limits) interrupt(sid string) {
-	_ = l.reg.Interrupt(sid)
+func (l *Limits) interrupt(sid, kind string, since time.Duration) {
+	l.mu.Lock()
+	which := "its " + kind + " cap"
+	if s := l.sessions[sid]; s != nil {
+		which = "its " + capWords(kind, l.capsOfLocked(s))
+	}
+	l.mu.Unlock()
+	l.interruptAt(sid, which, since)
+}
+
+func (l *Limits) interruptAt(sid, which string, since time.Duration) string {
+	err := l.reg.Interrupt(sid)
+	if err == nil {
+		return "the engine sent the agent an interrupt for its turn"
+	}
+	code := "refused"
+	if e, ok := errors.AsType[*Error](err); ok {
+		code = e.Reason
+	}
+	switch {
+	case code == "not running":
+		return "the session wasn't running, so there was no turn to interrupt"
+	case code != "read-only" && code != "offline" && code != "disputed":
+		return "the engine couldn't send the agent an interrupt (" + code + ")"
+	case l.reg.TurnSince(sid).IsZero():
+		return "the engine couldn't send the agent an interrupt (" + code + "), and no turn was running; a turn that starts while the cap holds is interrupted, or the session stopped"
+	case code != "read-only" && since < LiveFor:
+		return "the engine couldn't send the agent an interrupt (" + code + "), so it tries again every second and stops the session if it still can't " + strconv.Itoa(int(LiveFor/time.Second)) + " seconds after the cap"
+	}
+	why := "the session reached " + which + " and the engine couldn't send the agent an interrupt (" + code + ")"
+	if err := l.halt(sid, why); err != nil {
+		return "the engine couldn't send the agent an interrupt (" + code + ") and couldn't stop the session: " + clip(err.Error(), 200)
+	}
+	return "the engine couldn't send the agent an interrupt (" + code + "), so it stopped the session"
+}
+
+type capHalt struct {
+	done chan struct{}
+	err  error
+}
+
+func (l *Limits) halt(sid, why string) error {
+	l.mu.Lock()
+	run, logger, halt := l.halting[sid], l.cfg.Logger, l.cfg.Halt
+	if run != nil {
+		l.mu.Unlock()
+		<-run.done
+		return run.err
+	}
+	if halt == nil {
+		l.mu.Unlock()
+		return errors.New("this engine can't stop sessions")
+	}
+	run = &capHalt{done: make(chan struct{})}
+	l.halting[sid] = run
+	l.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), capStopFor)
+	run.err = halt(ctx, sid, why)
+	cancel()
+	l.mu.Lock()
+	delete(l.halting, sid)
+	l.mu.Unlock()
+	close(run.done)
+	if run.err != nil {
+		shared.For(ctx, logger).Warn("limits", "event", "cap-stop-failed")
+		return run.err
+	}
+	logger.Warn("limits", "event", "cap-stopped")
+	return nil
 }
 
 func (r *Registry) limitsSnapshot() map[string]limitsSession {
@@ -214,7 +285,7 @@ func (r *Registry) limitsSnapshot() map[string]limitsSession {
 			v := *a.SignIn
 			s = &v
 		}
-		out[sid] = limitsSession{sid: sid, project: a.Project, agent: a.Agent, box: a.Box, running: a.running, signIn: s}
+		out[sid] = limitsSession{sid: sid, project: a.Project, agent: a.Agent, box: a.Box, running: a.running, turn: !a.turnSince.IsZero(), signIn: s}
 	}
 	return out
 }
@@ -248,6 +319,11 @@ func (l *Limits) tick() {
 	l.known = known
 	l.reviewerSignIn = reviewer
 	l.dropGoneBoxesLocked()
+	type stillRunning struct {
+		sid, kind string
+		since     time.Duration
+	}
+	var cut []stillRunning
 	for sid, k := range known {
 		if !k.running {
 			continue
@@ -257,7 +333,9 @@ func (l *Limits) tick() {
 			continue
 		}
 		s.used.Time += elapsed
-		l.checkLocked(sid, s)
+		if !l.checkLocked(sid, s) && s.reached != "" && k.turn && l.halting[sid] == nil {
+			cut = append(cut, stillRunning{sid: sid, kind: s.reached, since: now.Sub(s.reachedAt)})
+		}
 	}
 	for sid := range l.sessions {
 		if _, ok := known[sid]; !ok {
@@ -277,6 +355,9 @@ func (l *Limits) tick() {
 	}
 	for _, sid := range due {
 		go l.wakeNow(sid, known[sid].running)
+	}
+	for _, c := range cut {
+		go l.interrupt(c.sid, c.kind, c.since)
 	}
 	if save {
 		_ = l.save()

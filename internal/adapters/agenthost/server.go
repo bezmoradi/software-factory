@@ -82,6 +82,8 @@ type Server struct {
 	outMu    sync.Mutex
 	outputs  map[string]*keptOutput
 	started  time.Time
+	docker   *dockerDaemon
+	nested   bool
 }
 
 type commandJSON struct {
@@ -170,6 +172,18 @@ func New(cfg Config) (*Server, error) {
 		log = quiet{}
 	}
 	s := &Server{cfg: cfg, log: log, procs: map[string]*process{}, boot: randomID(), started: time.Now(), fwd: newForwards(session.PortProxy, log)}
+	s.nested = nestedBox(cfg.Environ, cfg.Review)
+	if dockerWanted(cfg.Environ, cfg.Review) {
+		d, err := newDockerDaemon(cfg.Environ, log)
+		if err != nil {
+			return nil, err
+		}
+		writeDockerConfig(cfg.Environ, log)
+		s.docker = d
+		log.Info("agent-host docker", "event", "held")
+	} else if s.nested {
+		log.Info("agent-host docker", "event", "clear-only")
+	}
 	s.prepareAccess()
 	return s, nil
 }
@@ -312,6 +326,8 @@ var routes = map[string]string{
 	screenshotsRemoveRoute: http.MethodPost,
 	clearRoute:             http.MethodPost,
 	memoryRoute:            http.MethodPost,
+	dockerRoute:            http.MethodPost,
+	dockerStartRoute:       http.MethodPost,
 	handoverRoute:          http.MethodPost,
 }
 
@@ -559,6 +575,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.clear(w, r)
 	case memoryRoute:
 		s.memoryEvents(w, r)
+	case dockerRoute:
+		s.dockerState(w, r)
+	case dockerStartRoute:
+		s.dockerStart(w, r)
 	case handoverRoute:
 		var q handoverJSON
 		if p := decodeWithin(w, r, &q, maxHandoverBody); p != nil {

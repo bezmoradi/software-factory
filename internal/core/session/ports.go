@@ -164,6 +164,7 @@ func (d *Dispatcher) startedWork(r *run, err error) {
 	if base > 0 {
 		w.cfg.PortNote(r.sid, portNote(base, r.spec.Method == MethodPlugin && len(claudePortEnv(base)) > 0))
 	}
+	d.noteDocker(r, base)
 	w.recordStart(r.sid, r.spec.ID, r.model, r.effort)
 	if err == nil {
 		w.startSetup(r.sid, r.repo, r.branch, r.cwd)

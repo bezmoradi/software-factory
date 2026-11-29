@@ -8,9 +8,31 @@ import (
 	"net/netip"
 )
 
+type BoxKind int
+
+const (
+	BoxOrdinary BoxKind = iota
+	BoxDocker
+	BoxClear
+)
+
+func (k BoxKind) Docker() bool { return k == BoxDocker }
+
+func (k BoxKind) Nested() bool { return k == BoxDocker || k == BoxClear }
+
+func (k BoxKind) Fact() string {
+	switch k {
+	case BoxDocker:
+		return "on"
+	case BoxClear:
+		return "clear"
+	}
+	return "off"
+}
+
 type Boxes interface {
-	Create(ctx context.Context, box string) error
-	Start(ctx context.Context, box string) (BoxInfo, error)
+	Create(ctx context.Context, box string, kind BoxKind) error
+	Start(ctx context.Context, box string, kind BoxKind) (BoxInfo, error)
 	Stop(ctx context.Context, box string) error
 	Remove(ctx context.Context, box string) error
 	List(ctx context.Context) ([]BoxInfo, error)

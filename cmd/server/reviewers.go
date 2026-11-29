@@ -88,13 +88,24 @@ func (h *reviewerHosts) snapshotOf(dir string) (string, error) {
 	return "", reviewerProblem("cwd", "a reviewer container runs only in the reviews folder or one review's snapshot in it")
 }
 
-func (h *reviewerHosts) open(ctx context.Context, snapshot string, brief bool) (*reviewerLease, error) {
+func (h *reviewerHosts) ready() error {
 	if h.makers == nil || h.routes == nil {
-		return nil, reviewerProblem(reviewerHostCode, "this engine has no box helper to make reviewer containers")
+		return reviewerProblem(reviewerHostCode, "this engine has no box helper to make reviewer containers")
+	}
+	return nil
+}
+
+func (h *reviewerHosts) open(ctx context.Context, snapshot string, brief bool) (*reviewerLease, error) {
+	if err := h.ready(); err != nil {
+		return nil, err
 	}
 	if err := h.slot(ctx, brief); err != nil {
 		return nil, err
 	}
+	return h.start(ctx, snapshot)
+}
+
+func (h *reviewerHosts) start(ctx context.Context, snapshot string) (*reviewerLease, error) {
 	run := randomHex(8)
 	h.mu.Lock()
 	h.live[run] = true
@@ -229,27 +240,46 @@ func (h *reviewerHosts) probed(ctx context.Context, l *reviewerLease, dir string
 	return reviewerProblem(reviewerSandbox, why)
 }
 
-func (h *reviewerHosts) leased(ctx context.Context, dir string, brief bool, do func(*reviewerLease) error) error {
+func (h *reviewerHosts) leased(ctx context.Context, dir string, brief bool, backstop time.Duration, do func(context.Context, *reviewerLease) error) error {
 	snapshot, err := h.snapshotOf(dir)
 	if err != nil {
 		return err
 	}
-	l, err := h.open(ctx, snapshot, brief)
-	if err != nil {
+	if err := h.ready(); err != nil {
 		return err
+	}
+	if err := h.slot(ctx, brief); err != nil {
+		return err
+	}
+	parent := ctx
+	if backstop > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, backstop)
+		defer cancel()
+	}
+	l, err := h.start(ctx, snapshot)
+	if err != nil {
+		return backstopped(parent, ctx, err)
 	}
 	defer h.close(ctx, l.run)
 	if snapshot != "" {
 		if err := h.probed(ctx, l, dir); err != nil {
-			return err
+			return backstopped(parent, ctx, err)
 		}
 	}
-	return do(l)
+	return backstopped(parent, ctx, do(ctx, l))
+}
+
+func backstopped(parent, ctx context.Context, err error) error {
+	if err != nil && parent.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return session.ErrBackstop
+	}
+	return err
 }
 
 func (h *reviewerHosts) Run(ctx context.Context, c session.Command) (session.RunResult, error) {
 	var res session.RunResult
-	err := h.leased(ctx, c.Dir, false, func(l *reviewerLease) error {
+	err := h.leased(ctx, c.Dir, false, c.Backstop, func(ctx context.Context, l *reviewerLease) error {
 		var err error
 		res, err = l.host.Run(ctx, c)
 		return err
@@ -259,7 +289,7 @@ func (h *reviewerHosts) Run(ctx context.Context, c session.Command) (session.Run
 
 func (h *reviewerHosts) RunStreamed(ctx context.Context, c session.Command, progress func(session.RunProgress)) (session.StreamedRun, error) {
 	var res session.StreamedRun
-	err := h.leased(ctx, c.Dir, false, func(l *reviewerLease) error {
+	err := h.leased(ctx, c.Dir, false, c.Backstop, func(ctx context.Context, l *reviewerLease) error {
 		s, ok := l.host.(session.StreamHost)
 		if !ok {
 			return reviewerProblem(reviewerHostCode, "the reviewer container's client can't stream a run")
@@ -273,7 +303,7 @@ func (h *reviewerHosts) RunStreamed(ctx context.Context, c session.Command, prog
 
 func (h *reviewerHosts) SignIn(ctx context.Context, c session.Command, kind string) (session.SignIn, error) {
 	var out session.SignIn
-	err := h.leased(ctx, c.Dir, true, func(l *reviewerLease) error {
+	err := h.leased(ctx, c.Dir, true, 0, func(ctx context.Context, l *reviewerLease) error {
 		var err error
 		out, err = l.host.SignIn(ctx, c, kind)
 		return err
@@ -282,11 +312,11 @@ func (h *reviewerHosts) SignIn(ctx context.Context, c session.Command, kind stri
 }
 
 func (h *reviewerHosts) APIKey(ctx context.Context, box, step, key string) error {
-	return h.leased(ctx, h.dir, true, func(l *reviewerLease) error { return l.client.APIKey(ctx, box, step, key) })
+	return h.leased(ctx, h.dir, true, 0, func(ctx context.Context, l *reviewerLease) error { return l.client.APIKey(ctx, box, step, key) })
 }
 
 func (h *reviewerHosts) PutAgents(ctx context.Context, files []session.AgentFileOut, keep []string) error {
-	return h.leased(ctx, h.dir, false, func(l *reviewerLease) error { return l.client.PutAgents(ctx, files, keep) })
+	return h.leased(ctx, h.dir, false, 0, func(ctx context.Context, l *reviewerLease) error { return l.client.PutAgents(ctx, files, keep) })
 }
 
 func (h *reviewerHosts) Login(ctx context.Context, c session.Command, step, code string) (string, error) {

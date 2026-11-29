@@ -218,14 +218,12 @@ func (r *Reviews) runAside(t ReviewTarget, base, head, plugin string, a asideRun
 	}()
 	dir := strings.TrimRight(r.cfg.Dir, "/") + "/" + snap.ID
 	argv := TestListArgv(r.cfg.Command, plugin, a.prompt(base, head, t.Branch))
-	rctx, cancel := context.WithTimeout(ctx, r.cfg.Timeout+reviewSlack)
-	defer cancel()
-	res, err := r.reviewerRun(rctx, Command{Argv: argv, Dir: dir, Pass: []string{"DISABLE_AUTOUPDATER"}, Timeout: r.cfg.Timeout}, nil)
+	res, err := r.reviewerRun(ctx, Command{Argv: argv, Dir: dir, Pass: []string{"DISABLE_AUTOUPDATER"}, Timeout: r.cfg.Timeout, Backstop: r.cfg.Timeout + reviewSlack}, nil)
 	switch {
 	case err != nil && ctx.Err() != nil:
 		v.Reason = testListStopped
 		return v
-	case err != nil && rctx.Err() != nil, err == nil && res.TimedOut:
+	case errors.Is(err, ErrBackstop), err == nil && res.TimedOut:
 		v.Reason = timedOut(r.cfg.Timeout)
 		return v
 	case err != nil:

@@ -12,6 +12,8 @@ const (
 	ChoiceSave      = "allow and save"
 	ChoiceAuto      = "allow and switch to auto mode"
 	ChoiceDeny      = "deny"
+	AuditModeSwitch = "mode-switch"
+	ModeAuto        = "auto"
 	otherTool       = "other"
 )
 
@@ -48,6 +50,15 @@ func choiceWord(value any) string {
 		return ChoiceAuto
 	}
 	return ChoiceDeny
+}
+
+func (r *Registry) modeSeen(sid, mode string) {
+	was, known := r.lastMode[sid]
+	r.lastMode[sid] = mode
+	if mode == ModeAuto && (!known || was != ModeAuto) {
+		go r.halt.audit(AuditEntry{Session: sid, Kind: AuditModeSwitch, Result: mode, By: ByEngine,
+			Reason: "the session's Claude Code reported auto mode: from here on Claude Code's classifier, not you, answers every permission request of the session"})
+	}
 }
 
 func (h *Halt) answered(sid string, k *card, value any, auto bool) {

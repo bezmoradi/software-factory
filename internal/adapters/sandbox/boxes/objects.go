@@ -237,7 +237,11 @@ func (h *Helper) stackVolumes(ctx context.Context) (stackVolumes, error) {
 }
 
 func (h *Helper) home(ctx context.Context, box string) (bool, error) {
-	name := homeName(h.rec.project, box)
+	return h.boxVolume(ctx, homePrefix, box)
+}
+
+func (h *Helper) boxVolume(ctx context.Context, prefix, box string) (bool, error) {
+	name := h.rec.project + prefix + box
 	var v volumeJSON
 	if err := h.docker.get(ctx, "/volumes/"+pathPart(name), nil, &v); err != nil {
 		if IsNotFound(err) {
@@ -245,10 +249,22 @@ func (h *Helper) home(ctx context.Context, box string) (bool, error) {
 		}
 		return false, dockerFailed("inspect the volume "+name, err)
 	}
-	if got, ok := ownedName(h.rec.project, homePrefix, v.Name, v.Labels); !ok || got != box {
+	if got, ok := ownedName(h.rec.project, prefix, v.Name, v.Labels); !ok || got != box {
 		return false, refuse(http.StatusConflict, ReasonNamed, "a volume named %s exists without the box helper's labels, so the helper leaves it alone and makes no box with that name", name)
 	}
 	return true, nil
+}
+
+func (h *Helper) dropVolume(ctx context.Context, prefix, box string) error {
+	found, err := h.boxVolume(ctx, prefix, box)
+	if err != nil || !found {
+		return err
+	}
+	name := h.rec.project + prefix + box
+	if err := h.docker.delete(ctx, "/volumes/"+pathPart(name), nil); err != nil && !IsNotFound(err) {
+		return dockerFailed("remove the volume "+name, err)
+	}
+	return nil
 }
 
 func (h *Helper) ownsContainer(ctx context.Context, name, image string, labels map[string]string) (string, bool) {

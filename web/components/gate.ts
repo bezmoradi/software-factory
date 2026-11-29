@@ -1,7 +1,9 @@
-import { button, el, emit, focusedKey, labelError, refocus, remembered, replaceKeeping, statusLine, visible } from '../lib/dom.ts'
+import { button, el, emit, focusedKey, labelError, refocus, remembered, replaceKeeping, say, statusLine, visible } from '../lib/dom.ts'
 import { diffText, lineDiff } from '../lib/diff.ts'
 import { actions, field, form } from '../lib/form.ts'
-import type { AsideRun, HoldSetting, HoldTyped, PlanApproval, ProjectAgents } from '../types.ts'
+import type { AsideRun, EngineAnswer, HoldSetting, HoldTyped, PlanApproval, ProjectAgents } from '../types.ts'
+import { savedTone } from '../api.ts'
+import { toast } from './toasts.ts'
 import './markdown.ts'
 import { asideBox } from './aside-run.ts'
 import { textbox, dropdown, option, checkbox } from '../lib/controls.ts'
@@ -262,9 +264,10 @@ class SfProjectAgents extends HTMLElement {
   #type = dropdown()
   #findings = checkbox()
   #comment = checkbox()
+  #said = statusLine()
   #hold = new HoldFields(() => {
     const v = this.#view
-    if (v?.project) emit(this, 'sf-project-setting', { path: v.project, op: 'hold', hold: this.#hold.value })
+    if (v?.project) this.#emit({ path: v.project, op: 'hold', hold: this.#hold.value })
   })
 
   constructor() {
@@ -274,36 +277,44 @@ class SfProjectAgents extends HTMLElement {
     this.#comment.setAttribute('aria-describedby', 'project-pr-comment-help')
     this.#comment.addEventListener('change', () => {
       const v = this.#view
-      if (v?.project) emit(this, 'sf-project-setting', { path: v.project, op: 'prComment', on: this.#comment.checked })
+      if (v?.project) this.#emit({ path: v.project, op: 'prComment', on: this.#comment.checked })
     })
     this.#findings.id = 'project-findings'
     this.#findings.dataset.key = 'findings'
     this.#findings.setAttribute('aria-describedby', 'project-findings-help')
     this.#findings.addEventListener('change', () => {
       const v = this.#view
-      if (v?.project) emit(this, 'sf-project-setting', { path: v.project, op: 'findings', findings: this.#findings.checked })
+      if (v?.project) this.#emit({ path: v.project, op: 'findings', findings: this.#findings.checked })
     })
     this.#rounds.id = 'project-rounds'
     this.#rounds.dataset.key = 'rounds'
     this.#rounds.addEventListener('change', () => {
       const v = this.#view
-      if (v?.project) emit(this, 'sf-project-setting', { path: v.project, op: 'rounds', rounds: Number(this.#rounds.value) })
+      if (v?.project) this.#emit({ path: v.project, op: 'rounds', rounds: Number(this.#rounds.value) })
     })
     this.#type.id = 'project-type'
     this.#type.dataset.key = 'type'
     this.#type.addEventListener('change', () => {
       const v = this.#view
-      if (v?.project) emit(this, 'sf-project-setting', { path: v.project, op: 'type', type: this.#type.value })
+      if (v?.project) this.#emit({ path: v.project, op: 'type', type: this.#type.value })
     })
   }
 
-  reset() {
-    this.#key = ''
-    this.view = this.#view
+  #emit(setting: HTMLElementEventMap['sf-project-setting']['detail']) {
+    say(this.#said, '')
+    emit(this, 'sf-project-setting', setting)
   }
 
-  refuse(field: string, message: string): boolean {
-    return this.#hold.refuse(field, message)
+  answered(a: EngineAnswer): boolean {
+    if (a.ok) {
+      toast({ id: `project-agents:${this.#view?.project ?? ''}`, title: a.message, tone: savedTone(a) })
+      return true
+    }
+    if (a.field && this.#hold.refuse(a.field, a.message)) return false
+    this.#key = ''
+    this.view = this.#view
+    say(this.#said, a.message, 'bad')
+    return false
   }
 
   set view(value: ProjectAgents | null) {
@@ -340,7 +351,7 @@ class SfProjectAgents extends HTMLElement {
     const comment = field('Comment on the pull request after each push', this.#comment, { kind: 'check' })
     const commentHelp = el('p', 'small muted', 'Off by default. When on, the engine posts a short note under your token on the branch\'s open pull request after each push: the commit, who caused the push and which reviews passed, from its own records only. The page shows each note.')
     commentHelp.id = 'project-pr-comment-help'
-    this.append(form({ children: [rounds, el('p', 'small muted', 'Kept for the round limit: after this many rounds of one reviewer blocking on a branch, you decide on the push.'), type, findings, findingsHelp, comment, commentHelp, ...this.#hold.rows()] }))
+    this.append(form({ children: [rounds, el('p', 'small muted', 'Kept for the round limit: after this many rounds of one reviewer blocking on a branch, you decide on the push.'), type, findings, findingsHelp, comment, commentHelp, ...this.#hold.rows()] }), this.#said)
   }
 }
 

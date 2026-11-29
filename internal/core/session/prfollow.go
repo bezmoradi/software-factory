@@ -748,7 +748,7 @@ func (fl *Follows) finish(sid string, ft forgeTarget, ps PullStatus) {
 	if state == FollowMerged {
 		word = "merged"
 	}
-	fl.audit(sid, ft.t, ft.repo, ByEngine, ResultDone, randomHex(16), "pull request #"+strconv.Itoa(number)+" was "+word+" on the git host, so the engine marked the session done and stopped following it: "+url)
+	fl.audit(sid, ft.t, ft.repo, number, ByEngine, ResultDone, randomHex(16), "pull request #"+strconv.Itoa(number)+" was "+word+" on the git host, so the engine marked the session done and stopped following it: "+url)
 	fl.cfg.Note(sid, "Pull request #"+strconv.Itoa(number)+" for "+ft.t.Branch+" was "+word+" on the git host, so Software Factory stopped following it.")
 	fl.cfg.Logger.Info("pull follow", "event", "done", "state", state)
 }
@@ -920,16 +920,16 @@ func (fl *Follows) save() {
 	}
 }
 
-func (fl *Follows) audit(sid string, t PushTarget, repo ForgeRepo, by, result, request, reason string) {
-	fl.auditKind(AuditPRFollow, sid, t, repo, by, result, request, reason)
+func (fl *Follows) audit(sid string, t PushTarget, repo ForgeRepo, number int, by, result, request, reason string) {
+	fl.auditKind(AuditPRFollow, sid, t, repo, number, by, result, request, reason)
 }
 
-func (fl *Follows) auditKind(kind, sid string, t PushTarget, repo ForgeRepo, by, result, request, reason string) {
+func (fl *Follows) auditKind(kind, sid string, t PushTarget, repo ForgeRepo, number int, by, result, request, reason string) {
 	if fl.cfg.Audit == nil {
 		return
 	}
 	e := AuditEntry{Time: fl.cfg.Now(), Session: sid, Repository: t.Name, Branch: t.Branch, Remote: repo.Host + "/" + repo.Slug(), By: by, Result: result,
-		Reason: clip(reason, maxForgeReason), Kind: kind, Request: request}
+		Reason: clip(reason, maxForgeReason), Kind: kind, Number: number, Request: request}
 	if err := fl.cfg.Audit.Append(e); err != nil {
 		fl.cfg.Logger.Warn("pull follow", "event", "audit-not-written")
 	}
@@ -987,14 +987,14 @@ func (fl *Follows) send(sid, by string) error {
 		Comments: pending, Dropped: dropped})
 	request := randomHex(16)
 	if !ok {
-		fl.audit(sid, ft.t, ft.repo, by, ResultWithheld, request, "what's new on pull request #"+strconv.Itoa(number)+" held a token-shaped string, so the engine didn't send it")
+		fl.audit(sid, ft.t, ft.repo, number, by, ResultWithheld, request, "what's new on pull request #"+strconv.Itoa(number)+" held a token-shaped string, so the engine didn't send it")
 		return conflict("withheld", "What's new on the pull request holds what looks like a token, so the engine didn't send it to the session. Read it on the git host instead.")
 	}
 	if fl.cfg.Tell == nil {
 		return conflict("no session", "This engine can't send the session a message.")
 	}
 	if err := fl.cfg.Tell(sid, strings.ReplaceAll(text, ft.repo.Token, "[token]")); err != nil {
-		fl.audit(sid, ft.t, ft.repo, by, ResultNotSent, request, "what's new on pull request #"+strconv.Itoa(number)+" couldn't reach the session")
+		fl.audit(sid, ft.t, ft.repo, number, by, ResultNotSent, request, "what's new on pull request #"+strconv.Itoa(number)+" couldn't reach the session")
 		if e, ok := errors.AsType[*Error](err); ok && e.Message != "" {
 			return e
 		}
@@ -1022,7 +1022,7 @@ func (fl *Follows) send(sid, by string) error {
 	if checksNew {
 		what += " and the failed CI results of commit " + shortSHA(head)
 	}
-	fl.audit(sid, ft.t, ft.repo, by, ResultSent, request, "sent "+what+" from pull request #"+strconv.Itoa(number)+" to the session")
+	fl.audit(sid, ft.t, ft.repo, number, by, ResultSent, request, "sent "+what+" from pull request #"+strconv.Itoa(number)+" to the session")
 	fl.cfg.Logger.Info("pull follow", "event", "sent", "by", by, "comments", len(pending), "checks", checksNew)
 	return nil
 }

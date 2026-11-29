@@ -56,6 +56,16 @@ type hostCreateJSON struct {
 	IpcMode        string            `json:"IpcMode"`
 	ShmSize        int64             `json:"ShmSize"`
 	GroupAdd       []string          `json:"GroupAdd,omitempty"`
+	CapAdd         []string          `json:"CapAdd,omitempty"`
+	Devices        []deviceJSON      `json:"Devices,omitempty"`
+	MaskedPaths    []string          `json:"MaskedPaths,omitzero"`
+	ReadonlyPaths  []string          `json:"ReadonlyPaths,omitzero"`
+}
+
+type deviceJSON struct {
+	PathOnHost        string `json:"PathOnHost"`
+	PathInContainer   string `json:"PathInContainer"`
+	CgroupPermissions string `json:"CgroupPermissions"`
 }
 
 type endpointCreateJSON struct {

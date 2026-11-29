@@ -103,6 +103,10 @@ func linksOnly(c push.Commit) push.Commit {
 }
 
 func (r *repo) tree(sha string) ([]entry, error) {
+	if list, ok := r.trees.cached(sha); ok {
+		return list, nil
+	}
+	before := r.store.work
 	o, err := r.store.read(sha)
 	if err != nil {
 		return nil, err
@@ -110,7 +114,14 @@ func (r *repo) tree(sha string) ([]entry, error) {
 	if o.kind != kindTree {
 		return nil, fmt.Errorf("%w: %s is a %s, not a tree", push.ErrCorrupt, sha, o.kind)
 	}
-	return parseTree(sha, o.data)
+	list, err := parseTree(sha, o.data)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.trees.keep(sha, list, r.store.work-before); err != nil {
+		return nil, err
+	}
+	return list, nil
 }
 
 func parseTree(sha string, d []byte) ([]entry, error) {

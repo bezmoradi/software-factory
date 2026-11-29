@@ -11,6 +11,7 @@ import { outcome } from './toasts.ts'
 import './caps.ts'
 import { codeBlock } from './code-block.ts'
 import { openCommandOutput } from './command-output.ts'
+import { CHEAP_EVERY_MS, whileOpen, type WhileOpen } from '../lib/refresh.ts'
 
 export interface AgentModel {
   id: string
@@ -49,6 +50,7 @@ interface WorkView {
   check: CommandRun | null
   setup: CommandRun | null
   ports: { first: number; last: number; env: boolean } | null
+  docker: { state: string; restarts: number; said: Said } | null
   hasCheck: boolean
   hasSetup: boolean
   canSwitchModel: boolean
@@ -91,6 +93,7 @@ function readView(v: unknown): WorkView | null {
   const text = (x: unknown) => (typeof x === 'string' ? x : '')
   const items = Array.isArray(q.items) ? q.items.filter(isRecord).filter(i => typeof i.id === 'string' && typeof i.text === 'string').map(i => ({ id: i.id as string, text: i.text as string, at: Number(i.at) || 0, up: i.up === true, down: i.down === true, editable: i.editable === true })) : []
   const ports = isRecord(v.ports) && typeof v.ports.first === 'number' && typeof v.ports.last === 'number' ? { first: v.ports.first, last: v.ports.last, env: v.ports.env === true } : null
+  const docker = isRecord(v.docker) && typeof v.docker.state === 'string' ? { state: v.docker.state, restarts: Number(v.docker.restarts) || 0, said: saidOf(v.docker.said, v.docker.state) } : null
   return {
     agent: text(v.agent),
     model: { start: text(m.start), startEffort: text(m.startEffort), model: text(m.model), effort: text(m.effort), now: text(m.now), nowEffort: text(m.nowEffort), from: text(m.from), offered: modelsOf(m.offered), efforts: strings(m.efforts) },
@@ -98,6 +101,7 @@ function readView(v: unknown): WorkView | null {
     check: readRun(v.check),
     setup: readRun(v.setup),
     ports,
+    docker,
     hasCheck: v.hasCheck === true,
     hasSetup: v.hasSetup === true,
     canSwitchModel: v.canSwitchModel === true,
@@ -160,6 +164,7 @@ class SfSessionWork extends HTMLElement {
   #caps = el('sf-session-limits')
   #lock: LockRead | null = null
   #lockLoading = 0
+  #poll: WhileOpen | null = null
 
   constructor() {
     super()
@@ -179,6 +184,32 @@ class SfSessionWork extends HTMLElement {
       labelError(input, '')
     })
     this.#caps.caps = true
+  }
+
+  connectedCallback() {
+    this.#poll?.stop()
+    this.#poll = whileOpen({
+      root: this,
+      everyMs: CHEAP_EVERY_MS,
+      open: () => this.checkVisibility() && !!this.#view?.docker,
+      hold: () => this.#busy || !!this.#editing || !!this.#add.value,
+      read: async () => {
+        const sid = this.#target?.sid ?? ''
+        return { sid, answer: sid ? await request('/api/session-work', { op: 'read', sid }) : null }
+      },
+      show: ({ sid, answer }) => {
+        const v = answer?.ok ? readView(answer.body) : null
+        if (!v || sid !== this.#target?.sid) return
+        this.#view = v
+        this.#paint()
+      },
+      same: ({ sid, answer }) => JSON.stringify([sid, answer?.ok ? answer.body : null]),
+    })
+  }
+
+  disconnectedCallback() {
+    this.#poll?.stop()
+    this.#poll = null
   }
 
   set view(value: SessionWorkTarget | null) {
@@ -496,6 +527,7 @@ class SfSessionWork extends HTMLElement {
     const off = t.disabled || this.#busy
     const parts: HTMLElement[] = [...(t.reason ? [el('p', 'small muted', t.reason)] : []), ...this.#modelPart(v, off), ...this.#queuePart(v, off), ...this.#runPart(v.setup, 'Setup', v.hasSetup), ...this.#runPart(v.check, 'Check', v.hasCheck), this.#caps]
     if (v.ports) parts.push(sectionHead('Ports', 'ports'), el('p', 'small', `This session's ports: ${v.ports.first} to ${v.ports.last}. Its start note names them${v.ports.env ? ', and PORT and SF_PORT_BASE in its shell hold the first one' : ''}.`))
+    if (v.docker) parts.push(sectionHead('Docker', 'docker'), el('p', `small ${v.docker.said.tone}`, visible(v.docker.said.label)), el('p', 'small muted', 'This session\'s container was started with a Docker daemon of its own, which the agent controls. An app the agent publishes on one of this session\'s ports shows in the preview; no other published port does.'))
     parts.push(...this.#lockPart(off))
     if (this.#lock?.typeChange) parts.push(el('h3', 'label', 'The change and its work type'), ...typeChangeParts(this.#lock.typeChange))
     parts.push(this.#status)
