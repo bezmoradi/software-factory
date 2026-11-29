@@ -351,10 +351,12 @@ func scanPushed(set PushedSet, specs bool) scanned {
 			out.flags = append(out.flags, Flag{Commit: c.SHA, Field: f.field, Kind: kind, Why: flagWhy[kind], Versions: []string{c.SHA}})
 		}
 	}
-	out.lfs = workflow.LFSPaths(set.Attributes, filtered(set.Files))
+	lfs := workflow.NewLFSCheck()
+	out.lfs = lfs.Paths(set.Attributes, filtered(set.Files))
 	for _, c := range set.Earlier {
-		out.lfs = append(out.lfs, workflow.LFSPaths(c.Attributes, filtered(c.Files))...)
+		out.lfs = append(out.lfs, lfs.Paths(c.Attributes, filtered(c.Files))...)
 	}
+	out.lfsCut = out.lfsCut || lfs.Cut
 	slices.Sort(out.lfs)
 	out.lfs = slices.Compact(out.lfs)
 	out.paths = paths

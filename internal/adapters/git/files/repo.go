@@ -30,6 +30,7 @@ type repo struct {
 	store     *store
 	pathBytes int64
 	heldBytes int64
+	trees     *scanTrees
 }
 
 func openRegular(root *os.Root, rel string, limit int64) (*os.File, int64, error) {

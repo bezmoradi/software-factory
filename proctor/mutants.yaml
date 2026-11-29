@@ -1220,7 +1220,7 @@
   title: "The LFS check reads only the head commit's .gitattributes again, so a file an earlier pushed commit's .gitattributes gave to Git LFS, which the head's no longer names, is pushed, so GATE-079's /api/gate lists nothing under lfs and no refusal (REQ-36)"
   edits:
     - file: "internal/core/session/flag.go"
-      find: "\tfor _, c := range set.Earlier {\n\t\tout.lfs = append(out.lfs, workflow.LFSPaths(c.Attributes, filtered(c.Files))...)\n\t}\n"
+      find: "\tfor _, c := range set.Earlier {\n\t\tout.lfs = append(out.lfs, lfs.Paths(c.Attributes, filtered(c.Files))...)\n\t}\n"
       replace: ""
 - id: CORE-063
   title: "Past the newest 500 review records the engine keeps only the 500 newest blocks nobody overrode again, so an older block is forgotten and a session at its commit can pass (REQ-35, checked by hand in gate-hand-checks.md)"
@@ -1246,6 +1246,24 @@
     - file: "internal/adapters/git/files/pushed.go"
       find: "\te.left -= cost\n"
       replace: ""
+- id: CORE-067
+  title: "The Git LFS check reads the head commit's .gitattributes with no 8 MiB bound in all again, so .gitattributes of up to 1 MiB in many folders take the engine's memory up with folders times their size, and a push whose head holds more than 8 MiB of them isn't held (REQ-41, checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/adapters/git/files/pushed.go"
+      find: "attrs := attributeReader{r: r, data: map[string][]byte{}, left: maxHeadAttrRead}"
+      replace: "attrs := attributeReader{r: r, data: map[string][]byte{}, left: 1 << 62}"
+- id: CORE-068
+  title: "The Git LFS check no longer counts the work of matching the pushed files against the .gitattributes lines, so thousands of patterns and thousands of files keep the push gate's scan, which every session's gate waits for, busy for minutes, and the push isn't held (checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/workflow/lfs.go"
+      find: "\tc.left -= n\n"
+      replace: ""
+- id: CORE-069
+  title: "A push gate scan that fails isn't kept, so every gate view of the same head runs it again while every session's gate waits for it (checked by hand in gate-hand-checks.md)"
+  edits:
+    - file: "internal/core/session/work.go"
+      find: "\t\tif ctx.Err() != nil {\n\t\t\treturn out\n\t\t}\n"
+      replace: "\t\treturn out\n"
 - id: CORE-030
   title: "A reply whose pass line isn't its last line counts as a pass again, so REV-001's LATE-PASS reply, which concludes that changes are required, passes"
   edits:

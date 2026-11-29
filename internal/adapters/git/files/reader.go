@@ -124,10 +124,25 @@ func (d *differ) entries(sha string) (map[string]entry, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	if d.r.trees != nil {
+		m, err := d.compared(sha, list)
+		if err != nil {
+			release()
+			return nil, nil, err
+		}
+		return m, release, nil
+	}
 	for _, e := range list {
 		m[e.name] = e
 	}
 	return m, release, nil
+}
+
+func (d *differ) compared(sha string, list []entry) (map[string]entry, error) {
+	if err := d.r.trees.spend(len(list)); err != nil {
+		return nil, err
+	}
+	return d.r.trees.names(sha, list)
 }
 
 func (d *differ) trees(a, b, prefix string, depth int) error {

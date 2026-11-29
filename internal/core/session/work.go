@@ -1705,11 +1705,15 @@ func (w *Work) scanOf(ctx context.Context, repo, base, head string, reviewed []s
 		return c
 	}
 	set, err := w.cfg.Contents.Pushed(ctx, repo, base, head, reviewed, FlagBudget)
+	out := scanned{failed: true}
 	if err != nil {
 		w.cfg.Logger.Warn("flag scan", "event", "unreadable")
-		return scanned{failed: true}
+		if ctx.Err() != nil {
+			return out
+		}
+	} else {
+		out = scanPushed(set, specs)
 	}
-	out := scanPushed(set, specs)
 	w.scans[key] = out
 	w.scanKeys = append(w.scanKeys, key)
 	if len(w.scanKeys) > keptScans {

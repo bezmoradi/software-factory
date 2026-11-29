@@ -49,7 +49,7 @@ func Items(p Progress) ([]string, bool) {
 		say("a check of this branch's files for secrets, which the gate couldn't finish, so the developer has to check them and allow the push")
 	}
 	if !p.LFSRead {
-		say("a check of this branch's files for Git LFS, which the gate couldn't finish: the .gitattributes files it would read, or the files that earlier commits add under .gitattributes other than the head commit's, are more than it reads, so the developer has to check that the push carries no file a .gitattributes gives to Git LFS and allow the push")
+		say("a check of this branch's files for Git LFS, which the gate couldn't finish: the .gitattributes files it would read, or the files that earlier commits add under .gitattributes other than the head commit's, are more than it reads, or matching the pushed files against their lines takes more than it does, so the developer has to check that the push carries no file a .gitattributes gives to Git LFS and allow the push")
 	}
 	for _, f := range p.Flagged {
 		switch {

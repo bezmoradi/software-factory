@@ -27,6 +27,7 @@ var _ session.PushContents = Reader{}
 
 func (Reader) Pushed(ctx context.Context, repoPath, base, head string, reviewed []string, budget int64) (session.PushedSet, error) {
 	return with(repoPath, func(r *repo) (session.PushedSet, error) {
+		r.trees = newScanTrees()
 		out := session.PushedSet{Complete: true, Attributes: map[string][]byte{}}
 		commits, err := newCommits(ctx, r, head, base)
 		if err != nil {
@@ -69,7 +70,7 @@ func (Reader) Pushed(ctx context.Context, repoPath, base, head string, reviewed 
 			out.Commits = append(out.Commits, pc)
 		}
 		for _, c := range commits {
-			found, err := introduced(r, c)
+			found, err := introduced(ctx, r, c)
 			if err != nil {
 				return out, err
 			}
@@ -238,7 +239,7 @@ func attributeFiles(r *repo, tree string, dirs []string) (map[string]string, err
 		if d != "" {
 			name = d + "/" + name
 		}
-		e, err := lookup(r.tree, tree, name)
+		e, err := r.trees.find(r, tree, name)
 		if err != nil {
 			return nil, err
 		}
@@ -282,7 +283,7 @@ func (a *attributeReader) read(shas map[string]string, cut *bool) (map[string][]
 
 func heldIn(r *repo, trees []string, ch push.Change) (bool, error) {
 	for _, tree := range trees {
-		at, err := lookup(r.tree, tree, ch.Path)
+		at, err := r.trees.find(r, tree, ch.Path)
 		if err != nil {
 			return false, err
 		}
@@ -322,7 +323,9 @@ func newCommits(ctx context.Context, r *repo, head, base string) ([]push.Commit,
 	return out, nil
 }
 
-func introduced(r *repo, c push.Commit) ([]push.Change, error) {
+type pathSHA struct{ path, sha string }
+
+func introduced(ctx context.Context, r *repo, c push.Commit) ([]push.Change, error) {
 	parents := c.Parents
 	if len(parents) == 0 {
 		parents = []string{""}
@@ -331,14 +334,17 @@ func introduced(r *repo, c push.Commit) ([]push.Change, error) {
 	for i, p := range parents {
 		left := ""
 		if p != "" {
-			pc, err := r.commit(p)
+			tree, err := r.trees.parentTree(r, p)
 			if err != nil {
 				return nil, err
 			}
-			left = pc.Tree
+			left = tree
 		}
-		d := differ{r: r}
+		d := differ{ctx: ctx, r: r}
 		if err := d.trees(left, c.Tree, "", 0); err != nil {
+			return nil, err
+		}
+		if err := r.trees.spend(treeChangeWork * len(d.out)); err != nil {
 			return nil, err
 		}
 		var added []push.Change
@@ -351,9 +357,11 @@ func introduced(r *repo, c push.Commit) ([]push.Change, error) {
 			kept = added
 			continue
 		}
-		kept = slices.DeleteFunc(kept, func(k push.Change) bool {
-			return !slices.ContainsFunc(added, func(a push.Change) bool { return a.Path == k.Path && a.NewSHA == k.NewSHA })
-		})
+		also := make(map[pathSHA]bool, len(added))
+		for _, a := range added {
+			also[pathSHA{a.Path, a.NewSHA}] = true
+		}
+		kept = slices.DeleteFunc(kept, func(k push.Change) bool { return !also[pathSHA{k.Path, k.NewSHA}] })
 	}
 	return kept, nil
 }
