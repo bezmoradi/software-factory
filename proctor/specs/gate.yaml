@@ -99,7 +99,7 @@ scenarios:
             "$.body": { ok: true }
       - id: box-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -119,7 +119,7 @@ scenarios:
             "$.body.entries": { kind: session-stop, by: page, result: stopped, session: "${sid}", branch: "sf/${id}" }
       - id: network-gone
         do: docker.network
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -774,7 +774,7 @@ scenarios:
             "$.body": { ok: true }
       - id: home-gone
         do: docker.volume
-        with: { name: "sf-proctor-home-${box}" }
+        with: { name: "${instance.name}-home-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -807,7 +807,7 @@ scenarios:
       - id: box-gone-fallback
         unless_passed: gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -950,7 +950,7 @@ scenarios:
             "$.body": { ok: true }
       - id: box-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -970,7 +970,7 @@ scenarios:
             "$.body.entries": { kind: session-stop, by: page, result: stopped, session: "${sid}", branch: "sf/${id}" }
       - id: network-gone
         do: docker.network
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -2033,7 +2033,7 @@ scenarios:
             "$.body": { ok: true }
       - id: home-gone
         do: docker.volume
-        with: { name: "sf-proctor-home-${box}" }
+        with: { name: "${instance.name}-home-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -2066,7 +2066,7 @@ scenarios:
       - id: box-gone-fallback
         unless_passed: gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -2221,7 +2221,7 @@ scenarios:
             "$.body": { ok: true }
       - id: box-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -2241,7 +2241,7 @@ scenarios:
             "$.body.entries": { kind: session-stop, by: page, result: stopped, session: "${sid}", branch: "sf/${id}" }
       - id: network-gone
         do: docker.network
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -3472,7 +3472,7 @@ scenarios:
             "$.body": { ok: true }
       - id: home-gone
         do: docker.volume
-        with: { name: "sf-proctor-home-${box}" }
+        with: { name: "${instance.name}-home-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -3505,7 +3505,7 @@ scenarios:
       - id: box-gone-fallback
         unless_passed: gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }

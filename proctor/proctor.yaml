@@ -1,6 +1,16 @@
 version: 2
 project: software-factory
 manifest: manifest.yaml
+requires:
+  proctor: ">=0.6.0"
+  features: [app_logs, app_logs.logfmt, approved_logs, cleanup, cleanup.eventually, cleanup.unless_passed, docker, drivers.restart, environment, environment.name, environment.prepare, exe09.related_guard, exe09.waivers_guard_nothing, exe11.fact_paths, http.body_base64, http.body_fill, http.body_fill_fast, http.cookies, http.destructive, http.reads, http.set_cookies, http.shows, http.stream, http.virtual_hosts, instance.values, invariants, manifest.groups, manifest.place, matchers.differs, matchers.excludes, matchers.matches, matchers.matches_numbers, matchers.overflow, mutants.validate_edits, mutate, mutate.env_file, mutate.scenarios_selection, policy_from, relations, report.always, run.instances, save.capture, save.secret, step.timeout, tables.covers, time14.accumulates, transcripts, waive.rows]
+environment:
+  name: sf-proctor
+  prepare: env/prepare.sh
+  up: env/up.sh
+  down: env/down.sh
+  instances: { max: 3 }
+  parallel_safe: true
 dimensions: dimensions.yaml
 drivers:
   http:
@@ -44,19 +54,19 @@ drivers:
     official: docker
     policy:
       scope:
-        - { label: com.docker.compose.project, value: sf-proctor }
-        - { label: dev.software-factory.stack, value: sf-proctor }
+        - { label: com.docker.compose.project, value: "${instance.name}" }
+        - { label: dev.software-factory.stack, value: "${instance.name}" }
 relations:
   - act: { driver: http, target: /api/wake }
     shows:
-      - { driver: docker, target: "container/sf-proctor-box-{}" }
+      - { driver: docker, target: "container/{}-box-{}" }
   - act: { driver: http, target: /api/verify }
     shows:
-      - { driver: docker, target: "container/sf-proctor-verify-{}" }
+      - { driver: docker, target: "container/{}-verify-{}" }
 invariants:
   - id: no-session-left
     do: docker.volumes
-    with: { labels: { dev.software-factory.stack: sf-proctor }, has_labels: [dev.software-factory.box] }
+    with: { labels: { dev.software-factory.stack: "${instance.name}" }, has_labels: [dev.software-factory.box] }
     eventually: { within: 5s, every: 1s }
     expect:
       equal: { "$.count": 0 }
@@ -86,7 +96,7 @@ mutation:
   mutants: mutants.yaml
   up: env/mutant-up.sh
   down: env/mutant-down.sh
-  binding: /tmp/sf-proctor/binding.yaml
+  binding: "/tmp/${instance.name}/binding.yaml"
 transcripts:
   max_bytes: 524288
   scrub:

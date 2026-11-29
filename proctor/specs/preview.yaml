@@ -152,7 +152,7 @@ scenarios:
             "$.body": { ok: true }
       - id: box-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -239,7 +239,7 @@ scenarios:
       - id: box-gone-fallback
         unless_passed: gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -445,7 +445,7 @@ scenarios:
             "$.body": { ok: true }
       - id: box-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -516,7 +516,7 @@ scenarios:
       - id: box-gone-fallback
         unless_passed: gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -763,7 +763,7 @@ scenarios:
             "$.body": { ok: true }
       - id: box-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -834,7 +834,7 @@ scenarios:
       - id: box-gone-fallback
         unless_passed: gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }

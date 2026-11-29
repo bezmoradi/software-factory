@@ -2,7 +2,7 @@
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
-state=/tmp/sf-proctor
+state=/tmp/${PROCTOR_INSTANCE_NAME:-sf-proctor}
 record=$state/unmutated-images
 mutant=${PROCTOR_MUTANT:-}
 
@@ -15,7 +15,7 @@ fi
 export PATH
 
 code=0
-PROCTOR_SF_STATE=$state sh "$here/down.sh" || code=$?
+PROCTOR_INSTANCE_DIR='' PROCTOR_SF_STATE=$state sh "$here/down.sh" || code=$?
 
 if [ "$mutant" != baseline ]; then
 	if [ ! -s "$record" ]; then

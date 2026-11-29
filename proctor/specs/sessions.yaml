@@ -66,13 +66,13 @@ scenarios:
             "$.body.gate.workType": explore
       - id: helper-image
         do: docker.container
-        with: { name: sf-proctor-helper-1 }
+        with: { name: "${instance.name}-helper-1" }
         expect:
           equal: { "$.found": true }
         save: { helper_image: "$.container.image" }
       - id: box-running
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         expect:
           equal:
             "$.found": true
@@ -94,9 +94,9 @@ scenarios:
             "$.container.nano_cpus": 2000000000
             "$.container.restart_policy": { name: on-failure, maximum_retry_count: 3 }
             "$.container.log_driver": json-file
-            "$.container.network_mode": "sf-proctor-box-${box}"
-            "$.container.networks": [{ name: "sf-proctor-box-${box}", ipv4_address: "10.213.15.244", in_scope: true }]
-            "$.container.extra_hosts": ["egress-agents:10.213.15.243", "egress:10.213.15.243", "engine-agents:10.213.15.242"]
+            "$.container.network_mode": "${instance.name}-box-${box}"
+            "$.container.networks": [{ name: "${instance.name}-box-${box}", ipv4_address: "${page.box_net}.244", in_scope: true }]
+            "$.container.extra_hosts": ["egress-agents:${page.box_net}.243", "egress:${page.box_net}.243", "engine-agents:${page.box_net}.242"]
             "$.container.ipc_mode": private
             "$.container.pid_mode": ""
             "$.container.cgroupns_mode": private
@@ -111,45 +111,45 @@ scenarios:
             "$.container.docker_socket": false
             "$.container.tmpfs": ["/run/sf", "/tmp"]
             "$.container.mounts":
-              - { type: volume, destination: /home/agent, read_only: false, volume: "sf-proctor-home-${box}", subpath: null, source: null }
-              - { type: volume, destination: /opt/software-factory/agents, read_only: true, volume: sf-proctor_agents, subpath: null, source: null }
-              - { type: volume, destination: /t, read_only: false, volume: sf-proctor_workspace, subpath: "s/${box}/scratch", source: null }
-              - { type: volume, destination: "/uploads/${box}", read_only: true, volume: sf-proctor_uploads, subpath: "${box}", source: null }
-              - { type: volume, destination: /workspace/refs, read_only: true, volume: sf-proctor_workspace, subpath: "r/${box}", source: null }
-              - { type: volume, destination: "/workspace/s/${box}", read_only: false, volume: sf-proctor_workspace, subpath: "s/${box}", source: null }
+              - { type: volume, destination: /home/agent, read_only: false, volume: "${instance.name}-home-${box}", subpath: null, source: null }
+              - { type: volume, destination: /opt/software-factory/agents, read_only: true, volume: "${instance.name}_agents", subpath: null, source: null }
+              - { type: volume, destination: /t, read_only: false, volume: "${instance.name}_workspace", subpath: "s/${box}/scratch", source: null }
+              - { type: volume, destination: "/uploads/${box}", read_only: true, volume: "${instance.name}_uploads", subpath: "${box}", source: null }
+              - { type: volume, destination: /workspace/refs, read_only: true, volume: "${instance.name}_workspace", subpath: "r/${box}", source: null }
+              - { type: volume, destination: "/workspace/s/${box}", read_only: false, volume: "${instance.name}_workspace", subpath: "s/${box}", source: null }
           length: { "$.container.labels": 6 }
           any:
-            "$.container.labels": [{ key: dev.software-factory.stack, value: sf-proctor }, { key: dev.software-factory.box, value: "${box}" }, { key: com.docker.compose.project, value: "" }, { key: com.docker.compose.service, value: "" }, { key: com.docker.compose.version, value: "" }]
+            "$.container.labels": [{ key: dev.software-factory.stack, value: "${instance.name}" }, { key: dev.software-factory.box, value: "${box}" }, { key: com.docker.compose.project, value: "" }, { key: com.docker.compose.service, value: "" }, { key: com.docker.compose.version, value: "" }]
           count:
             "$.container.labels": { where: { key: dev.software-factory.recipe }, is: 1 }
       - id: box-network
         do: docker.network
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         expect:
           equal:
             "$.found": true
             "$.network.driver": bridge
             "$.network.internal": true
             "$.network.enable_ipv6": false
-            "$.network.ipam[0].subnet": "10.213.15.240/28"
+            "$.network.ipam[0].subnet": "${page.box_net}.240/28"
             "$.network.members":
-              - { name: "sf-proctor-box-${box}", ipv4_address: "10.213.15.244", in_scope: true }
-              - { name: sf-proctor-egress-1, ipv4_address: "10.213.15.243", in_scope: true }
-              - { name: sf-proctor-engine-1, ipv4_address: "10.213.15.242", in_scope: true }
+              - { name: "${instance.name}-box-${box}", ipv4_address: "${page.box_net}.244", in_scope: true }
+              - { name: "${instance.name}-egress-1", ipv4_address: "${page.box_net}.243", in_scope: true }
+              - { name: "${instance.name}-engine-1", ipv4_address: "${page.box_net}.242", in_scope: true }
           length: { "$.network.ipam": 1 }
           any:
             "$.network.options": { key: com.docker.network.bridge.gateway_mode_ipv4, value: isolated }
-            "$.network.labels": [{ key: dev.software-factory.stack, value: sf-proctor }, { key: dev.software-factory.box, value: "${box}" }]
+            "$.network.labels": [{ key: dev.software-factory.stack, value: "${instance.name}" }, { key: dev.software-factory.box, value: "${box}" }]
           none:
             "$.network.labels": { key: dev.software-factory.recipe }
       - id: box-home
         do: docker.volume
-        with: { name: "sf-proctor-home-${box}" }
+        with: { name: "${instance.name}-home-${box}" }
         expect:
           equal:
             "$.found": true
             "$.volume.driver": local
-            "$.volume.labels": [{ key: dev.software-factory.box, value: "${box}" }, { key: dev.software-factory.stack, value: sf-proctor }]
+            "$.volume.labels": [{ key: dev.software-factory.box, value: "${box}" }, { key: dev.software-factory.stack, value: "${instance.name}" }]
             "$.volume.type_option": ""
             "$.volume.option_keys": []
       - id: gate
@@ -376,7 +376,7 @@ scenarios:
             "$.body": { error: running, message: "Stop the session before deleting it.", offer: null }
       - id: box-still-running
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         expect:
           equal:
             "$.found": true
@@ -494,7 +494,7 @@ scenarios:
             "$.body": { ok: true }
       - id: box-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -514,12 +514,12 @@ scenarios:
             "$.body.entries": { kind: session-stop, by: page, result: stopped, session: "${sid}", branch: "sf/${id}" }
       - id: network-gone
         do: docker.network
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         expect:
           equal: { "$.found": false }
       - id: home-kept
         do: docker.volume
-        with: { name: "sf-proctor-home-${box}" }
+        with: { name: "${instance.name}-home-${box}" }
         expect:
           equal: { "$.found": true }
       - id: remove-dirty
@@ -538,12 +538,12 @@ scenarios:
           present: ["$.body.message"]
       - id: woken-then-stopped
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         expect:
           equal: { "$.found": false }
       - id: home-kept-dirty
         do: docker.volume
-        with: { name: "sf-proctor-home-${box}" }
+        with: { name: "${instance.name}-home-${box}" }
         expect:
           equal: { "$.found": true }
       - id: not-yet-removed
@@ -572,7 +572,7 @@ scenarios:
             "$.body": { error: offer, message: "That choice is no longer the one offered. Try Delete again.", offer: null }
       - id: home-kept-stale
         do: docker.volume
-        with: { name: "sf-proctor-home-${box}" }
+        with: { name: "${instance.name}-home-${box}" }
         expect:
           equal: { "$.found": true }
       - id: still-not-removed
@@ -601,7 +601,7 @@ scenarios:
             "$.body": { ok: true }
       - id: woken-after-offer
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal:
@@ -621,7 +621,7 @@ scenarios:
             "$.body": { ok: true }
       - id: box-gone-after-wake
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -653,7 +653,7 @@ scenarios:
             "$.body": { error: offer, message: "That choice is no longer the one offered. Try Delete again.", offer: null }
       - id: home-kept-after-wake
         do: docker.volume
-        with: { name: "sf-proctor-home-${box}" }
+        with: { name: "${instance.name}-home-${box}" }
         expect:
           equal: { "$.found": true }
       - id: not-removed-after-wake
@@ -708,18 +708,18 @@ scenarios:
             "$.body": { ok: true }
       - id: home-gone
         do: docker.volume
-        with: { name: "sf-proctor-home-${box}" }
+        with: { name: "${instance.name}-home-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
       - id: box-not-woken
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         expect:
           equal: { "$.found": false }
       - id: network-removed
         do: docker.network
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         expect:
           equal: { "$.found": false }
       - id: gone
@@ -751,7 +751,7 @@ scenarios:
       - id: box-gone-fallback
         unless_passed: gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -1192,7 +1192,7 @@ scenarios:
             "$.body": { ok: true }
       - id: box-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -1224,13 +1224,13 @@ scenarios:
             "$.body": { ok: true }
       - id: home-gone
         do: docker.volume
-        with: { name: "sf-proctor-home-${box}" }
+        with: { name: "${instance.name}-home-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
       - id: network-removed
         do: docker.network
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         expect:
           equal: { "$.found": false }
       - id: gone
@@ -1262,7 +1262,7 @@ scenarios:
       - id: box-gone-fallback
         unless_passed: gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -1472,7 +1472,7 @@ scenarios:
             "$.body.entries": { kind: session-stop, by: engine, result: stopped, session: "${sid}", branch: "sf/${id}", reason: "the session reached its disk cap of 1 GiB and the engine couldn't send the agent an interrupt (read-only)" }
       - id: box-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -1542,7 +1542,7 @@ scenarios:
       - id: box-gone-fallback
         unless_passed: gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -1687,7 +1687,7 @@ scenarios:
             "$.body": { ok: true }
       - id: box-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -1716,7 +1716,7 @@ scenarios:
         save: { digest: "$.body.needs.home.digest" }
       - id: waits
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         expect:
           equal:
             "$.found": true
@@ -1738,7 +1738,7 @@ scenarios:
             "$.body.needs.home.changed": ["~/.claude/plugins/p/: plugin.json (new)", "~/.claude/settings.json (new)", "~/.claude/agents/proctor-${run.id}.md (new)"]
       - id: still-waits
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         expect:
           equal:
             "$.found": true
@@ -1757,7 +1757,7 @@ scenarios:
             "$.body": { ok: true }
       - id: refused-box-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -1790,7 +1790,7 @@ scenarios:
             "$.body": { error: "not asking", message: "This session's wake isn't waiting for an answer about the agent's settings." }
       - id: not-woken
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         expect:
           equal: { "$.found": false }
       - id: asks-again
@@ -1809,7 +1809,7 @@ scenarios:
             "$.body.needs.home.changed": ["~/.claude/plugins/p/: plugin.json (new)", "~/.claude/settings.json (new)", "~/.claude/agents/proctor-${run.id}.md (new)"]
       - id: waits-again
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         expect:
           equal:
             "$.found": true
@@ -1828,7 +1828,7 @@ scenarios:
             "$.body": { ok: true }
       - id: woken
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         expect:
           equal:
             "$.found": true
@@ -1885,7 +1885,7 @@ scenarios:
             "$.body": { ok: true }
       - id: stopped-past-wake-gap
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         consistently: { for: 6s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -1907,7 +1907,7 @@ scenarios:
         save: { digest2: "$.body.needs.home.digest" }
       - id: waits-for-the-new-file
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         expect:
           equal:
             "$.found": true
@@ -1991,7 +1991,7 @@ scenarios:
             "$.body": { ok: true }
       - id: stopped-past-registration-limit
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         consistently: { for: 61s, every: 2s }
         expect:
           equal: { "$.found": false }
@@ -2009,7 +2009,7 @@ scenarios:
             "$.body": { ok: true }
       - id: running-unasked
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         expect:
           equal:
             "$.found": true
@@ -2044,7 +2044,7 @@ scenarios:
             "$.body.entries": [{ kind: home-settings, by: page, result: refused, session: "${sid}", hash: "${digest}" }, { kind: home-settings, by: page, result: approved, session: "${sid}", hash: "${digest}" }, { kind: home-settings, by: page, result: approved, session: "${sid}", hash: "${digest2}" }, { kind: session-stop, result: stopped, session: "${sid}" }]
       - id: box-gone-last
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -2087,7 +2087,7 @@ scenarios:
             "$.body": { ok: true }
       - id: home-gone
         do: docker.volume
-        with: { name: "sf-proctor-home-${box}" }
+        with: { name: "${instance.name}-home-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -2120,7 +2120,7 @@ scenarios:
       - id: box-gone-fallback
         unless_passed: gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -2225,13 +2225,13 @@ scenarios:
             "$.body.gate.workType": explore
       - id: helper-image
         do: docker.container
-        with: { name: sf-proctor-helper-1 }
+        with: { name: "${instance.name}-helper-1" }
         expect:
           equal: { "$.found": true }
         save: { helper_image: "$.container.image" }
       - id: run-image
         do: docker.container
-        with: { name: sf-proctor-gitserver-1 }
+        with: { name: "${instance.name}-gitserver-1" }
         expect:
           equal: { "$.found": true }
           differs: { "$.container.image": "${helper_image}" }
@@ -2300,7 +2300,7 @@ scenarios:
         save: { run: "$.body.runs[0].id", head: "$.body.head" }
       - id: run-container
         do: docker.container
-        with: { name: "sf-proctor-verify-${run}" }
+        with: { name: "${instance.name}-verify-${run}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal:
@@ -2334,9 +2334,9 @@ scenarios:
             "$.container.docker_socket": false
             "$.container.tmpfs": ["/tmp", "/work"]
             "$.container.mounts":
-              - { type: volume, destination: /in, read_only: true, volume: sf-proctor_verify, subpath: "${run}", source: null }
+              - { type: volume, destination: /in, read_only: true, volume: "${instance.name}_verify", subpath: "${run}", source: null }
           any:
-            "$.container.labels": [{ key: dev.software-factory.stack, value: sf-proctor }, { key: dev.software-factory.verifier, value: "${run}" }, { key: com.docker.compose.project, value: "" }]
+            "$.container.labels": [{ key: dev.software-factory.stack, value: "${instance.name}" }, { key: dev.software-factory.verifier, value: "${run}" }, { key: com.docker.compose.project, value: "" }]
           count:
             "$.container.labels": { where: { key: dev.software-factory.recipe }, is: 1 }
           none:
@@ -2360,7 +2360,7 @@ scenarios:
             "$.body.history[0].text": "Verification run ended [0-9a-f]{7}, by the engine: the check run passed, exit code 0"
       - id: run-container-gone
         do: docker.container
-        with: { name: "sf-proctor-verify-${run}" }
+        with: { name: "${instance.name}-verify-${run}" }
         expect:
           equal: { "$.found": false }
       - id: passed
@@ -2468,7 +2468,7 @@ scenarios:
             "$.body.current.tail": "${run.id}"
       - id: failing-container-gone
         do: docker.container
-        with: { name: "sf-proctor-verify-${failing}" }
+        with: { name: "${instance.name}-verify-${failing}" }
         expect:
           equal: { "$.found": false }
       - id: browser-command
@@ -2540,12 +2540,12 @@ scenarios:
           matches: { "$.body.browser.current.reason": ".*has no browser at /usr/bin/chromium, .*" }
       - id: browser-container-gone
         do: docker.container
-        with: { name: "sf-proctor-verify-${browser_run}" }
+        with: { name: "${instance.name}-verify-${browser_run}" }
         expect:
           equal: { "$.found": false }
       - id: browser-volume-gone
         do: docker.volume
-        with: { name: "sf-proctor-verify-out-${browser_run}" }
+        with: { name: "${instance.name}-verify-out-${browser_run}" }
         expect:
           equal: { "$.found": false }
       - id: clear-commands
@@ -2589,7 +2589,7 @@ scenarios:
             "$.body": { ok: true }
       - id: box-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -2607,7 +2607,7 @@ scenarios:
             "$.body": { ok: true }
       - id: home-gone
         do: docker.volume
-        with: { name: "sf-proctor-home-${box}" }
+        with: { name: "${instance.name}-home-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -2640,7 +2640,7 @@ scenarios:
       - id: box-gone-fallback
         unless_passed: gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -2732,7 +2732,7 @@ scenarios:
             "$.body.gate.workType": explore
       - id: run-image
         do: docker.container
-        with: { name: sf-proctor-gitserver-1 }
+        with: { name: "${instance.name}-gitserver-1" }
         expect:
           equal: { "$.found": true }
           present: ["$.container.image"]
@@ -2798,7 +2798,7 @@ scenarios:
             "$.body.current.tail": "kept ${run.id}"
       - id: failing-container-gone
         do: docker.container
-        with: { name: "sf-proctor-verify-${failing}" }
+        with: { name: "${instance.name}-verify-${failing}" }
         expect:
           equal: { "$.found": false }
       - id: stop
@@ -2815,7 +2815,7 @@ scenarios:
             "$.body": { ok: true }
       - id: box-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -2833,7 +2833,7 @@ scenarios:
             "$.body": { ok: true }
       - id: home-gone
         do: docker.volume
-        with: { name: "sf-proctor-home-${box}" }
+        with: { name: "${instance.name}-home-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -2894,7 +2894,7 @@ scenarios:
             "$.body": { ok: true }
       - id: again-box-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${again_box}" }
+        with: { name: "${instance.name}-box-${again_box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -2959,7 +2959,7 @@ scenarios:
             "$.body": { ok: true }
       - id: again-home-gone
         do: docker.volume
-        with: { name: "sf-proctor-home-${again_box}" }
+        with: { name: "${instance.name}-home-${again_box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -2992,7 +2992,7 @@ scenarios:
       - id: box-gone-fallback
         unless_passed: gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -3039,7 +3039,7 @@ scenarios:
       - id: again-box-gone-fallback
         unless_passed: again-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${again_box}" }
+        with: { name: "${instance.name}-box-${again_box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -3105,7 +3105,7 @@ scenarios:
           matches: { "$.body.head": "[0-9a-f]{40}" }
       - id: helper-image
         do: docker.container
-        with: { name: sf-proctor-helper-1 }
+        with: { name: "${instance.name}-helper-1" }
         expect:
           equal: { "$.found": true }
         save: { helper_image: "$.container.image" }
@@ -3162,7 +3162,7 @@ scenarios:
             "$.body": { error: running, message: "A run of the check on main is running for this project. Wait for it." }
       - id: main-container
         do: docker.container
-        with: { name: "sf-proctor-verify-${run}" }
+        with: { name: "${instance.name}-verify-${run}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal:
@@ -3173,10 +3173,10 @@ scenarios:
             "$.container.network_mode": none
             "$.container.docker_socket": false
             "$.container.mounts":
-              - { type: volume, destination: /in, read_only: true, volume: sf-proctor_verify, subpath: "${run}", source: null }
+              - { type: volume, destination: /in, read_only: true, volume: "${instance.name}_verify", subpath: "${run}", source: null }
       - id: main-container-gone
         do: docker.container
-        with: { name: "sf-proctor-verify-${run}" }
+        with: { name: "${instance.name}-verify-${run}" }
         eventually: { within: 90s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -3427,7 +3427,7 @@ scenarios:
             "$.body": { ok: true }
       - id: box-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -3458,7 +3458,7 @@ scenarios:
             "$.body": { ok: true }
       - id: home-gone
         do: docker.volume
-        with: { name: "sf-proctor-home-${box}" }
+        with: { name: "${instance.name}-home-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -3491,7 +3491,7 @@ scenarios:
       - id: box-gone-fallback
         unless_passed: gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -3751,13 +3751,13 @@ scenarios:
             "$.body.gate.workType": explore
       - id: helper-image
         do: docker.container
-        with: { name: sf-proctor-helper-1 }
+        with: { name: "${instance.name}-helper-1" }
         expect:
           equal: { "$.found": true }
         save: { helper_image: "$.container.image" }
       - id: docker-box
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         expect:
           equal:
             "$.found": true
@@ -3775,9 +3775,9 @@ scenarios:
             "$.container.memory": 2147483648
             "$.container.memory_swap": 2147483648
             "$.container.nano_cpus": 2000000000
-            "$.container.network_mode": "sf-proctor-box-${box}"
-            "$.container.networks": [{ name: "sf-proctor-box-${box}", ipv4_address: "10.213.15.244", in_scope: true }]
-            "$.container.extra_hosts": ["egress-agents:10.213.15.243", "egress:10.213.15.243", "engine-agents:10.213.15.242"]
+            "$.container.network_mode": "${instance.name}-box-${box}"
+            "$.container.networks": [{ name: "${instance.name}-box-${box}", ipv4_address: "${page.box_net}.244", in_scope: true }]
+            "$.container.extra_hosts": ["egress-agents:${page.box_net}.243", "egress:${page.box_net}.243", "engine-agents:${page.box_net}.242"]
             "$.container.ipc_mode": private
             "$.container.pid_mode": ""
             "$.container.cgroupns_mode": private
@@ -3790,30 +3790,30 @@ scenarios:
             "$.container.docker_socket": false
             "$.container.tmpfs": ["/run/sf", "/run/user/10002", "/tmp"]
             "$.container.mounts":
-              - { type: volume, destination: /home/agent, read_only: false, volume: "sf-proctor-home-${box}", subpath: null, source: null }
-              - { type: volume, destination: /home/agent/.local/share/docker, read_only: false, volume: "sf-proctor-docker-${box}", subpath: null, source: null }
-              - { type: volume, destination: /opt/software-factory/agents, read_only: true, volume: sf-proctor_agents, subpath: null, source: null }
-              - { type: volume, destination: /t, read_only: false, volume: sf-proctor_workspace, subpath: "s/${box}/scratch", source: null }
-              - { type: volume, destination: "/uploads/${box}", read_only: true, volume: sf-proctor_uploads, subpath: "${box}", source: null }
-              - { type: volume, destination: /workspace/refs, read_only: true, volume: sf-proctor_workspace, subpath: "r/${box}", source: null }
-              - { type: volume, destination: "/workspace/s/${box}", read_only: false, volume: sf-proctor_workspace, subpath: "s/${box}", source: null }
+              - { type: volume, destination: /home/agent, read_only: false, volume: "${instance.name}-home-${box}", subpath: null, source: null }
+              - { type: volume, destination: /home/agent/.local/share/docker, read_only: false, volume: "${instance.name}-docker-${box}", subpath: null, source: null }
+              - { type: volume, destination: /opt/software-factory/agents, read_only: true, volume: "${instance.name}_agents", subpath: null, source: null }
+              - { type: volume, destination: /t, read_only: false, volume: "${instance.name}_workspace", subpath: "s/${box}/scratch", source: null }
+              - { type: volume, destination: "/uploads/${box}", read_only: true, volume: "${instance.name}_uploads", subpath: "${box}", source: null }
+              - { type: volume, destination: /workspace/refs, read_only: true, volume: "${instance.name}_workspace", subpath: "r/${box}", source: null }
+              - { type: volume, destination: "/workspace/s/${box}", read_only: false, volume: "${instance.name}_workspace", subpath: "s/${box}", source: null }
           length: { "$.container.labels": 7, "$.container.security_opt": 1 }
           matches:
             "$.container.security_opt[0]": 'seccomp=\{"defaultAction":"SCMP_ACT_ERRNO",.+,\{"names":\["clone","clone3","fsconfig","fsmount","fsopen","fspick","mount","mount_setattr","move_mount","open_tree","pivot_root","setdomainname","sethostname","setns","umount2","unshare"\],"action":"SCMP_ACT_ALLOW"\},\{"names":\["add_key","keyctl","request_key"\],"action":"SCMP_ACT_ERRNO","errnoRet":38\}\]\}'
           excludes:
             "$.container.security_opt": ["no-new-privileges", "unconfined"]
           any:
-            "$.container.labels": [{ key: dev.software-factory.stack, value: sf-proctor }, { key: dev.software-factory.box, value: "${box}" }, { key: dev.software-factory.docker, value: "on" }]
+            "$.container.labels": [{ key: dev.software-factory.stack, value: "${instance.name}" }, { key: dev.software-factory.box, value: "${box}" }, { key: dev.software-factory.docker, value: "on" }]
           count:
             "$.container.labels": { where: { key: dev.software-factory.recipe }, is: 1 }
       - id: docker-volume
         do: docker.volume
-        with: { name: "sf-proctor-docker-${box}" }
+        with: { name: "${instance.name}-docker-${box}" }
         expect:
           equal:
             "$.found": true
             "$.volume.driver": local
-            "$.volume.labels": [{ key: dev.software-factory.box, value: "${box}" }, { key: dev.software-factory.stack, value: sf-proctor }]
+            "$.volume.labels": [{ key: dev.software-factory.box, value: "${box}" }, { key: dev.software-factory.stack, value: "${instance.name}" }]
             "$.volume.type_option": ""
             "$.volume.option_keys": []
       - id: docker-shown
@@ -3891,7 +3891,7 @@ scenarios:
             "$.body": { ok: true }
       - id: box-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -3911,7 +3911,7 @@ scenarios:
             "$.body.entries": { kind: session-stop, by: page, result: stopped, session: "${sid}", branch: "sf/${id}" }
       - id: docker-volume-kept
         do: docker.volume
-        with: { name: "sf-proctor-docker-${box}" }
+        with: { name: "${instance.name}-docker-${box}" }
         expect:
           equal: { "$.found": true }
       - id: no-docker-stopped
@@ -3966,18 +3966,18 @@ scenarios:
             "$.body": { ok: true }
       - id: docker-volume-gone
         do: docker.volume
-        with: { name: "sf-proctor-docker-${box}" }
+        with: { name: "${instance.name}-docker-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
       - id: home-gone
         do: docker.volume
-        with: { name: "sf-proctor-home-${box}" }
+        with: { name: "${instance.name}-home-${box}" }
         expect:
           equal: { "$.found": false }
       - id: box-not-woken
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         expect:
           equal: { "$.found": false }
       - id: gone
@@ -4046,7 +4046,7 @@ scenarios:
       - id: box-gone-fallback
         unless_passed: gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -4224,7 +4224,7 @@ scenarios:
             "$.body.gate.workType": explore
       - id: docker-box
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         expect:
           equal:
             "$.found": true
@@ -4237,7 +4237,7 @@ scenarios:
             "$.container.security_opt[0]": 'seccomp=\{"defaultAction":"SCMP_ACT_ERRNO",.+,\{"names":\["clone","clone3","fsconfig","fsmount","fsopen","fspick","mount","mount_setattr","move_mount","open_tree","pivot_root","setdomainname","sethostname","setns","umount2","unshare"\],"action":"SCMP_ACT_ALLOW"\},\{"names":\["add_key","keyctl","request_key"\],"action":"SCMP_ACT_ERRNO","errnoRet":38\}\]\}'
           any:
             "$.container.labels": { key: dev.software-factory.docker, value: "on" }
-            "$.container.mounts": { type: volume, destination: /home/agent/.local/share/docker, read_only: false, volume: "sf-proctor-docker-${box}" }
+            "$.container.mounts": { type: volume, destination: /home/agent/.local/share/docker, read_only: false, volume: "${instance.name}-docker-${box}" }
       - id: stop
         do: http.request
         identity: page
@@ -4252,7 +4252,7 @@ scenarios:
             "$.body": { ok: true }
       - id: box-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -4272,7 +4272,7 @@ scenarios:
             "$.body.entries": { kind: session-stop, by: page, result: stopped, session: "${sid}", branch: "sf/${id}" }
       - id: docker-volume-kept
         do: docker.volume
-        with: { name: "sf-proctor-docker-${box}" }
+        with: { name: "${instance.name}-docker-${box}" }
         expect:
           equal: { "$.found": true }
       - id: off
@@ -4336,7 +4336,7 @@ scenarios:
             "$.body": { ok: true }
       - id: ordinary-box
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal:
@@ -4349,12 +4349,12 @@ scenarios:
             "$.container.devices": 0
             "$.container.tmpfs": ["/run/sf", "/tmp"]
             "$.container.mounts":
-              - { type: volume, destination: /home/agent, read_only: false, volume: "sf-proctor-home-${box}", subpath: null, source: null }
-              - { type: volume, destination: /opt/software-factory/agents, read_only: true, volume: sf-proctor_agents, subpath: null, source: null }
-              - { type: volume, destination: /t, read_only: false, volume: sf-proctor_workspace, subpath: "s/${box}/scratch", source: null }
-              - { type: volume, destination: "/uploads/${box}", read_only: true, volume: sf-proctor_uploads, subpath: "${box}", source: null }
-              - { type: volume, destination: /workspace/refs, read_only: true, volume: sf-proctor_workspace, subpath: "r/${box}", source: null }
-              - { type: volume, destination: "/workspace/s/${box}", read_only: false, volume: sf-proctor_workspace, subpath: "s/${box}", source: null }
+              - { type: volume, destination: /home/agent, read_only: false, volume: "${instance.name}-home-${box}", subpath: null, source: null }
+              - { type: volume, destination: /opt/software-factory/agents, read_only: true, volume: "${instance.name}_agents", subpath: null, source: null }
+              - { type: volume, destination: /t, read_only: false, volume: "${instance.name}_workspace", subpath: "s/${box}/scratch", source: null }
+              - { type: volume, destination: "/uploads/${box}", read_only: true, volume: "${instance.name}_uploads", subpath: "${box}", source: null }
+              - { type: volume, destination: /workspace/refs, read_only: true, volume: "${instance.name}_workspace", subpath: "r/${box}", source: null }
+              - { type: volume, destination: "/workspace/s/${box}", read_only: false, volume: "${instance.name}_workspace", subpath: "s/${box}", source: null }
           length: { "$.container.labels": 6 }
           none:
             "$.container.labels": { key: dev.software-factory.docker }
@@ -4420,7 +4420,7 @@ scenarios:
             "$.body": { ok: true }
       - id: ordinary-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -4485,7 +4485,7 @@ scenarios:
             "$.body": { ok: true }
       - id: docker-box-again
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal:
@@ -4500,7 +4500,7 @@ scenarios:
             "$.container.security_opt[0]": 'seccomp=\{"defaultAction":"SCMP_ACT_ERRNO",.+,\{"names":\["clone","clone3","fsconfig","fsmount","fsopen","fspick","mount","mount_setattr","move_mount","open_tree","pivot_root","setdomainname","sethostname","setns","umount2","unshare"\],"action":"SCMP_ACT_ALLOW"\},\{"names":\["add_key","keyctl","request_key"\],"action":"SCMP_ACT_ERRNO","errnoRet":38\}\]\}'
           any:
             "$.container.labels": { key: dev.software-factory.docker, value: "on" }
-            "$.container.mounts": { type: volume, destination: /home/agent/.local/share/docker, read_only: false, volume: "sf-proctor-docker-${box}" }
+            "$.container.mounts": { type: volume, destination: /home/agent/.local/share/docker, read_only: false, volume: "${instance.name}-docker-${box}" }
       - id: ask-docker
         do: http.request
         identity: page
@@ -4576,7 +4576,7 @@ scenarios:
             "$.body": { ok: true }
       - id: docker-gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -4619,7 +4619,7 @@ scenarios:
             "$.body": { ok: true }
       - id: docker-volume-gone
         do: docker.volume
-        with: { name: "sf-proctor-docker-${box}" }
+        with: { name: "${instance.name}-docker-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
@@ -4701,7 +4701,7 @@ scenarios:
       - id: box-gone-fallback
         unless_passed: gone
         do: docker.container
-        with: { name: "sf-proctor-box-${box}" }
+        with: { name: "${instance.name}-box-${box}" }
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }

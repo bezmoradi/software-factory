@@ -2,7 +2,7 @@
 set -eu
 umask 077
 
-state=/tmp/sf-proctor
+state=/tmp/${PROCTOR_INSTANCE_NAME:-sf-proctor}
 record=$state/unmutated-images
 copy=${1:-}
 mutant=${PROCTOR_MUTANT:-}
@@ -38,7 +38,7 @@ else
 fi
 
 say "building and starting the copy at $copy"
-PROCTOR_SF_STATE=$state PROCTOR_SF_CHECKOUT=$copy PROCTOR_SF_AUTHORITATIVE=0 sh "$copy/proctor/env/up.sh"
+PROCTOR_INSTANCE_DIR='' PROCTOR_SF_STATE=$state PROCTOR_SF_CHECKOUT=$copy PROCTOR_SF_AUTHORITATIVE=0 sh "$copy/proctor/env/up.sh"
 
 sed -n "s/^export \([A-Z][A-Z0-9_]*\)='\([^']*\)'\$/\1=\2/p" "$state/proctor.env" >"$env_file"
 want=$(grep -c . "$state/proctor.env" || true)
