@@ -1,9 +1,69 @@
-version: 2
 project: software-factory
-manifest: manifest.yaml
 requires:
-  proctor: ">=0.7.0"
-  features: [app_logs, app_logs.logfmt, approved_logs, cleanup, cleanup.eventually, cleanup.unless_passed, docker, drivers.restart, environment, environment.name, environment.prepare, exe09.related_guard, exe09.waivers_guard_nothing, exe11.fact_paths, http.body_base64, http.body_fill, http.body_fill_fast, http.cookies, http.destructive, http.reads, http.set_cookies, http.shows, http.stream, http.virtual_hosts, instance.values, invariants, manifest.groups, manifest.place, matchers.differs, matchers.excludes, matchers.matches, matchers.matches_numbers, matchers.overflow, mutants.validate_edits, mutate, mutate.env_file, mutate.scenarios_selection, policy_from, relations, report.always, run.instances, save.capture, save.secret, step.timeout, tables.covers, time14.accumulates, transcripts, waive.rows]
+  proctor: "0.8"
+  features:
+    - app_logs
+    - app_logs.logfmt
+    - approved_logs
+    - cleanup
+    - cleanup.eventually
+    - cleanup.unless_passed
+    - docker
+    - drivers.restart
+    - env.commands
+    - env.json
+    - environment
+    - environment.name
+    - environment.prepare
+    - exe07.tied_reads
+    - exe09.related_guard
+    - exe09.waivers_guard_nothing
+    - exe11.fact_paths
+    - fix05.positive_claims
+    - http.body_base64
+    - http.body_fill
+    - http.body_fill_fast
+    - http.cookies
+    - http.destructive
+    - http.reads
+    - http.set_cookies
+    - http.shows
+    - http.stream
+    - http.virtual_hosts
+    - instance.values
+    - invariants
+    - manifest.groups
+    - manifest.place
+    - matchers.differs
+    - matchers.excludes
+    - matchers.excludes_lists
+    - matchers.matches
+    - matchers.matches_numbers
+    - matchers.overflow
+    - mutants.validate_edits
+    - mutate
+    - mutate.env_file
+    - mutate.environment
+    - mutate.selection
+    - paths.filters
+    - policy_from
+    - redaction.everywhere
+    - relations
+    - report.always
+    - run.env_file_authoritative
+    - run.instances
+    - run.reuse_instance
+    - save.capture
+    - save.secret
+    - save.secret_on_failure
+    - step.timeout
+    - tables.covers
+    - time14.accumulates
+    - transcripts
+    - waive.rows
+    - waive.state_check
+manifest: manifest.yaml
+protected_owners: ["@bezmoradi"]
 environment:
   name: sf-proctor
   prepare: env/prepare.sh
@@ -94,9 +154,6 @@ app_logs:
 time_limits: { max_call: 110s }
 mutation:
   mutants: mutants.yaml
-  up: env/mutant-up.sh
-  down: env/mutant-down.sh
-  binding: "/tmp/${instance.name}/binding.yaml"
 transcripts:
   max_bytes: 524288
   scrub:

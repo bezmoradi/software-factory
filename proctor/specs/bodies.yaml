@@ -1,5 +1,3 @@
-version: 2
-suite: bodies
 tables:
   - id: UPL-T01
     name: "An upload whose Content-Type isn't one image type or application/octet-stream, with no parameters, is refused with 415 before its body is read"
@@ -18,7 +16,7 @@ tables:
       present: ["$.headers.x-sf-request"]
       matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
       absent: ["$.headers.x-sf-request[1]"]
-    no_state_check: "refused with 415 by uploadKind before the body is read or the engine saves anything; no page read lists uploads, and a table row can't name a read of its own"
+    waive: { EXE-07: "refused with 415 by uploadKind before the body is read or the engine saves anything; no page read lists uploads, and a table row can't name a read of its own" }
     columns: ["case", "type"]
     rows:
       - ["upl_t01_text", "text/plain"]
@@ -45,7 +43,7 @@ tables:
         "$.status": 400
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: upload, message: "That isn't the kind of image it says it is." }
-    no_state_check: "refused with 400 by Registry.Upload's type check, before it looks up the session or saves anything; no page read lists uploads, and a table row can't name a read of its own"
+    waive: { EXE-07: "refused with 400 by Registry.Upload's type check, before it looks up the session or saves anything; no page read lists uploads, and a table row can't name a read of its own" }
     columns: ["case", "type"]
     rows:
       - ["upl_t02_jpeg", "image/jpeg"]
@@ -69,7 +67,7 @@ scenarios:
             "$.status": 404
             "$.headers.content-type": ["application/json; charset=utf-8"]
             "$.body": { error: session, message: "Only a session this engine started takes images and files." }
-        no_state_check: "refused with 404 by Registry.Upload, since no session has this id, before it saves anything; no page read lists uploads"
+        waive: { EXE-07: "refused with 404 by Registry.Upload, since no session has this id, before it saves anything; no page read lists uploads" }
       - id: jpeg
         do: http.request
         identity: page
@@ -82,7 +80,7 @@ scenarios:
           equal:
             "$.status": 404
             "$.body": { error: session, message: "Only a session this engine started takes images and files." }
-        no_state_check: "refused with 404 by Registry.Upload, since no session has this id, before it saves anything; no page read lists uploads"
+        waive: { EXE-07: "refused with 404 by Registry.Upload, since no session has this id, before it saves anything; no page read lists uploads" }
       - id: gif
         do: http.request
         identity: page
@@ -95,7 +93,7 @@ scenarios:
           equal:
             "$.status": 404
             "$.body": { error: session, message: "Only a session this engine started takes images and files." }
-        no_state_check: "refused with 404 by Registry.Upload, since no session has this id, before it saves anything; no page read lists uploads"
+        waive: { EXE-07: "refused with 404 by Registry.Upload, since no session has this id, before it saves anything; no page read lists uploads" }
       - id: webp
         do: http.request
         identity: page
@@ -108,7 +106,7 @@ scenarios:
           equal:
             "$.status": 404
             "$.body": { error: session, message: "Only a session this engine started takes images and files." }
-        no_state_check: "refused with 404 by Registry.Upload, since no session has this id, before it saves anything; no page read lists uploads"
+        waive: { EXE-07: "refused with 404 by Registry.Upload, since no session has this id, before it saves anything; no page read lists uploads" }
       - id: file
         do: http.request
         identity: page
@@ -121,7 +119,7 @@ scenarios:
           equal:
             "$.status": 404
             "$.body": { error: session, message: "Only a session this engine started takes images and files." }
-        no_state_check: "refused with 404 by Registry.Upload, since no session has this id, before it saves anything; no page read lists uploads"
+        waive: { EXE-07: "refused with 404 by Registry.Upload, since no session has this id, before it saves anything; no page read lists uploads" }
 
   - id: UPL-002
     name: "A file upload without a usable X-SF-Name, or an image upload with one, is refused with 400"
@@ -139,7 +137,7 @@ scenarios:
             "$.status": 400
             "$.headers.content-type": ["application/json; charset=utf-8"]
             "$.body": { error: name, message: "The engine takes a file name of at most 255 bytes, with no slash, backslash or control character." }
-        no_state_check: "refused with 400 by the upload handler's name check, before the body is read or anything is saved; no page read lists uploads"
+        waive: { EXE-07: "refused with 400 by the upload handler's name check, before the body is read or anything is saved; no page read lists uploads" }
       - id: file-name-with-slash
         do: http.request
         identity: page
@@ -152,7 +150,7 @@ scenarios:
           equal:
             "$.status": 400
             "$.body": { error: name, message: "The engine takes a file name of at most 255 bytes, with no slash, backslash or control character." }
-        no_state_check: "refused with 400, since the name decodes to one holding a slash, which session.UploadName refuses, before the body is read or anything is saved; no page read lists uploads"
+        waive: { EXE-07: "refused with 400, since the name decodes to one holding a slash, which session.UploadName refuses, before the body is read or anything is saved; no page read lists uploads" }
       - id: file-name-bad-escape
         do: http.request
         identity: page
@@ -165,7 +163,7 @@ scenarios:
           equal:
             "$.status": 400
             "$.body": { error: name, message: "The engine takes a file name of at most 255 bytes, with no slash, backslash or control character." }
-        no_state_check: "refused with 400, since url.PathUnescape refuses the name's %zz, before the body is read or anything is saved; no page read lists uploads"
+        waive: { EXE-07: "refused with 400, since url.PathUnescape refuses the name's %zz, before the body is read or anything is saved; no page read lists uploads" }
       - id: image-with-name
         do: http.request
         identity: page
@@ -178,7 +176,7 @@ scenarios:
           equal:
             "$.status": 400
             "$.body": { error: name, message: "Only a file, not an image, is sent with its name. Reload the page and try again." }
-        no_state_check: "refused with 400, since an image takes its name from its type and a name sent with one is refused, before the body is read or anything is saved; no page read lists uploads"
+        waive: { EXE-07: "refused with 400, since an image takes its name from its type and a name sent with one is refused, before the body is read or anything is saved; no page read lists uploads" }
 
   - id: UPL-003
     name: "An upload without X-SF-Session, or with one longer than 80 characters, is refused with 400, and one of 80 reaches the session lookup"
@@ -195,7 +193,7 @@ scenarios:
           equal:
             "$.status": 404
             "$.body": { error: session, message: "Only a session this engine started takes images and files." }
-        no_state_check: "a session header of 80 characters passes the handler's length check and is refused with 404 by Registry.Upload, since no session has this id, before it saves anything; no page read lists uploads"
+        waive: { EXE-07: "a session header of 80 characters passes the handler's length check and is refused with 404 by Registry.Upload, since no session has this id, before it saves anything; no page read lists uploads" }
       - id: no-session
         do: http.request
         identity: page
@@ -209,7 +207,7 @@ scenarios:
             "$.status": 400
             "$.headers.content-type": ["application/json; charset=utf-8"]
             "$.body": { error: session, message: "The upload's session id is missing or longer than 80 characters. Reload the page and try again." }
-        no_state_check: "refused with 400 by the upload handler's session check, before the body is read or anything is saved; no page read lists uploads"
+        waive: { EXE-07: "refused with 400 by the upload handler's session check, before the body is read or anything is saved; no page read lists uploads" }
       - id: long-session
         do: http.request
         identity: page
@@ -222,7 +220,7 @@ scenarios:
           equal:
             "$.status": 400
             "$.body": { error: session, message: "The upload's session id is missing or longer than 80 characters. Reload the page and try again." }
-        no_state_check: "refused with 400, since the session header is 81 characters and the handler takes at most 80, before the body is read or anything is saved; no page read lists uploads"
+        waive: { EXE-07: "refused with 400, since the session header is 81 characters and the handler takes at most 80, before the body is read or anything is saved; no page read lists uploads" }
 
   - id: UPL-004
     name: "An image of 32 MiB passes the size check, so the engine can shrink a large screenshot itself, and one byte more is refused with 413 and the page's message before its body is read"
@@ -239,7 +237,7 @@ scenarios:
           equal:
             "$.status": 404
             "$.body": { error: session, message: "Only a session this engine started takes images and files." }
-        no_state_check: "an image of exactly session.MaxImageUpload bytes that starts as a PNG does passes the size and type checks and is refused with 404 by Registry.Upload, since no session has this id, before it fits or saves anything; no page read lists uploads"
+        waive: { EXE-07: "an image of exactly session.MaxImageUpload bytes that starts as a PNG does passes the size and type checks and is refused with 404 by Registry.Upload, since no session has this id, before it fits or saves anything; no page read lists uploads" }
       - id: over-limit
         do: http.request
         identity: page
@@ -253,7 +251,7 @@ scenarios:
             "$.status": 413
             "$.headers.content-type": ["application/json; charset=utf-8"]
             "$.body": { error: body, message: "That image is too large to send, or not one the page can read." }
-        no_state_check: "refused with 413 because its Content-Length is over session.MaxImageUpload, before the body is read or anything is saved; no page read lists uploads"
+        waive: { EXE-07: "refused with 413 because its Content-Length is over session.MaxImageUpload, before the body is read or anything is saved; no page read lists uploads" }
 
   - id: UPL-005
     name: "A file of 10 MiB passes the size check, and one byte more is refused with 413 and a message naming the file before its body is read"
@@ -270,7 +268,7 @@ scenarios:
           equal:
             "$.status": 404
             "$.body": { error: session, message: "Only a session this engine started takes images and files." }
-        no_state_check: "a file of exactly session.MaxDrop bytes passes the size check and is refused with 404 by Registry.Upload, since no session has this id, before it saves anything; no page read lists uploads"
+        waive: { EXE-07: "a file of exactly session.MaxDrop bytes passes the size check and is refused with 404 by Registry.Upload, since no session has this id, before it saves anything; no page read lists uploads" }
       - id: over-limit
         do: http.request
         identity: page
@@ -284,7 +282,7 @@ scenarios:
             "$.status": 413
             "$.headers.content-type": ["application/json; charset=utf-8"]
             "$.body": { error: body, message: "${run.id}.bin is larger than 10 MB. Type its path with @ instead." }
-        no_state_check: "refused with 413 because its Content-Length is over session.MaxDrop, before the body is read or anything is saved; no page read lists uploads"
+        waive: { EXE-07: "refused with 413 because its Content-Length is over session.MaxDrop, before the body is read or anything is saved; no page read lists uploads" }
 
   - id: IMP-001
     name: "An import is refused for its Content-Type, its upload headers or a body over 256 MiB, and, since the engine holds a project, any archive is refused with 409 and nothing is staged"
@@ -302,6 +300,7 @@ scenarios:
             "$.status": 200
             "$.body.canImport": false
             "$.body.why": "This engine has projects already. An import goes only into an engine with no projects and no sessions."
+        save: { why_before: "$.body.why" }
       - id: json
         do: http.request
         identity: page
@@ -412,7 +411,7 @@ scenarios:
           equal:
             "$.status": 200
             "$.body.canImport": false
-            "$.body.why": "This engine has projects already. An import goes only into an engine with no projects and no sessions."
+            "$.body.why": "${why_before}"
 
   - id: UPL-006
     name: "An empty file is refused with 400 before the engine looks up its session"
@@ -429,4 +428,4 @@ scenarios:
           equal:
             "$.status": 400
             "$.body": { error: upload, message: "The file is empty." }
-        no_state_check: "refused with 400 by Registry.Upload, since the body is empty, before it looks up the session or saves anything; no page read lists uploads"
+        waive: { EXE-07: "refused with 400 by Registry.Upload, since the body is empty, before it looks up the session or saves anything; no page read lists uploads" }

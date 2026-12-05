@@ -1,5 +1,3 @@
-version: 2
-suite: gate-work
 scenarios:
   - id: GATE-004
     name: "A Code change session before any approval: the person's first typed message goes to the agent as Define's command followed by the engine's notes and the text, which the fake answers by writing the lines after the command's line as REQUIREMENTS.md in the session's documents folder, which $SF_DOCS names and /api/gate's docsFolder shows, and committing nothing: the note that the developer set Code change, with its rules, then the text as typed, and the next message goes as typed, so the fake runs its script and the requirements stay as they were; /check holds every write, documentation included, with the Code change hold's whole reason, which names that folder as the place for the brief, the plan and the root cause (REQ-49), the fake writes neither file and the hold isn't counted, while a protected path and a push in the same turn are still refused and counted, the lowercase tool name write isn't held, and a shell write lands; the session's branch has no commit at all, so the brief was never committed"
@@ -46,7 +44,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -486,7 +483,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -767,8 +763,8 @@ scenarios:
         expect:
           equal:
             "$.status": 200
-          count:
-            "$.body.changes.commits": { where: { subject: "docs(knackpack): root cause for fake-incident" }, is: 0 }
+          none:
+            "$.body.changes.commits": { subject: "docs(knackpack): root cause for fake-incident" }
           any:
             "$.body.changes.commits": { subject: "Fix the fake export's failure" }
       - id: remove
@@ -888,7 +884,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -1738,7 +1733,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -1842,8 +1836,8 @@ scenarios:
         expect:
           equal:
             "$.status": 200
-          count:
-            "$.body.entries": { where: { kind: approve-requirements }, is: 0 }
+          none:
+            "$.body.entries": { kind: approve-requirements }
           any:
             "$.body.entries": { kind: session-start, session: "${sid}" }
       - id: stop
@@ -2147,7 +2141,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; typed and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed
         do: http.request
         identity: page
@@ -2672,7 +2665,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -3265,7 +3257,7 @@ scenarios:
             "$.status": 409
             "$.headers.content-type": ["application/json; charset=utf-8"]
             "$.body": { error: "git host", field: host, message: "A git host: only Software Factory reaches it." }
-        no_state_check: "refused with 409 by gitRefusal in Grants.CheckAccess or Grants.AllowAccess before a card is built or makeGrant saves a grant, so nothing changed; /api/access isn't a declared read, since its op decides read or write, and no-grant reads the session's grants after it"
+        waive: { EXE-07: "refused with 409 by gitRefusal in Grants.CheckAccess or Grants.AllowAccess before a card is built or makeGrant saves a grant, so nothing changed; /api/access isn't a declared read, since its op decides read or write, and no-grant reads the session's grants after it" }
       - id: check-port
         do: http.request
         identity: page
@@ -3279,7 +3271,7 @@ scenarios:
             "$.status": 409
             "$.headers.content-type": ["application/json; charset=utf-8"]
             "$.body": { error: "git host", field: host, message: "A git host: only Software Factory reaches it." }
-        no_state_check: "refused with 409 by gitRefusal in Grants.CheckAccess or Grants.AllowAccess before a card is built or makeGrant saves a grant, so nothing changed; /api/access isn't a declared read, since its op decides read or write, and no-grant reads the session's grants after it"
+        waive: { EXE-07: "refused with 409 by gitRefusal in Grants.CheckAccess or Grants.AllowAccess before a card is built or makeGrant saves a grant, so nothing changed; /api/access isn't a declared read, since its op decides read or write, and no-grant reads the session's grants after it" }
       - id: allow-host
         do: http.request
         identity: page
@@ -3293,7 +3285,7 @@ scenarios:
             "$.status": 409
             "$.headers.content-type": ["application/json; charset=utf-8"]
             "$.body": { error: "git host", field: host, message: "A git host: only Software Factory reaches it." }
-        no_state_check: "refused with 409 by gitRefusal in Grants.CheckAccess or Grants.AllowAccess before a card is built or makeGrant saves a grant, so nothing changed; /api/access isn't a declared read, since its op decides read or write, and no-grant reads the session's grants after it"
+        waive: { EXE-07: "refused with 409 by gitRefusal in Grants.CheckAccess or Grants.AllowAccess before a card is built or makeGrant saves a grant, so nothing changed; /api/access isn't a declared read, since its op decides read or write, and no-grant reads the session's grants after it" }
       - id: allow-api
         do: http.request
         identity: page
@@ -3307,7 +3299,7 @@ scenarios:
             "$.status": 409
             "$.headers.content-type": ["application/json; charset=utf-8"]
             "$.body": { error: "git host", field: host, message: "A git host: only Software Factory reaches it." }
-        no_state_check: "refused with 409 by gitRefusal in Grants.CheckAccess or Grants.AllowAccess before a card is built or makeGrant saves a grant, so nothing changed; /api/access isn't a declared read, since its op decides read or write, and no-grant reads the session's grants after it"
+        waive: { EXE-07: "refused with 409 by gitRefusal in Grants.CheckAccess or Grants.AllowAccess before a card is built or makeGrant saves a grant, so nothing changed; /api/access isn't a declared read, since its op decides read or write, and no-grant reads the session's grants after it" }
       - id: check-copilot
         do: http.request
         identity: page
@@ -3321,7 +3313,7 @@ scenarios:
             "$.status": 409
             "$.headers.content-type": ["application/json; charset=utf-8"]
             "$.body": { error: "git host", field: host, message: "A git host: only Software Factory reaches it." }
-        no_state_check: "refused with 409 by gitRefusal in Grants.CheckAccess or Grants.AllowAccess before a card is built or makeGrant saves a grant, so nothing changed; /api/access isn't a declared read, since its op decides read or write, and no-grant reads the session's grants after it"
+        waive: { EXE-07: "refused with 409 by gitRefusal in Grants.CheckAccess or Grants.AllowAccess before a card is built or makeGrant saves a grant, so nothing changed; /api/access isn't a declared read, since its op decides read or write, and no-grant reads the session's grants after it" }
       - id: no-grant
         do: http.request
         identity: page
@@ -3335,7 +3327,7 @@ scenarios:
             "$.status": 200
             "$.body.grants": []
             "$.body.cards": []
-        no_state_check: "op read changes nothing; /api/access isn't a declared read, since op allow, apply and revoke on the same path change grants"
+        waive: { EXE-07: "op read changes nothing; /api/access isn't a declared read, since op allow, apply and revoke on the same path change grants" }
       - id: stop
         do: http.request
         identity: page
@@ -3648,6 +3640,7 @@ scenarios:
             "$.body.projects": { url: "https://gitserver.test:8443/demo.git" }
           any:
             "$.body.projects": { name: demo }
+        waive: { HTTP-09: "/api/projects takes only an empty body, so the read can't be scoped to this run; every run starts a new stack whose volumes down.sh removed, so these lists hold only what this run's environment and scenarios made, so cloning is empty once no clone this run started still runs" }
       - id: start-adding
         do: http.request
         identity: page
@@ -3662,7 +3655,7 @@ scenarios:
             "$.status": 202
             "$.headers.content-type": ["application/json; charset=utf-8"]
             "$.body": { ok: true, adding: true, message: "Adding https://gitserver.test:8443/demo.git to Projects. The task starts there once the clone finishes." }
-        no_state_check: "no page read declares /api/split among what it shows, since only a Start of a card for a project Projects doesn't have changes what /api/projects lists: listed asserts the clone this start began finished as demo-2, and task-listed and task-first-message that the engine then started the session there with the card's text"
+        waive: { EXE-07: "no page read declares /api/split among what it shows, since only a Start of a card for a project Projects doesn't have changes what /api/projects lists: listed asserts the clone this start began finished as demo-2, and task-listed and task-first-message that the engine then started the session there with the card's text" }
       - id: listed
         do: http.request
         identity: page
@@ -3861,7 +3854,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "worktree is the engine's fixed name for the offer to delete a worktree with changes and can't carry ${run.id}; the task session's task-remove-dirty expects it in an offer whose value names that session's own worktree, sf-${t1id}, which no earlier run's session has" }
       - id: home-gone
         do: docker.volume
         with: { name: "${instance.name}-home-${box}" }
@@ -4017,6 +4009,7 @@ scenarios:
             "$.status": 200
           any:
             "$.body.projects": { name: demo-2, path: /workspace/base/demo-2, url: "https://gitserver.test:8443/demo.git" }
+        save: { clone: "$.body.projects[?@.url=='https://gitserver.test:8443/demo.git'].name" }
       - id: repo-remove
         do: http.request
         identity: page
@@ -4044,6 +4037,7 @@ scenarios:
             "$.body.projects": { url: "https://gitserver.test:8443/demo.git" }
           any:
             "$.body.projects": { name: demo }
+          excludes: { "$.body.projects": "${clone}" }
     cleanup:
       - id: stop-fallback
         unless_passed: box-gone
@@ -4314,7 +4308,7 @@ scenarios:
           present: ["$.body.id", "$.body.sid"]
           absent: ["$.body.adding"]
         save: { t1: "$.body.sid", t1id: "$.body.id" }
-        no_state_check: "no page read declares /api/split among what it shows; task-first-message asserts the session this start answered with got the card's text as its first message, task-gate that it works on its own branch sf/${t1id}, and task-listed in the stream that it runs in demo-2 as a task of the goal session"
+        waive: { EXE-07: "no page read declares /api/split among what it shows; task-first-message asserts the session this start answered with got the card's text as its first message, task-gate that it works on its own branch sf/${t1id}, and task-listed in the stream that it runs in demo-2 as a task of the goal session" }
       - id: task-first-message
         do: http.request
         identity: page
@@ -4524,7 +4518,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "worktree is the engine's fixed name for the offer to delete a worktree with changes and can't carry ${run.id}; the task session's task-remove-dirty expects it in an offer whose value names that session's own worktree, sf-${t1id}, which no earlier run's session has" }
       - id: home-gone
         do: docker.volume
         with: { name: "${instance.name}-home-${box}" }
@@ -4611,6 +4604,7 @@ scenarios:
             "$.status": 200
           any:
             "$.body.projects": { name: demo-2, path: /workspace/base/demo-2, url: "https://gitserver.test:8443/demo.git" }
+        save: { clone: "$.body.projects[?@.url=='https://gitserver.test:8443/demo.git'].name" }
       - id: repo-remove
         do: http.request
         identity: page
@@ -4638,6 +4632,7 @@ scenarios:
             "$.body.projects": { url: "https://gitserver.test:8443/demo.git" }
           any:
             "$.body.projects": { name: demo }
+          excludes: { "$.body.projects": "${clone}" }
     cleanup:
       - id: stop-fallback
         unless_passed: box-gone
@@ -4883,7 +4878,7 @@ scenarios:
           matches: { "$.body.id": "[0-9a-f]{24}" }
           keys: { "$.body": [id] }
         save: { orders: "$.body.id" }
-        no_state_check: "no page read lists uploads; the request step sends this id, which Registry.Message takes only while the upload waits, and request-defined asserts the agent got the file's note in the brief the fake committed from that message"
+        waive: { EXE-07: "no page read lists uploads; the request step sends this id, which Registry.Message takes only while the upload waits, and request-defined asserts the agent got the file's note in the brief the fake committed from that message" }
       - id: request
         do: http.request
         identity: page
@@ -4929,7 +4924,7 @@ scenarios:
           matches: { "$.body.id": "[0-9a-f]{24}" }
           keys: { "$.body": [id] }
         save: { later: "$.body.id" }
-        no_state_check: "no page read lists uploads; the after-brief step sends this id, which Registry.Message takes only while the upload waits, and brief-kept asserts the message it carried didn't go as Define's command"
+        waive: { EXE-07: "no page read lists uploads; the after-brief step sends this id, which Registry.Message takes only while the upload waits, and brief-kept asserts the message it carried didn't go as Define's command" }
       - id: after-brief
         do: http.request
         identity: page
@@ -5511,7 +5506,7 @@ scenarios:
             "$.status": 200
             "$.headers.content-type": ["application/json; charset=utf-8"]
             "$.body": { ok: true, message: "Declined. The agent is told with its next message." }
-        no_state_check: "no page read declares /api/copies among what it shows, since only the event stream carries a session's copy cards: fetched asserts the declined card is gone from the list, and c-declined-answer that the same copy is then refused"
+        waive: { EXE-07: "no page read declares /api/copies among what it shows, since only the event stream carries a session's copy cards: fetched asserts the declined card is gone from the list, and c-declined-answer that the same copy is then refused" }
       - id: approve
         do: http.request
         identity: page
@@ -5525,7 +5520,7 @@ scenarios:
             "$.status": 202
             "$.headers.content-type": ["application/json; charset=utf-8"]
             "$.body": { ok: true, message: "Fetching. The files appear at /workspace/refs/gitserver.test_8443/dev/demo@HEAD when the fetch ends." }
-        no_state_check: "no page read declares /api/copies among what it shows, since only the event stream carries a session's copy cards: fetched asserts the card turned ready with the fetched commit, and c-ready-answer that the same address then answers ready with the path"
+        waive: { EXE-07: "no page read declares /api/copies among what it shows, since only the event stream carries a session's copy cards: fetched asserts the card turned ready with the fetched commit, and c-ready-answer that the same address then answers ready with the path" }
       - id: fetched
         do: http.frames
         on: cards
@@ -5571,7 +5566,7 @@ scenarios:
             "$.status": 200
             "$.headers.content-type": ["application/json; charset=utf-8"]
             "$.body": { ok: true, message: "Removed. Its files are gone from the session." }
-        no_state_check: "no page read declares /api/copies among what it shows, since only the event stream carries a session's copy cards: copy-removed asserts the removed card is gone, so the card for r2 comes first"
+        waive: { EXE-07: "no page read declares /api/copies among what it shows, since only the event stream carries a session's copy cards: copy-removed asserts the removed card is gone, so the card for r2 comes first" }
       - id: copy-removed
         do: http.frames
         on: cards
@@ -6072,7 +6067,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -6603,7 +6597,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -6816,7 +6809,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -7022,7 +7014,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -7233,7 +7224,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -7440,7 +7430,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -7978,7 +7967,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -8089,7 +8077,7 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "plan approved", message: "The plan is already approved; Code review checks the work now." }
-        no_state_check: "refused with 409 by Dispatcher.PlanReview once it reads the plan as approved, before it checks the hash or starts a reviewer run, so nothing started; no declared read shows a plan review"
+        waive: { EXE-07: "refused with 409 by Dispatcher.PlanReview once it reads the plan as approved, before it checks the hash or starts a reviewer run, so nothing started; no declared read shows a plan review" }
       - id: work
         do: http.request
         identity: page
@@ -8174,7 +8162,7 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "push waits", message: "Waits for the reviews: press Review." }
-        no_state_check: "refused with 409 by Pushes.Push's page offer check before it claims the session or decides anything, so nothing was pushed or held; no declared read shows a push, and stopped reads the audit after the stop to find no push entry"
+        waive: { EXE-07: "refused with 409 by Pushes.Push's page offer check before it claims the session or decides anything, so nothing was pushed or held; no declared read shows a push, and stopped reads the audit after the stop to find no push entry" }
       - id: draft
         do: http.request
         identity: page
@@ -8441,7 +8429,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -8699,7 +8686,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -9029,7 +9015,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page

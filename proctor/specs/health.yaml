@@ -1,5 +1,3 @@
-version: 2
-suite: health
 scenarios:
   - id: HLT-001
     name: "The liveness probe answers ok without the page key, with the page's security headers and no request id"

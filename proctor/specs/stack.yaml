@@ -1,5 +1,3 @@
-version: 2
-suite: stack
 scenarios:
   - id: STK-001
     name: "The stack's Compose containers run with compose.yaml's hardening, and only the box helper holds Docker's socket"

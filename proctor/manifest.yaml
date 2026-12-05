@@ -1,4 +1,3 @@
-version: 2
 specifications:
   - id: health
     path: specs/health.yaml
