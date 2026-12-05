@@ -4,16 +4,13 @@ umask 077
 
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-project=sf-proctor
-state=${PROCTOR_SF_STATE:-/tmp/sf-proctor}
-port=${PROCTOR_SF_PORT:-17799}
-preview_port=${PROCTOR_SF_PREVIEW_PORT:-17800}
+. "$here/instance.sh"
+: "${project:?}" "${state:?}" "${port:?}" "${preview_port:?}" "${box_net:?}" "${box_subnets:?}"
 base=http://127.0.0.1:$port
 origin=$base
 demo_url=https://gitserver.test:8443/dev/demo.git
 demo_path=/workspace/base/demo
 knackpack_url=https://gitserver.test:8443/public/knackpack.git
-box_subnets=10.213.15.240/28,10.213.15.224/28
 gid=""
 authoritative=${PROCTOR_SF_AUTHORITATIVE:-0}
 checkout=${PROCTOR_SF_CHECKOUT:-$repo}
@@ -168,7 +165,12 @@ on_exit() {
 trap on_exit EXIT
 
 image_id() { docker image inspect --format '{{.Id}}' "software-factory-proctor:$1" 2>/dev/null; }
-if [ "$authoritative" -eq 1 ]; then
+if [ -n "${PROCTOR_INSTANCE_DIR:-}" ] && [ -z "$mutant" ]; then
+	for tag in dev local gitserver; do
+		image_id "$tag" >/dev/null || fail "software-factory-proctor:$tag isn't built; proctor run builds it with env/prepare.sh before any instance starts"
+	done
+	say "starting the images env/prepare.sh built for every instance"
+elif [ "$authoritative" -eq 1 ]; then
 	id_dev=$(image_id dev) || fail "software-factory-proctor:dev isn't loaded; PROCTOR_SF_AUTHORITATIVE=1 starts the images built from the tested commit and builds none"
 	id_local=$(image_id local) || fail "software-factory-proctor:local isn't loaded; PROCTOR_SF_AUTHORITATIVE=1 starts the images built from the tested commit and builds none"
 	id_gitserver=$(image_id gitserver) || fail "software-factory-proctor:gitserver isn't loaded; PROCTOR_SF_AUTHORITATIVE=1 starts the images built from the tested commit and builds none"
@@ -297,6 +299,10 @@ done
 	printf 'PROCTOR_SF_GIT_TOKEN=%s\n' "$git_token"
 } >>"$env_file"
 printf '%s\n' "$key" "$replaced" "$unknown" "$basic" "$token" "$git_token" >"$state/scrub-patterns"
+if [ -n "${PROCTOR_SF_SCRUB_DIR:-}" ]; then
+	[ -d "$PROCTOR_SF_SCRUB_DIR" ] && [ ! -L "$PROCTOR_SF_SCRUB_DIR" ] || fail "PROCTOR_SF_SCRUB_DIR isn't a folder: $PROCTOR_SF_SCRUB_DIR"
+	(umask 077 && cp "$state/scrub-patterns" "$PROCTOR_SF_SCRUB_DIR/$project")
+fi
 
 {
 	if [ "$authoritative" -eq 1 ]; then
@@ -336,6 +342,7 @@ printf '%s\n' "$key" "$replaced" "$unknown" "$basic" "$token" "$git_token" >"$st
 	printf '      origin: "%s"\n' "$origin"
 	printf '      port: "%s"\n' "$port"
 	printf '      preview_port: "%s"\n' "$preview_port"
+	printf '      box_net: "%s"\n' "$box_net"
 	printf '    variants:\n'
 	printf '      unknown: { token_env: PROCTOR_SF_UNKNOWN_KEY }\n'
 	printf '      replaced: { token_env: PROCTOR_SF_REPLACED_KEY }\n'

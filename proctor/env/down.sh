@@ -3,13 +3,11 @@ set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-project=sf-proctor
-state=${PROCTOR_SF_STATE:-/tmp/sf-proctor}
-port=${PROCTOR_SF_PORT:-17799}
+. "$here/instance.sh"
+: "${project:?}" "${state:?}" "${port:?}"
 agents_volume=${project}_agents
 mutant=${PROCTOR_MUTANT:-}
 record=$state/unmutated-images
-keep_scrub=${PROCTOR_SF_KEEP_SCRUB:-0}
 
 say() { printf 'sf-proctor: %s\n' "$*" >&2; }
 
@@ -94,10 +92,24 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
 	done
 fi
 
+leaked=0
+if [ -n "${PROCTOR_INSTANCE_DIR:-}" ] && [ -f "$state/scrub-patterns" ] && [ ! -L "$state/scrub-patterns" ] && [ -f "$state/engine.log" ]; then
+	if grep -qF -f "$state/scrub-patterns" "$state/engine.log"; then
+		say "a credential of this run is in $state/engine.log; delete the file before sharing anything from $state"
+		leaked=1
+	else
+		say "scrub check passed: no credential of this run in $state/engine.log"
+	fi
+	if [ -n "$(grep -oE 'code=[0-9a-f]{64}' "$state/engine.log" | grep -vx 'code=0\{64\}')" ]; then
+		say "a preview code the engine issued is in $state/engine.log; save it with secret: true in the step that answers it (.claude/rules/proctor.md, Preview)"
+		leaked=1
+	fi
+	say "the engine logged $(grep -c 'level=ERROR' "$state/engine.log" || true) level=ERROR lines ($state/engine.log)"
+fi
+
 if [ -d "$state" ] && [ ! -L "$state" ]; then
 	rm -f "$state/proctor.env" "$state/binding.yaml" "$state/auth-header" "$state/signin.json" "$state/signin.status" \
-		"$state/answer.json" "$state/save-token.json"
-	[ "$keep_scrub" = 1 ] || rm -f "$state/scrub-patterns"
+		"$state/answer.json" "$state/save-token.json" "$state/scrub-patterns"
 fi
 
 if [ "$stopped" -eq 0 ]; then
@@ -143,4 +155,5 @@ if [ -n "$mutant" ] && [ "$mutant" != baseline ]; then
 		code=2
 	fi
 fi
+[ "$leaked" -eq 0 ] || [ "$code" -ne 0 ] || code=1
 exit "$code"

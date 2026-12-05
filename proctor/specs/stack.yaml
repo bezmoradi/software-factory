@@ -4,7 +4,7 @@ scenarios:
     steps:
       - id: engine
         do: docker.container
-        with: { name: sf-proctor-engine-1 }
+        with: { name: "${instance.name}-engine-1" }
         expect:
           equal:
             "$.found": true
@@ -29,22 +29,22 @@ scenarios:
             "$.container.ports": [{ container_port: "8080/tcp", host_ip: "127.0.0.1", host_port: "${page.port}" }, { container_port: "8082/tcp", host_ip: "127.0.0.1", host_port: "${page.preview_port}" }]
             "$.container.tmpfs": ["/tmp"]
             "$.container.mounts":
-              - { type: volume, destination: /actions, read_only: false, volume: sf-proctor_actions, subpath: null, source: null }
-              - { type: volume, destination: /opt/sf-dev/git-ca, read_only: true, volume: sf-proctor_gitserver-ca, subpath: null, source: null }
-              - { type: volume, destination: /opt/software-factory/agents, read_only: false, volume: sf-proctor_agents, subpath: null, source: null }
-              - { type: volume, destination: /reviews, read_only: false, volume: sf-proctor_reviews, subpath: null, source: null }
-              - { type: volume, destination: /run/sf-egress, read_only: false, volume: sf-proctor_egress-key, subpath: null, source: null }
-              - { type: volume, destination: /run/sf-helper, read_only: false, volume: sf-proctor_helper-key, subpath: null, source: null }
-              - { type: volume, destination: /uploads, read_only: false, volume: sf-proctor_uploads, subpath: null, source: null }
-              - { type: volume, destination: /var/lib/software-factory, read_only: false, volume: sf-proctor_engine-state, subpath: null, source: null }
-              - { type: volume, destination: /verify, read_only: false, volume: sf-proctor_verify, subpath: null, source: null }
-              - { type: volume, destination: /workspace, read_only: false, volume: sf-proctor_workspace, subpath: null, source: null }
+              - { type: volume, destination: /actions, read_only: false, volume: "${instance.name}_actions", subpath: null, source: null }
+              - { type: volume, destination: /opt/sf-dev/git-ca, read_only: true, volume: "${instance.name}_gitserver-ca", subpath: null, source: null }
+              - { type: volume, destination: /opt/software-factory/agents, read_only: false, volume: "${instance.name}_agents", subpath: null, source: null }
+              - { type: volume, destination: /reviews, read_only: false, volume: "${instance.name}_reviews", subpath: null, source: null }
+              - { type: volume, destination: /run/sf-egress, read_only: false, volume: "${instance.name}_egress-key", subpath: null, source: null }
+              - { type: volume, destination: /run/sf-helper, read_only: false, volume: "${instance.name}_helper-key", subpath: null, source: null }
+              - { type: volume, destination: /uploads, read_only: false, volume: "${instance.name}_uploads", subpath: null, source: null }
+              - { type: volume, destination: /var/lib/software-factory, read_only: false, volume: "${instance.name}_engine-state", subpath: null, source: null }
+              - { type: volume, destination: /verify, read_only: false, volume: "${instance.name}_verify", subpath: null, source: null }
+              - { type: volume, destination: /workspace, read_only: false, volume: "${instance.name}_workspace", subpath: null, source: null }
           length: { "$.container.networks": 4 }
           any:
-            "$.container.networks": [{ name: sf-proctor_controlnet, in_scope: true }, { name: sf-proctor_gitnet, in_scope: true }, { name: sf-proctor_helpernet, in_scope: true }, { name: sf-proctor_outside, in_scope: true }]
+            "$.container.networks": [{ name: "${instance.name}_controlnet", in_scope: true }, { name: "${instance.name}_gitnet", in_scope: true }, { name: "${instance.name}_helpernet", in_scope: true }, { name: "${instance.name}_outside", in_scope: true }]
       - id: helper
         do: docker.container
-        with: { name: sf-proctor-helper-1 }
+        with: { name: "${instance.name}-helper-1" }
         expect:
           equal:
             "$.found": true
@@ -67,14 +67,14 @@ scenarios:
             "$.container.device_requests": 0
             "$.container.ports": []
             "$.container.tmpfs": []
-            "$.container.networks[0].name": sf-proctor_helpernet
+            "$.container.networks[0].name": "${instance.name}_helpernet"
             "$.container.mounts":
-              - { type: volume, destination: /run/sf-helper, read_only: true, volume: sf-proctor_helper-key, subpath: null, source: null }
+              - { type: volume, destination: /run/sf-helper, read_only: true, volume: "${instance.name}_helper-key", subpath: null, source: null }
               - { type: bind, destination: /var/run/docker.sock, read_only: false, volume: null, subpath: null, source: docker_socket }
           length: { "$.container.networks": 1, "$.container.group_add": 1 }
       - id: egress
         do: docker.container
-        with: { name: sf-proctor-egress-1 }
+        with: { name: "${instance.name}-egress-1" }
         expect:
           equal:
             "$.found": true
@@ -98,13 +98,13 @@ scenarios:
             "$.container.ports": []
             "$.container.tmpfs": []
             "$.container.mounts":
-              - { type: volume, destination: /run/sf-egress, read_only: true, volume: sf-proctor_egress-key, subpath: null, source: null }
+              - { type: volume, destination: /run/sf-egress, read_only: true, volume: "${instance.name}_egress-key", subpath: null, source: null }
           length: { "$.container.networks": 2 }
           any:
-            "$.container.networks": [{ name: sf-proctor_controlnet, in_scope: true }, { name: sf-proctor_outside, in_scope: true }]
+            "$.container.networks": [{ name: "${instance.name}_controlnet", in_scope: true }, { name: "${instance.name}_outside", in_scope: true }]
       - id: gitserver
         do: docker.container
-        with: { name: sf-proctor-gitserver-1 }
+        with: { name: "${instance.name}-gitserver-1" }
         expect:
           equal:
             "$.found": true
@@ -126,20 +126,20 @@ scenarios:
             "$.container.device_requests": 0
             "$.container.ports": []
             "$.container.tmpfs": ["/tmp"]
-            "$.container.networks[0].name": sf-proctor_gitnet
+            "$.container.networks[0].name": "${instance.name}_gitnet"
             "$.container.mounts":
-              - { type: volume, destination: /srv/ca, read_only: false, volume: sf-proctor_gitserver-ca, subpath: null, source: null }
-              - { type: volume, destination: /srv/git, read_only: false, volume: sf-proctor_gitserver-data, subpath: null, source: null }
+              - { type: volume, destination: /srv/ca, read_only: false, volume: "${instance.name}_gitserver-ca", subpath: null, source: null }
+              - { type: volume, destination: /srv/git, read_only: false, volume: "${instance.name}_gitserver-data", subpath: null, source: null }
           length: { "$.container.networks": 1 }
       - id: stack-containers
         do: docker.containers
-        with: { labels: { com.docker.compose.project: sf-proctor } }
+        with: { labels: { com.docker.compose.project: "${instance.name}" } }
         expect:
           equal: { "$.count": 4 }
           count:
             "$.containers": { where: { docker_socket: true }, is: 1 }
           any:
-            "$.containers": { name: sf-proctor-helper-1, docker_socket: true }
+            "$.containers": { name: "${instance.name}-helper-1", docker_socket: true }
           none:
             "$.containers": [{ privileged: true }, { readonly_rootfs: false }, { init: false }, { publish_all_ports: true }]
 
@@ -148,7 +148,7 @@ scenarios:
     steps:
       - id: helpernet
         do: docker.network
-        with: { name: sf-proctor_helpernet }
+        with: { name: "${instance.name}_helpernet" }
         expect:
           equal:
             "$.found": true
@@ -156,12 +156,12 @@ scenarios:
             "$.network.internal": true
           length: { "$.network.members": 2 }
           any:
-            "$.network.members": [{ name: sf-proctor-engine-1, in_scope: true }, { name: sf-proctor-helper-1, in_scope: true }]
+            "$.network.members": [{ name: "${instance.name}-engine-1", in_scope: true }, { name: "${instance.name}-helper-1", in_scope: true }]
           none:
             "$.network.members": { in_scope: false }
       - id: controlnet
         do: docker.network
-        with: { name: sf-proctor_controlnet }
+        with: { name: "${instance.name}_controlnet" }
         expect:
           equal:
             "$.found": true
@@ -169,12 +169,12 @@ scenarios:
             "$.network.internal": true
           length: { "$.network.members": 2 }
           any:
-            "$.network.members": [{ name: sf-proctor-egress-1, in_scope: true }, { name: sf-proctor-engine-1, in_scope: true }]
+            "$.network.members": [{ name: "${instance.name}-egress-1", in_scope: true }, { name: "${instance.name}-engine-1", in_scope: true }]
           none:
             "$.network.members": { in_scope: false }
       - id: outside
         do: docker.network
-        with: { name: sf-proctor_outside }
+        with: { name: "${instance.name}_outside" }
         expect:
           equal:
             "$.found": true
@@ -182,12 +182,12 @@ scenarios:
             "$.network.internal": false
           length: { "$.network.members": 2 }
           any:
-            "$.network.members": [{ name: sf-proctor-egress-1, in_scope: true }, { name: sf-proctor-engine-1, in_scope: true }]
+            "$.network.members": [{ name: "${instance.name}-egress-1", in_scope: true }, { name: "${instance.name}-engine-1", in_scope: true }]
           none:
             "$.network.members": { in_scope: false }
       - id: gitnet
         do: docker.network
-        with: { name: sf-proctor_gitnet }
+        with: { name: "${instance.name}_gitnet" }
         expect:
           equal:
             "$.found": true
@@ -195,7 +195,7 @@ scenarios:
             "$.network.internal": true
           length: { "$.network.members": 2 }
           any:
-            "$.network.members": [{ name: sf-proctor-engine-1, in_scope: true }, { name: sf-proctor-gitserver-1, in_scope: true }]
+            "$.network.members": [{ name: "${instance.name}-engine-1", in_scope: true }, { name: "${instance.name}-gitserver-1", in_scope: true }]
           none:
             "$.network.members": { in_scope: false }
 
@@ -204,7 +204,7 @@ scenarios:
     steps:
       - id: uploads
         do: docker.volume
-        with: { name: sf-proctor_uploads }
+        with: { name: "${instance.name}_uploads" }
         expect:
           equal:
             "$.found": true
@@ -215,7 +215,7 @@ scenarios:
             "$.volume.labels": { key: com.docker.compose.volume, value: uploads }
       - id: actions
         do: docker.volume
-        with: { name: sf-proctor_actions }
+        with: { name: "${instance.name}_actions" }
         expect:
           equal:
             "$.found": true
@@ -226,7 +226,7 @@ scenarios:
             "$.volume.labels": { key: com.docker.compose.volume, value: actions }
       - id: egress-key
         do: docker.volume
-        with: { name: sf-proctor_egress-key }
+        with: { name: "${instance.name}_egress-key" }
         expect:
           equal:
             "$.found": true
@@ -237,7 +237,7 @@ scenarios:
             "$.volume.labels": { key: com.docker.compose.volume, value: egress-key }
       - id: helper-key
         do: docker.volume
-        with: { name: sf-proctor_helper-key }
+        with: { name: "${instance.name}_helper-key" }
         expect:
           equal:
             "$.found": true
@@ -248,7 +248,7 @@ scenarios:
             "$.volume.labels": { key: com.docker.compose.volume, value: helper-key }
       - id: workspace
         do: docker.volume
-        with: { name: sf-proctor_workspace }
+        with: { name: "${instance.name}_workspace" }
         expect:
           equal:
             "$.found": true
@@ -257,7 +257,7 @@ scenarios:
             "$.volume.option_keys": []
       - id: engine-state
         do: docker.volume
-        with: { name: sf-proctor_engine-state }
+        with: { name: "${instance.name}_engine-state" }
         expect:
           equal:
             "$.found": true
@@ -266,7 +266,7 @@ scenarios:
             "$.volume.option_keys": []
       - id: verify
         do: docker.volume
-        with: { name: sf-proctor_verify }
+        with: { name: "${instance.name}_verify" }
         expect:
           equal:
             "$.found": true
@@ -281,18 +281,18 @@ scenarios:
     steps:
       - id: no-boxes
         do: docker.containers
-        with: { labels: { dev.software-factory.stack: sf-proctor }, has_labels: [dev.software-factory.box] }
+        with: { labels: { dev.software-factory.stack: "${instance.name}" }, has_labels: [dev.software-factory.box] }
         expect:
           equal: { "$.count": 0 }
       - id: no-reviewers
         do: docker.containers
-        with: { labels: { dev.software-factory.stack: sf-proctor }, has_labels: [dev.software-factory.reviewer] }
+        with: { labels: { dev.software-factory.stack: "${instance.name}" }, has_labels: [dev.software-factory.reviewer] }
         eventually: { within: 60s, every: 1s }
         expect:
           equal: { "$.count": 0 }
       - id: no-verifiers
         do: docker.containers
-        with: { labels: { dev.software-factory.stack: sf-proctor }, has_labels: [dev.software-factory.verifier] }
+        with: { labels: { dev.software-factory.stack: "${instance.name}" }, has_labels: [dev.software-factory.verifier] }
         eventually: { within: 60s, every: 1s }
         expect:
           equal: { "$.count": 0 }
