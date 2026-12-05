@@ -1,6 +1,6 @@
 scenarios:
   - id: PRV-001
-    name: "The preview's code swap (REQ-18, REQ-21): /api/preview's open answers a tab at the session's own box on the preview's port; its code, kept secret, swaps at that host for 200 with a page whose meta refresh loads /, never a 303 or a Location (mutant PAGE-238), with no-store, nosniff, no-referrer and frame-ancestors 'none', and one cookie, sf-preview, host-only, HttpOnly, not Secure, not partitioned, SameSite=Strict (PAGE-237), path / and no expiry, so it lasts the browser session; the same code a second time answers 403 and sets no cookie; with the cookie the preview relays to the session's port and, since nothing answers there, says so with 502 and the port; once the session is stopped the cookie gets 502 saying the session is stopped"
+    name: "The preview's code swap (REQ-18, REQ-21): /api/preview's open answers a tab at the session's own box on the preview's port; its code, kept secret, swaps at that host for 200 with a page whose meta refresh loads /, never a 303 or a Location, with no-store, nosniff, no-referrer and frame-ancestors 'none', and one cookie, sf-preview, host-only, HttpOnly, not Secure, not partitioned, SameSite=Strict, path / and no expiry, so it lasts the browser session; the same code a second time answers 403 and sets no cookie; with the cookie the preview relays to the session's port and, since nothing answers there, says so with 502 and the port; once the session is stopped the cookie gets 502 saying the session is stopped"
     steps:
       - id: open
         do: http.open
@@ -270,7 +270,7 @@ scenarios:
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
 
   - id: PRV-002
-    name: "The preview's code and cookie belong to their session's own host (REQ-21): the code sent at another well-formed session host answers 403 with words and sets no cookie, and still swaps at its own host afterwards (mutant SESS-975); the cookie the swap sets isn't sent at another session's host, which answers 403; at its own host the cookie relays to the session's port (502, nothing answers there), and a service worker's script request with the cookie is refused with 403 and words rather than relayed (PAGE-233)"
+    name: "The preview's code and cookie belong to their session's own host (REQ-21): the code sent at another well-formed session host answers 403 with words and sets no cookie, and still swaps at its own host afterwards; the cookie the swap sets isn't sent at another session's host, which answers 403; at its own host the cookie relays to the session's port (502, nothing answers there), and a service worker's script request with the cookie is refused with 403 and words rather than relayed"
     steps:
       - id: open
         do: http.open
@@ -547,7 +547,7 @@ scenarios:
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
 
   - id: PRV-003
-    name: "A read of /api/preview changes nothing the preview holds, and an open ends the cookie before it (REQ-21): after an open, a read answers the open port with no tab, and the open's code still swaps (mutant SESS-977); after another read the cookie still relays (502, nothing answers there; SESS-976); a new open ends that cookie, which then answers 403 with words (PAGE-263), and the new open's code swaps for a cookie that relays"
+    name: "A read of /api/preview changes nothing the preview holds, and an open ends the cookie before it (REQ-21): after an open, a read answers the open port with no tab, and the open's code still swaps; after another read the cookie still relays (502, nothing answers there); a new open ends that cookie, which then answers 403 with words, and the new open's code swaps for a cookie that relays"
     steps:
       - id: open
         do: http.open
@@ -865,7 +865,7 @@ scenarios:
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
 
   - id: PRV-004
-    name: "The preview's port refuses a session host with a trailing dot, 0000000000000000.localhost., which names the same machine (mutant PAGE-266) with 421 and words naming the session's own address, as plain text with no-store, nosniff and frame-ancestors 'none', and sets no cookie"
+    name: "The preview's port refuses a session host with a trailing dot, 0000000000000000.localhost., which names the same machine, with 421 and words naming the session's own address, as plain text with no-store, nosniff and frame-ancestors 'none', and sets no cookie"
     steps:
       - id: trailing-dot
         do: http_preview_dot.request
@@ -884,7 +884,7 @@ scenarios:
           absent: ["$.headers.set-cookie", "$.set_cookies"]
 
   - id: PRV-005
-    name: "The preview's port refuses a session host whose box has upper-case letters, ABCDEF0123456789.localhost, since a box is 16 lower-case hex digits (mutant PAGE-267) with 421 and words naming the session's own address, as plain text with no-store, nosniff and frame-ancestors 'none', and sets no cookie"
+    name: "The preview's port refuses a session host whose box has upper-case letters, ABCDEF0123456789.localhost, since a box is 16 lower-case hex digits, with 421 and words naming the session's own address, as plain text with no-store, nosniff and frame-ancestors 'none', and sets no cookie"
     steps:
       - id: upper-case
         do: http_preview_upper.request
@@ -923,7 +923,7 @@ scenarios:
           absent: ["$.headers.set-cookie", "$.set_cookies"]
 
   - id: PRV-007
-    name: "The preview's port refuses a session host with an extra label before the box, x.0000000000000000.localhost (mutant PAGE-268) with 421 and words naming the session's own address, as plain text with no-store, nosniff and frame-ancestors 'none', and sets no cookie"
+    name: "The preview's port refuses a session host with an extra label before the box, x.0000000000000000.localhost, with 421 and words naming the session's own address, as plain text with no-store, nosniff and frame-ancestors 'none', and sets no cookie"
     steps:
       - id: extra-label
         do: http_preview.request

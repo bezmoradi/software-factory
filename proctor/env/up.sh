@@ -14,10 +14,7 @@ knackpack_url=https://gitserver.test:8443/public/knackpack.git
 gid=""
 authoritative=${PROCTOR_SF_AUTHORITATIVE:-0}
 checkout=${PROCTOR_SF_CHECKOUT:-${PROCTOR_CHECKOUT:-$repo}}
-src=${PROCTOR_SF_SOURCE:-$repo}
 instance_dir=${PROCTOR_INSTANCE_DIR:-}
-mutant=${PROCTOR_MUTANT:-}
-record=$state/unmutated-images
 
 say() { printf 'sf-proctor: %s\n' "$*" >&2; }
 fail() {
@@ -55,21 +52,11 @@ case "$checkout" in
 	/*) [ -d "$checkout" ] || fail "PROCTOR_SF_CHECKOUT isn't a folder: $checkout" ;;
 	*) fail "PROCTOR_SF_CHECKOUT must be an absolute path, got $checkout" ;;
 esac
-case "$src" in
-	/*)
-		for f in compose.yaml compose.dev.yaml proctor/environments/compose.proctor.yaml; do
-			[ -f "$src/$f" ] && continue
-			[ "$src" != "$repo" ] && fail "PROCTOR_SF_SOURCE isn't a copy of this repository: $src"
-			fail "$repo has no $f; under proctor run --base-environment it is the base commit's copy, which holds the root Compose files only when proctor.yaml's protected_paths lists them"
-		done
-		;;
-	*) fail "PROCTOR_SF_SOURCE must be an absolute path, got $src" ;;
-esac
-if [ "$src" != "$repo" ] && { [ "$authoritative" -eq 1 ] || [ -n "$mutant" ]; }; then
-	fail "PROCTOR_SF_SOURCE builds another folder, which only a local run takes; with PROCTOR_SF_AUTHORITATIVE=1 or under proctor mutate, unset it"
-fi
+for f in compose.yaml compose.dev.yaml proctor/environments/compose.proctor.yaml; do
+	[ -f "$repo/$f" ] || fail "$repo has no $f; under proctor run --base-environment it is the base commit's copy, which holds the root Compose files only when proctor.yaml's protected_paths lists them"
+done
 case "$state" in
-	"$repo" | "$repo"/* | "$checkout" | "$checkout"/* | "$src" | "$src"/*) fail "PROCTOR_SF_STATE must be outside the repository and the checkout, so the key and the binding never enter them" ;;
+	"$repo" | "$repo"/* | "$checkout" | "$checkout"/*) fail "PROCTOR_SF_STATE must be outside the repository and the checkout, so the key and the binding never enter them" ;;
 	*'"'* | *'\'*) fail "PROCTOR_SF_STATE holds a quote or backslash, which the binding can't hold: $state" ;;
 esac
 if [ -n "$instance_dir" ]; then
@@ -79,18 +66,11 @@ if [ -n "$instance_dir" ]; then
 	esac
 	env_file=${PROCTOR_ENV_FILE:-}
 	[ -n "$env_file" ] && [ -f "$env_file" ] && [ ! -L "$env_file" ] ||
-		fail "PROCTOR_ENV_FILE isn't a regular file; proctor run, proctor env up and proctor mutate give one with PROCTOR_INSTANCE_DIR"
+		fail "PROCTOR_ENV_FILE isn't a regular file; proctor run and proctor env up give one with PROCTOR_INSTANCE_DIR"
 	binding_file=$instance_dir/binding.yaml
 else
 	env_file=$state/proctor.env
 	binding_file=$state/binding.yaml
-fi
-if [ -n "$mutant" ]; then
-	[ -n "$instance_dir" ] || fail "PROCTOR_MUTANT is set without PROCTOR_INSTANCE_DIR; proctor mutate runs this script with both"
-	[ "$authoritative" -eq 0 ] || fail "proctor mutate builds each copy, so PROCTOR_SF_AUTHORITATIVE must be 0, got $authoritative"
-	if [ "$mutant" != baseline ]; then
-		[ -s "$record" ] || fail "$record is missing, so the unmutated images couldn't be put back after mutant $mutant; the baseline records them first in every proctor mutate run"
-	fi
 fi
 built_digest() {
 	printf '%s\n' "$2" | grep -qx 'sha256:[0-9a-f]\{64\}' ||
@@ -116,8 +96,8 @@ run_compose() {
 		COMPOSE_PROJECT_NAME="$project" SF_PORT="$port" SF_PREVIEW_PORT="$preview_port" SF_DOCKER_GID="$gid" SF_NO_UPDATE_CHECK=1 SF_OSV=off \
 		SF_BOX_SUBNETS="$box_subnets" SF_DEV_KNACKPACK_URL="$knackpack_url" \
 		${SF_BOX_SWEEP_DRY:+SF_BOX_SWEEP_DRY="$SF_BOX_SWEEP_DRY"} \
-		docker compose -p "$project" --project-directory "$src" \
-		-f "$src/compose.yaml" -f "$src/compose.dev.yaml" -f "$src/proctor/environments/compose.proctor.yaml" "$@"
+		docker compose -p "$project" --project-directory "$repo" \
+		-f "$repo/compose.yaml" -f "$repo/compose.dev.yaml" -f "$repo/proctor/environments/compose.proctor.yaml" "$@"
 }
 compose() { (run_compose "$@"); }
 
@@ -179,7 +159,7 @@ if [ "$authoritative" -eq 1 ]; then
 	[ "$id_local" = "$built_local" ] || fail "software-factory-proctor:local is $id_local, not the built image $built_local"
 	[ "$id_gitserver" = "$built_gitserver" ] || fail "software-factory-proctor:gitserver is $id_gitserver, not the built image $built_gitserver"
 	say "starting the loaded images: dev $id_dev, local $id_local, gitserver $id_gitserver"
-elif [ -n "${PROCTOR_INSTANCE_DIR:-}" ] && [ -z "$mutant" ]; then
+elif [ -n "${PROCTOR_INSTANCE_DIR:-}" ]; then
 	for tag in dev local gitserver; do
 		image_id "$tag" >/dev/null || fail "software-factory-proctor:$tag isn't built; proctor run builds it with env/prepare.sh before any instance starts"
 	done
@@ -363,15 +343,6 @@ fi
 } >"$binding_file.part"
 chmod 600 "$env_file" "$binding_file.part" "$state/auth-header" "$state/scrub-patterns"
 mv -f "$binding_file.part" "$binding_file"
-
-if [ "$mutant" = baseline ]; then
-	for tag in dev local gitserver; do
-		id=$(image_id "$tag") || fail "couldn't read the image ID of software-factory-proctor:$tag"
-		printf '%s %s\n' "$tag" "$id"
-	done >"$record.part"
-	mv -f "$record.part" "$record"
-	say "recorded the unmutated images in $record, which down.sh tags again after each mutant"
-fi
 
 if [ "$authoritative" -eq 1 ]; then
 	sh "$here/runner-docker-guard.sh" || fail "the runner's own Docker check failed, so no scenario runs against this stack"

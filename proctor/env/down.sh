@@ -6,8 +6,6 @@ repo=$(cd "$here/../.." && pwd)
 . "$here/instance.sh"
 : "${project:?}" "${state:?}" "${port:?}"
 agents_volume=${project}_agents
-mutant=${PROCTOR_MUTANT:-}
-record=$state/unmutated-images
 
 say() { printf 'sf-proctor: %s\n' "$*" >&2; }
 
@@ -116,44 +114,4 @@ if [ "$stopped" -eq 0 ]; then
 	say "nothing was running"
 fi
 
-code=0
-if [ -n "$mutant" ] && [ "$mutant" != baseline ]; then
-	if [ ! -s "$record" ]; then
-		say "$record is missing; up.sh refuses to build a mutant without it, so no image was changed"
-	elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-		restored=0
-		while read -r tag id; do
-			case "$tag" in
-				dev | local | gitserver) ;;
-				*)
-					say "$record names the tag ${tag:-nothing}, not dev, local or gitserver"
-					code=2
-					continue
-					;;
-			esac
-			printf '%s\n' "$id" | grep -qx 'sha256:[0-9a-f]\{64\}' || {
-				say "$record gives software-factory-proctor:$tag no image ID"
-				code=2
-				continue
-			}
-			built=$(docker image inspect --format '{{.Id}}' "software-factory-proctor:$tag" 2>/dev/null || true)
-			if docker tag "$id" "software-factory-proctor:$tag" &&
-				[ "$(docker image inspect --format '{{.Id}}' "software-factory-proctor:$tag" 2>/dev/null)" = "$id" ]; then
-				restored=$((restored + 1))
-				if [ -n "$built" ] && [ "$built" != "$id" ]; then
-					docker image rm "$built" >/dev/null 2>&1 || say "left mutant $mutant's image $built, which something else still uses"
-				fi
-			else
-				say "couldn't tag the unmutated image $id as software-factory-proctor:$tag again; make proctor builds it again"
-				code=2
-			fi
-		done <"$record"
-		[ "$restored" -eq 3 ] || code=2
-		[ "$code" -ne 0 ] || say "software-factory-proctor:{dev,local,gitserver} are the unmutated images again"
-	else
-		say "Docker isn't reachable, so mutant $mutant's images couldn't be replaced by the unmutated ones"
-		code=2
-	fi
-fi
-[ "$leaked" -eq 0 ] || [ "$code" -ne 0 ] || code=1
-exit "$code"
+exit "$leaked"
