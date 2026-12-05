@@ -14,7 +14,7 @@ if [ -n "${PROCTOR_INSTANCE:-}" ]; then
 	case "${PROCTOR_INSTANCE_NAME:-}" in
 		sf-proctor-"$PROCTOR_INSTANCE") ;;
 		*)
-			printf 'sf-proctor: PROCTOR_INSTANCE_NAME is %s, not sf-proctor-%s; proctor.yaml sets environment.name: sf-proctor, which the docker scope and the specifications rely on\n' "${PROCTOR_INSTANCE_NAME:-nothing}" "$PROCTOR_INSTANCE" >&2
+			printf 'sf-proctor: PROCTOR_INSTANCE_NAME is %s, not sf-proctor-%s; proctor.yaml sets project: sf-proctor, which names the instances and which the docker scope and the specifications rely on\n' "${PROCTOR_INSTANCE_NAME:-nothing}" "$PROCTOR_INSTANCE" >&2
 			exit 2
 			;;
 	esac
