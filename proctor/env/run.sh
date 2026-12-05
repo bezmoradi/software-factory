@@ -87,7 +87,7 @@ if [ -n "${PROCTOR:-}" ]; then
 	proctor_bin=$PROCTOR
 else
 	proctor_bin=$(command -v proctor 2>/dev/null) || {
-		say "proctor isn't on PATH; set PROCTOR to the proctor binary of a build with the features .claude/rules/proctor.md names"
+		say "proctor isn't on PATH; set PROCTOR to the proctor binary of a release of the series requires.proctor in proctor/proctor.yaml names"
 		exit 2
 	}
 fi

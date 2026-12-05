@@ -18,7 +18,7 @@ defaults:
     shell: bash --noprofile --norc -euo pipefail {0}
 
 env:
-  PROCTOR_SERIES: "0.8"
+  PROCTOR_SERIES: "0.9"
   OWNER: bezmoradi
 
 jobs:
