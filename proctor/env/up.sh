@@ -13,7 +13,7 @@ demo_path=/workspace/base/demo
 knackpack_url=https://gitserver.test:8443/public/knackpack.git
 gid=""
 authoritative=${PROCTOR_SF_AUTHORITATIVE:-0}
-checkout=${PROCTOR_SF_CHECKOUT:-$repo}
+checkout=${PROCTOR_SF_CHECKOUT:-${PROCTOR_CHECKOUT:-$repo}}
 src=${PROCTOR_SF_SOURCE:-$repo}
 instance_dir=${PROCTOR_INSTANCE_DIR:-}
 mutant=${PROCTOR_MUTANT:-}
@@ -56,7 +56,13 @@ case "$checkout" in
 	*) fail "PROCTOR_SF_CHECKOUT must be an absolute path, got $checkout" ;;
 esac
 case "$src" in
-	/*) [ -f "$src/compose.yaml" ] && [ -f "$src/proctor/environments/compose.proctor.yaml" ] || fail "PROCTOR_SF_SOURCE isn't a copy of this repository: $src" ;;
+	/*)
+		for f in compose.yaml compose.dev.yaml proctor/environments/compose.proctor.yaml; do
+			[ -f "$src/$f" ] && continue
+			[ "$src" != "$repo" ] && fail "PROCTOR_SF_SOURCE isn't a copy of this repository: $src"
+			fail "$repo has no $f; under proctor run --base-environment it is the base commit's copy, which holds the root Compose files only when proctor.yaml's protected_paths lists them"
+		done
+		;;
 	*) fail "PROCTOR_SF_SOURCE must be an absolute path, got $src" ;;
 esac
 if [ "$src" != "$repo" ] && { [ "$authoritative" -eq 1 ] || [ -n "$mutant" ]; }; then
@@ -165,12 +171,7 @@ on_exit() {
 trap on_exit EXIT
 
 image_id() { docker image inspect --format '{{.Id}}' "software-factory-proctor:$1" 2>/dev/null; }
-if [ -n "${PROCTOR_INSTANCE_DIR:-}" ] && [ -z "$mutant" ]; then
-	for tag in dev local gitserver; do
-		image_id "$tag" >/dev/null || fail "software-factory-proctor:$tag isn't built; proctor run builds it with env/prepare.sh before any instance starts"
-	done
-	say "starting the images env/prepare.sh built for every instance"
-elif [ "$authoritative" -eq 1 ]; then
+if [ "$authoritative" -eq 1 ]; then
 	id_dev=$(image_id dev) || fail "software-factory-proctor:dev isn't loaded; PROCTOR_SF_AUTHORITATIVE=1 starts the images built from the tested commit and builds none"
 	id_local=$(image_id local) || fail "software-factory-proctor:local isn't loaded; PROCTOR_SF_AUTHORITATIVE=1 starts the images built from the tested commit and builds none"
 	id_gitserver=$(image_id gitserver) || fail "software-factory-proctor:gitserver isn't loaded; PROCTOR_SF_AUTHORITATIVE=1 starts the images built from the tested commit and builds none"
@@ -178,6 +179,11 @@ elif [ "$authoritative" -eq 1 ]; then
 	[ "$id_local" = "$built_local" ] || fail "software-factory-proctor:local is $id_local, not the built image $built_local"
 	[ "$id_gitserver" = "$built_gitserver" ] || fail "software-factory-proctor:gitserver is $id_gitserver, not the built image $built_gitserver"
 	say "starting the loaded images: dev $id_dev, local $id_local, gitserver $id_gitserver"
+elif [ -n "${PROCTOR_INSTANCE_DIR:-}" ] && [ -z "$mutant" ]; then
+	for tag in dev local gitserver; do
+		image_id "$tag" >/dev/null || fail "software-factory-proctor:$tag isn't built; proctor run builds it with env/prepare.sh before any instance starts"
+	done
+	say "starting the images env/prepare.sh built for every instance"
 else
 	say "building the images software-factory-proctor:{dev,local,gitserver} (log: $state/build.log)"
 	compose build >"$state/build.log" 2>&1 || {
@@ -365,6 +371,10 @@ if [ "$mutant" = baseline ]; then
 	done >"$record.part"
 	mv -f "$record.part" "$record"
 	say "recorded the unmutated images in $record, which down.sh tags again after each mutant"
+fi
+
+if [ "$authoritative" -eq 1 ]; then
+	sh "$here/runner-docker-guard.sh" || fail "the runner's own Docker check failed, so no scenario runs against this stack"
 fi
 
 ok=1

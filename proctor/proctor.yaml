@@ -13,6 +13,7 @@ requires:
     - env.commands
     - env.json
     - environment
+    - environment.checkout
     - environment.name
     - environment.prepare
     - exe07.tied_reads

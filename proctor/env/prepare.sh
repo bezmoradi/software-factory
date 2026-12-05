@@ -16,6 +16,18 @@ if ! command -v docker >/dev/null 2>&1 && [ -x /Applications/Docker.app/Contents
 	PATH="$PATH:/Applications/Docker.app/Contents/Resources/bin"
 fi
 export PATH
+
+case "${PROCTOR_SF_AUTHORITATIVE:-0}" in
+	1)
+		say "checking the route tables of the tested checkout"
+		sh "$here/routes.sh"
+		say "building nothing: PROCTOR_SF_AUTHORITATIVE=1 starts the images the workflow built from the tested commit"
+		exit 0
+		;;
+esac
+if [ -n "${PROCTOR_CHECKOUT:-}" ] && [ "$(cd "$repo" && pwd -P)" != "$(cd "$PROCTOR_CHECKOUT" && pwd -P)" ]; then
+	fail "these scripts run from a copy of the base commit (proctor run --base-environment), not from $PROCTOR_CHECKOUT, so there is nothing to build here; an authoritative run passes --environment-var PROCTOR_SF_AUTHORITATIVE=1 and the built images' IDs"
+fi
 docker info >/dev/null 2>&1 || fail "Docker isn't running, or this user can't reach it"
 
 say "building the images software-factory-proctor:{dev,local,gitserver} once, for all ${PROCTOR_INSTANCES:-1} instances"
