@@ -3,40 +3,75 @@ name: Proctor
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
 
 permissions: {}
 
 concurrency:
-  group: proctor-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  group: proctor-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
 env:
-  PROCTOR_REPO: bezmoradi/proctor
+  PROCTOR_SERIES: "0.8"
+  OWNER: bezmoradi
 
 jobs:
-  release:
-    name: Proctor release
+  approval:
+    name: Proctor approval
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions: {}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     outputs:
-      tag: ${{ steps.latest.outputs.tag }}
+      approved_head: ${{ steps.approval.outputs.approved_head }}
+      changes: ${{ steps.approval.outputs.changes }}
     steps:
-      - name: Find the latest Proctor release, once for the whole run
-        id: latest
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
+          persist-credentials: false
+      - name: Set up Proctor
+        id: proctor
+        uses: bezmoradi/proctor/actions/setup-proctor@caacb8423cd82d7da054ef8c11df8493974104e6
+        with:
+          version: ${{ env.PROCTOR_SERIES }}
+      - name: Count the protected changes and decide whether the owner approved them, running nothing from the commits
+        id: approval
         env:
-          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PROCTOR_BIN: ${{ steps.proctor.outputs.bin }}
         run: |
-          tag=$(gh release view -R "$PROCTOR_REPO" --json tagName --jq .tagName)
-          if ! printf '%s\n' "$tag" | grep -qxE 'v[0-9]+\.[0-9]+\.[0-9]+'; then
-            echo "::error::The latest release of $PROCTOR_REPO is tagged '$tag', not v<major>.<minor>.<patch>."
-            exit 1
-          fi
-          echo "Proctor $tag is the latest release; every later job of this run uses it."
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          case "$GITHUB_EVENT_NAME" in
+            push)
+              "$PROCTOR_BIN/proctor" diff --github-event --config proctor/proctor.yaml --json > "$RUNNER_TEMP/diff.json"
+              changes=$(jq -e '.protected_changes | numbers' "$RUNNER_TEMP/diff.json")
+              echo "A push to main is a merged pull request: main takes changes only through pull requests that passed Proctor verdict and the Workflow guard."
+              approved_head=$GITHUB_SHA
+              ;;
+            pull_request)
+              "$PROCTOR_BIN/proctor" ci approval --config proctor/proctor.yaml --label review-override --owner "$OWNER" > "$RUNNER_TEMP/approval.json"
+              jq . "$RUNNER_TEMP/approval.json"
+              changes=$(jq -e '.protected_changes | numbers' "$RUNNER_TEMP/approval.json")
+              approved_head=$(jq -r '.approved_head // empty' "$RUNNER_TEMP/approval.json")
+              ;;
+            *)
+              echo "::error::The workflow doesn't handle the $GITHUB_EVENT_NAME event."
+              exit 1
+              ;;
+          esac
+          echo "$changes protected change(s); approved head: ${approved_head:-none}"
+          {
+            echo "changes=$changes"
+            echo "approved_head=$approved_head"
+          } >> "$GITHUB_OUTPUT"
 
   build:
     name: Proctor build
@@ -94,19 +129,21 @@ jobs:
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: proctor-images
+          name: proctor-subject
           path: ${{ runner.temp }}/images.tar
           retention-days: 1
           if-no-files-found: error
 
   verify:
     name: Proctor run
-    needs: [release, build]
+    needs: [approval, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     permissions:
       contents: read
       id-token: write
+    outputs:
+      proctor-version: ${{ steps.proctor.outputs.version }}
     env:
       VM_IMAGE_URL: https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-amd64.img
       VM_IMAGE_SHA256: 04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94
@@ -140,6 +177,11 @@ jobs:
         with:
           fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
           persist-credentials: false
+      - name: Set up Proctor
+        id: proctor
+        uses: bezmoradi/proctor/actions/setup-proctor@caacb8423cd82d7da054ef8c11df8493974104e6
+        with:
+          version: ${{ env.PROCTOR_SERIES }}
       - name: Find the base
         id: base
         env:
@@ -184,7 +226,7 @@ jobs:
             echo "::error::The base $BASE has none of proctor/env/, proctor/environments/, compose.yaml and compose.dev.yaml, so the environment can't start until a change that adds them is merged."
             exit 1
           fi
-          if tr '\0' '\n' < "$RUNNER_TEMP/env-tree" | grep -vqE '^100(644|755) blob '; then
+          if tr '\0' '\n' < "$RUNNER_TEMP/env-tree" | grep -vE '^100(644|755) blob ' > /dev/null; then
             echo "::error::proctor/env/, proctor/environments/, compose.yaml or compose.dev.yaml at the base holds something other than regular files."
             exit 1
           fi
@@ -221,7 +263,7 @@ jobs:
           test -r /dev/kvm && test -w /dev/kvm
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils
-          qemu-system-x86_64 --version | head -n 1
+          qemu-system-x86_64 --version | sed -n 1p
       - name: Download the VM's Ubuntu image and Docker, each checked by SHA-256
         run: |
           vm="$RUNNER_TEMP/vm"
@@ -337,7 +379,7 @@ jobs:
           test "$ok" = 1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: proctor-images
+          name: proctor-subject
           path: ${{ runner.temp }}/images
       - name: Load the images built from the tested commit into the VM's Docker
         env:
@@ -352,43 +394,9 @@ jobs:
           test "$(docker image inspect --format '{{.Id}}' software-factory-proctor:local)" = "$LOCAL"
           test "$(docker image inspect --format '{{.Id}}' software-factory-proctor:gitserver)" = "$GITSERVER"
           echo "loaded dev $DEV, local $LOCAL, gitserver $GITSERVER"
-      - name: Download Proctor and check its signed provenance
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.release.outputs.tag }}
-        run: |
-          if ! printf '%s\n' "$TAG" | grep -qxE 'v[0-9]+\.[0-9]+\.[0-9]+'; then
-            echo "::error::The release job gave the tag '$TAG', not v<major>.<minor>.<patch>."
-            exit 1
-          fi
-          version=${TAG#v}
-          name="proctor-$version-linux-amd64"
-          dl="$RUNNER_TEMP/proctor-download"
-          rm -rf "$dl"
-          mkdir -p "$dl"
-          for f in "$name.tar.gz" SHA256SUMS; do
-            curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$dl/$f" "https://github.com/$PROCTOR_REPO/releases/download/$TAG/$f"
-            gh attestation verify "$dl/$f" -R "$PROCTOR_REPO" --signer-workflow "$PROCTOR_REPO/.github/workflows/release.yml" \
-              --source-ref "refs/tags/$TAG" --deny-self-hosted-runners
-          done
-          sum=$(awk -v n="$name.tar.gz" 'NF == 2 && $2 == n { print $1 }' "$dl/SHA256SUMS")
-          if ! printf '%s\n' "$sum" | grep -qxE '[0-9a-f]{64}'; then
-            echo "::error::The release's SHA256SUMS has no single line for $name.tar.gz."
-            exit 1
-          fi
-          echo "$sum  $dl/$name.tar.gz" | sha256sum --strict -c -
-          dist="$RUNNER_TEMP/proctor-dist"
-          rm -rf "$dist"
-          mkdir -p "$dist"
-          tar -xzf "$dl/$name.tar.gz" -C "$dist" --no-same-owner
-          bin="$dist/$name"
-          (cd "$bin" && sha256sum --strict -c SHA256SUMS)
-          test "$("$bin/proctor" version)" = "$version"
-          test -x "$bin/proctor-driver-docker"
-          test -x "$bin/proctor-driver-http"
-          echo "Proctor $TAG, archive sha256 $sum, proctor sha256 $(sha256sum "$bin/proctor" | cut -d' ' -f1)"
-          echo "PROCTOR=$bin/proctor" >> "$GITHUB_ENV"
       - name: Write the check that the runner's own Docker runs nothing, and run Proctor only after it
+        env:
+          PROCTOR_BIN: ${{ steps.proctor.outputs.bin }}
         run: |
           guard="$RUNNER_TEMP/runner-docker-guard.sh"
           cat > "$guard" <<'EOF'
@@ -436,7 +444,7 @@ jobs:
           if [ "\${1:-}" = run ]; then
             sh $guard
           fi
-          exec $PROCTOR "\$@"
+          exec $PROCTOR_BIN/proctor "\$@"
           EOF
           chmod 0755 "$guard" "$guarded/proctor"
           echo "PROCTOR_GUARDED=$guarded/proctor" >> "$GITHUB_ENV"
@@ -447,11 +455,11 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ steps.base.outputs.base }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          APPROVED_HEAD: ${{ needs.approval.outputs.approved_head }}
           PROCTOR_SF_BUILT_DEV_DIGEST: ${{ needs.build.outputs.dev }}
           PROCTOR_SF_BUILT_LOCAL_DIGEST: ${{ needs.build.outputs.local }}
           PROCTOR_SF_BUILT_GITSERVER_DIGEST: ${{ needs.build.outputs.gitserver }}
         run: |
-          echo "running proctor with sha256 $(sha256sum "$PROCTOR" | cut -d' ' -f1)"
           case "$EVENT" in
             pull_request) set -- --pr-head "$PR_HEAD" ;;
             push) set -- --base "$BASE" ;;
@@ -460,6 +468,9 @@ jobs:
               exit 1
               ;;
           esac
+          if [ -n "$APPROVED_HEAD" ]; then
+            set -- "$@" --approved-head "$APPROVED_HEAD"
+          fi
           set -- "$@" --no-progress
           state="$RUNNER_TEMP/sf-proctor"
           rc=0
@@ -486,6 +497,7 @@ jobs:
         with:
           name: proctor-report-${{ github.run_attempt }}
           path: ${{ runner.temp }}/report-${{ github.run_attempt }}.json
+          retention-days: 14
           if-no-files-found: error
       - name: Tear the stack down
         if: always()
@@ -506,7 +518,7 @@ jobs:
 
   verdict:
     name: Proctor verdict
-    needs: [release, build, verify]
+    needs: [approval, build, verify]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -518,41 +530,21 @@ jobs:
         with:
           name: proctor-report-${{ github.run_attempt }}
           path: ${{ runner.temp }}/report
-      - name: Every job succeeded and the report passed
+      - name: Set up Proctor
+        id: proctor
+        uses: bezmoradi/proctor/actions/setup-proctor@caacb8423cd82d7da054ef8c11df8493974104e6
+        with:
+          version: ${{ needs.verify.outputs.proctor-version || env.PROCTOR_SERIES }}
+      - name: Every job succeeded and the report is a passing authoritative run of this commit
         env:
-          RELEASE: ${{ needs.release.result }}
-          BUILD: ${{ needs.build.result }}
-          VERIFY: ${{ needs.verify.result }}
-          TAG: ${{ needs.release.outputs.tag }}
-          TESTED: ${{ github.sha }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
+          PROCTOR_BIN: ${{ steps.proctor.outputs.bin }}
+          NEEDS: ${{ toJSON(needs) }}
+          VERSION: ${{ steps.proctor.outputs.version }}
+          CHANGES: ${{ needs.approval.outputs.changes }}
         run: |
-          echo "release: $RELEASE, build: $BUILD, run: $VERIFY"
-          ok=1
-          for result in "$RELEASE" "$BUILD" "$VERIFY"; do
-            [ "$result" = success ] || ok=0
-          done
-          report="$RUNNER_TEMP/report/report-$RUN_ATTEMPT.json"
-          if [ ! -f "$report" ] || [ -L "$report" ]; then
-            echo "::error::This attempt left no Proctor report."
-            ok=0
-          elif ! jq -e -s --arg tested "$TESTED" --arg run "$RUN_ID" --arg attempt "$RUN_ATTEMPT" --arg version "${TAG#v}" '
-              length == 1 and (.[0] | type == "object"
-                and .mode == "authoritative"
-                and .result == "passed" and .exit_code == 0
-                and (.provenance | type == "object")
-                and .provenance.tested_commit == $tested
-                and .provenance.ci_run_id == $run
-                and .provenance.ci_run_attempt == $attempt
-                and .provenance.proctor_version == $version
-                and (.scenarios | type == "array"))' "$report" > /dev/null; then
-            echo "::error::The report isn't a passing authoritative report of Proctor ${TAG:-(unknown)} for $TESTED from this attempt."
-            ok=0
-          elif ! jq -e '.trust.workflow_identity | type == "object"' "$report" > /dev/null; then
-            echo "::error::Proctor couldn't verify this workflow's identity, since the job got no OIDC token. A pull request from a fork gets none; push a copy of its branch to this repository instead."
-            ok=0
-          else
-            jq -r '"report: \(.result), exit \(.exit_code), Proctor \(.provenance.proctor_version), tested \(.provenance.tested_commit), base \(.provenance.base), workflow changed: \(.trust.workflow_changed), environment: \(.trust.environment)"' "$report"
+          set --
+          if [ -n "$CHANGES" ]; then
+            set -- --protected-changes "$CHANGES"
           fi
-          test "$ok" = 1
+          "$PROCTOR_BIN/proctor" report verdict "$RUNNER_TEMP/report/report-$GITHUB_RUN_ATTEMPT.json" \
+            --github --needs "$NEEDS" --proctor-version "$VERSION" --allow-unproven docker/read_only "$@"
