@@ -3,3 +3,5 @@
 /.gitattributes @bezmoradi
 /.gitmodules @bezmoradi
 /.lfsconfig @bezmoradi
+/compose.yaml @bezmoradi
+/compose.dev.yaml @bezmoradi
