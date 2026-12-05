@@ -5,7 +5,6 @@ umask 077
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 state=${PROCTOR_SF_STATE:-/tmp/sf-proctor}
-authoritative=${PROCTOR_SF_AUTHORITATIVE:-0}
 checkout=${PROCTOR_SF_CHECKOUT:-$repo}
 
 say() { printf 'sf-proctor: %s\n' "$*" >&2; }
@@ -34,18 +33,17 @@ while [ "$n" -gt 0 ]; do
 			exit 2
 			;;
 		--authoritative | --authoritative=*)
-			say "set PROCTOR_SF_AUTHORITATIVE=1 instead of $a, so up.sh starts the loaded images rather than building its own"
+			say "$a isn't for this script, which runs locally; CI's authoritative run is proctor run --authoritative --base-environment (.claude/rules/ci.md)"
 			exit 2
 			;;
 		*) set -- "$@" "$a" ;;
 	esac
 done
 
-case "$authoritative" in
+case "${PROCTOR_SF_AUTHORITATIVE:-0}" in
 	0) ;;
-	1) set -- --authoritative "$@" ;;
 	*)
-		say "PROCTOR_SF_AUTHORITATIVE must be 0 or 1, got $authoritative"
+		say "PROCTOR_SF_AUTHORITATIVE is for proctor run --authoritative --base-environment, which CI runs; this script runs locally, so unset it"
 		exit 2
 		;;
 esac
@@ -70,10 +68,6 @@ if [ -n "$instances" ]; then
 	esac
 	[ "$keep" -eq 0 ] || {
 		say "--keep can't go with --instances: proctor run stops every instance it started"
-		exit 2
-	}
-	[ "$authoritative" -eq 0 ] || {
-		say "--instances can't go with PROCTOR_SF_AUTHORITATIVE=1: authoritative mode checks one stack the workflow started"
 		exit 2
 	}
 	set -- --instances "$instances" "$@"
@@ -124,10 +118,8 @@ chmod 700 "$state"
 rm -f "$state/report.json" "$state/scrub-patterns"
 scrub_dir=$state/scrub
 rm -rf "$scrub_dir"
-if [ "$authoritative" -eq 0 ]; then
-	mkdir -m 700 "$scrub_dir"
-	export PROCTOR_SF_SCRUB_DIR="$scrub_dir"
-fi
+mkdir -m 700 "$scrub_dir"
+export PROCTOR_SF_SCRUB_DIR="$scrub_dir"
 
 started=0
 instance=""
@@ -138,27 +130,12 @@ finish() {
 	fi
 	if [ "$keep" -eq 1 ]; then
 		say "--keep: the stack stays up on 127.0.0.1:$((17799 + 10 * (${instance:-1} - 1))) as instance ${instance:-?}; run against it with proctor run --reuse-instance ${instance:-N}, and stop it with proctor env down --instance ${instance:-N}"
-	elif [ "$authoritative" -eq 1 ]; then
-		sh "$here/down.sh" || true
 	fi
 }
 trap finish EXIT
 
 set +e
-if [ "$authoritative" -eq 1 ]; then
-	if [ "$keep" -eq 1 ]; then
-		say "--keep takes a local run; PROCTOR_SF_AUTHORITATIVE=1 runs the stack this script starts and stops"
-		exit 2
-	fi
-	set -e
-	sh "$here/up.sh"
-	started=1
-	set +e
-	(
-		cd "$checkout"
-		exec "$proctor_bin" run -r . -b "$state/binding.yaml" --env-file "$state/proctor.env" --report "$state/report.json" "$@"
-	)
-elif [ "$keep" -eq 1 ]; then
+if [ "$keep" -eq 1 ]; then
 	upped=$(cd "$checkout" && "$proctor_bin" env up -r . --json)
 	code=$?
 	instance=$(printf '%s\n' "$upped" | sed -n 's/^ *"index": *\([0-9][0-9]*\),*$/\1/p' | head -n 1)
@@ -182,22 +159,14 @@ fi
 code=$?
 set -e
 say "proctor exit $code"
-engine_log=""
-[ "$authoritative" -eq 0 ] || engine_log=$state/engine.log
 
-if [ "$authoritative" -eq 0 ]; then
-	find "$scrub_dir" -type f -exec cat {} + >"$state/scrub-patterns"
-fi
+find "$scrub_dir" -type f -exec cat {} + >"$state/scrub-patterns"
 leaked=""
 if [ ! -s "$state/scrub-patterns" ]; then
 	say "up.sh left no $state/scrub-patterns, since the stack didn't start, so the scrub check couldn't run"
 	[ "$code" -ne 0 ] || code=1
-else
-	for f in "$state/report.json" ${engine_log:+"$engine_log"}; do
-		if [ -f "$f" ] && grep -qF -f "$state/scrub-patterns" "$f"; then
-			leaked="$leaked $f"
-		fi
-	done
+elif [ -f "$state/report.json" ] && grep -qF -f "$state/scrub-patterns" "$state/report.json"; then
+	leaked=" $state/report.json"
 fi
 if [ ! -s "$state/scrub-patterns" ]; then
 	:
@@ -205,24 +174,17 @@ elif [ -n "$leaked" ]; then
 	say "a credential of this run is in:$leaked; delete the file before sharing anything from $state"
 	[ "$code" -ne 0 ] || code=1
 else
-	say "scrub check passed: no credential of this run in $state/report.json${engine_log:+ or $engine_log}"
+	say "scrub check passed: no credential of this run in $state/report.json"
 fi
 shown=""
-for f in "$state/report.json" ${engine_log:+"$engine_log"}; do
-	if [ -f "$f" ] && [ -n "$(grep -oE 'code=[0-9a-f]{64}' "$f" | grep -vx 'code=0\{64\}')" ]; then
-		shown="$shown $f"
-	fi
-done
+if [ -f "$state/report.json" ] && [ -n "$(grep -oE 'code=[0-9a-f]{64}' "$state/report.json" | grep -vx 'code=0\{64\}')" ]; then
+	shown=" $state/report.json"
+fi
 if [ -n "$shown" ]; then
 	say "a preview code the engine issued is in:$shown; save it with secret: true in the step that answers it (.claude/rules/proctor.md, Preview)"
 	[ "$code" -ne 0 ] || code=1
 else
-	say "scrub check passed: no preview code in $state/report.json${engine_log:+ or $engine_log}"
+	say "scrub check passed: no preview code in $state/report.json"
 fi
-if [ "$authoritative" -eq 1 ]; then
-	errors=$(grep -c 'level=ERROR' "$state/engine.log" 2>/dev/null || true)
-	say "the engine logged ${errors:-0} level=ERROR lines ($state/engine.log), a count beside Proctor's app-log check, which fails the scenario during which a line was written"
-else
-	say "each instance's down.sh checked its engine log for the run's credentials and preview codes and counted its level=ERROR lines; see the down.log of each instance the report's instances.runs[].logs names"
-fi
+say "each instance's down.sh checked its engine log for the run's credentials and preview codes and counted its level=ERROR lines; see the down.log of each instance the report's instances.runs[].logs names"
 exit "$code"
