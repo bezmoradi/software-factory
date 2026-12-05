@@ -5,9 +5,11 @@ requires:
     - app_logs
     - app_logs.logfmt
     - approved_logs
+    - ci.approval
     - cleanup
     - cleanup.eventually
     - cleanup.unless_passed
+    - diff.github_event
     - docker
     - drivers.restart
     - env.commands
@@ -51,6 +53,10 @@ requires:
     - redaction.everywhere
     - relations
     - report.always
+    - report.verdict
+    - report.verdict_all_proofs
+    - report.verdict_driver_proof
+    - report.verdict_unowned_changes
     - run.env_file_authoritative
     - run.instances
     - run.reuse_instance
