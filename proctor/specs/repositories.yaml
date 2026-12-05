@@ -1,5 +1,3 @@
-version: 2
-suite: repositories
 scenarios:
   - id: REP-001
     name: "Saving the git host's token again keeps one entry for the host, named by its URL; the project list offers only Claude Code and, in the development overlay, the development ACP agent"
@@ -22,6 +20,7 @@ scenarios:
             "$.body.host.host": "https://gitserver.test:8443"
           present: ["$.body.host.savedAt"]
           absent: ["$.body.warning", "$.body.token"]
+        waive: { FIX-05: "the dev git host has one fixed address, gitserver.test:8443, so the host can't carry ${run.id}; every run starts a new stack whose only saved host is the one up.sh saved, and one-entry counts it once after this save" }
       - id: one-entry
         do: http.request
         identity: page
@@ -38,8 +37,11 @@ scenarios:
               - { enabled: true, expect: any, id: dev-acp, method: acp, name: "Development ACP agent", models: [], efforts: [], fields: { model: false, effort: false, expect: true }, command: "its ACP server" }
           count:
             "$.body.hosts": { where: { host: "https://gitserver.test:8443" }, is: 1 }
+          contains:
+            "$.body.hosts[0].host": "gitserver.test:8443"
           any:
             "$.body.projects": { path: /workspace/base/demo, name: demo }
+        waive: { HTTP-09: "/api/projects takes only an empty body, so the read can't be scoped to this run; every run starts a new stack whose volumes down.sh removed, so these lists hold only what this run's environment and scenarios made: the starters are the engine's own fixed list, and hosts the one token up.sh saved" }
 
   - id: REP-002
     name: "Adding a repository that is in the list already is refused, and the list keeps it once"
@@ -73,6 +75,7 @@ scenarios:
             "$.body.cloning": []
           count:
             "$.body.projects": { where: { url: "https://gitserver.test:8443/dev/demo.git" }, is: 1 }
+        waive: { HTTP-09: "/api/projects takes only an empty body, so the read can't be scoped to this run; every run starts a new stack whose volumes down.sh removed, so these lists hold only what this run's environment and scenarios made, and the count shows that the project up.sh added is listed once after add-again" }
 
   - id: REP-003
     name: "A second repository whose name is taken is cloned under a new name, listed when the clone finishes, and removed again"
@@ -132,9 +135,10 @@ scenarios:
           equal:
             "$.status": 200
           none:
-            "$.body.projects": { url: "https://gitserver.test:8443/demo.git" }
+            "$.body.projects": { name: demo-2 }
           any:
             "$.body.projects": { name: demo }
+          excludes: { "$.body.projects": "https://gitserver.test:8443/demo.git" }
 
   - id: REP-004
     name: "A repository the git host doesn't have fails to clone and is never listed"
@@ -265,6 +269,7 @@ scenarios:
             "$.body.projects": { name: "refused-${run.id}" }
           any:
             "$.body.projects": { name: demo }
+        waive: { HTTP-09: "/api/projects takes only an empty body, so the read can't be scoped to this run; every run starts a new stack whose volumes down.sh removed, so these lists hold only what this run's environment and scenarios made, so cloning is empty once no clone this run started still runs" }
 
   - id: REP-006
     name: "A project's numbers carry its \"after review\" counts, CI failures and pull request review comments after its reviews passed, which are 0 while the engine follows no pull request with a reviewed push"
@@ -334,6 +339,7 @@ scenarios:
             "$.body.projects": { name: demo-2, path: /workspace/base/demo-2, url: "https://gitserver.test:8443/demo.git", branch: main }
           none:
             "$.body.cloning": { url: "https://gitserver.test:8443/demo.git" }
+        save: { clone: "$.body.projects[?@.url=='https://gitserver.test:8443/demo.git'].name" }
       - id: framed
         do: http.frames
         on: events
@@ -378,3 +384,4 @@ scenarios:
             "$.body.projects": { url: "https://gitserver.test:8443/demo.git" }
           any:
             "$.body.projects": { name: demo }
+          excludes: { "$.body.projects": "${clone}" }

@@ -1,5 +1,3 @@
-version: 2
-suite: fields
 tables:
   - id: FLD-T01
     name: "A route refuses a body its field check doesn't accept, naming the field, with a message in words"
@@ -15,8 +13,7 @@ tables:
         "$.status": 400
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: "${row.error}", message: "${row.message}" }
-    no_state_check: "refused with 400 by the route's own field check before it acts, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
-    waive: { EXE-09: { rows: [fld_remove_session, fld_remove_session_offer, fld_remove_repo], reason: "every row is refused with 400 by the route's own field check before it acts, so nothing can be removed: the remove-repo row's empty body names no repository, the fld_remove_session row's body names no session, and the fld_remove_session_offer row's flag and value are fields the route refuses" } }
+    waive: { EXE-07: "refused with 400 by the route's own field check before it acts, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own", EXE-09: { rows: [fld_remove_session, fld_remove_session_offer, fld_remove_repo], reason: "every row is refused with 400 by the route's own field check before it acts, so nothing can be removed: the remove-repo row's empty body names no repository, the fld_remove_session row's body names no session, and the fld_remove_session_offer row's flag and value are fields the route refuses" } }
     columns: ["case", "route", "body", "error", "message"]
     rows:
       - ["fld_replay", "/api/replay", { proctorUnknownField: true }, "fields", "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again."]
@@ -211,7 +208,7 @@ tables:
         "$.status": 400
         "$.body.error": "${row.error}"
         "$.body.message": "${row.message}"
-    no_state_check: "refused with 400 by the route's own field check before it acts, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
+    waive: { EXE-07: "refused with 400 by the route's own field check before it acts, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own" }
     columns: ["case", "route", "body", "error", "message"]
     rows:
       - ["msg_dispatch_mode", "/api/dispatch", { path: /workspace/base/demo, agent: dev-acp, mode: bypassPermissions }, "mode", "The page starts every session in the agent's asking mode, never auto mode."]
@@ -258,7 +255,7 @@ tables:
         "$.status": 400
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: "${row.error}", message: "${row.message}" }
-    no_state_check: "refused with 400 by the route's own check of the value before it saves, sends or starts anything, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
+    waive: { EXE-07: "refused with 400 by the route's own check of the value before it saves, sends or starts anything, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own" }
     columns: ["case", "route", "body", "error", "message"]
     rows:
       - ["msg_message_images_many", "/api/message", { sid: "00000000-0000-4000-8000-000000000000", text: proctor, images: ["000000000000000000000001", "000000000000000000000002", "000000000000000000000003", "000000000000000000000004", "000000000000000000000005"] }, "text", "You can attach up to 4 images to a message."]
@@ -283,7 +280,7 @@ tables:
         "$.status": 400
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: fields, field: "${row.field}", message: "${row.message}" }
-    no_state_check: "refused with 400 by the route's own check of the caps before Limits.SetProject or SetSession saves anything, and check saves nothing at all, so the route changed nothing; /api/limits isn't declared a read, since its op decides read or write, and no other read shows caps"
+    waive: { EXE-07: "refused with 400 by the route's own check of the caps before Limits.SetProject or SetSession saves anything, and check saves nothing at all, so the route changed nothing; /api/limits isn't declared a read, since its op decides read or write, and no other read shows caps" }
     columns: ["case", "body", "field", "message"]
     rows:
       - ["fld_limits_disk_negative", { op: session, sid: "00000000-0000-4000-8000-000000000000", money: 0, minutes: 0, turns: 0, disk: -1 }, "disk", "Needs whole GiB, 0 to 4,096; 0 or empty is off."]
@@ -325,8 +322,7 @@ tables:
         "$.status": 400
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: "${row.error}", field: "${row.field}", message: "${row.message}" }
-    no_state_check: "refused with 400 by the route's own check of the value before it saves, sends or starts anything, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
-    waive: { FIX-05: { rows: [msg_project_hold, msg_project_hold_lines], reason: "each of these rows sends the route's fixed op name, hold, which a later row's error, the engine's fixed refusal code for that op, happens to repeat; neither can carry ${run.id}, and every row's 400 is answered from its own body before anything is read or saved, so no earlier run's data can make it match" } }
+    waive: { EXE-07: "refused with 400 by the route's own check of the value before it saves, sends or starts anything, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own", FIX-05: { rows: [msg_project_hold, msg_project_hold_lines], reason: "each of these rows sends the route's fixed op name, hold, which a later row's error, the engine's fixed refusal code for that op, happens to repeat; neither can carry ${run.id}, and every row's 400 is answered from its own body before anything is read or saved, so no earlier run's data can make it match" } }
     columns: ["case", "route", "body", "error", "field", "message"]
     rows:
       - ["msg_project_check_long", "/api/project-commands", { op: set, name: demo, check: "${fill(365)}", setup: "" }, "command", "check", "One line of at most 300 bytes, with no control characters."]
@@ -389,7 +385,7 @@ tables:
         "$.status": 400
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: "${row.error}", field: "${row.field}", message: "${row.message}" }
-    no_state_check: "refused with 400 by the route's own field check before it reads an issue or a pull request, opens a container or starts a session, so nothing changed; /api/dispatch isn't a declared read, and no single read shows what a refused start would have started"
+    waive: { EXE-07: "refused with 400 by the route's own field check before it reads an issue or a pull request, opens a container or starts a session, so nothing changed; /api/dispatch isn't a declared read, and no single read shows what a refused start would have started" }
     columns: ["case", "route", "body", "error", "field", "message"]
     rows:
       - ["start_dispatch_issue_hash", "/api/dispatch", { path: /workspace/base/demo, agent: dev-acp, issue: 1, issueHash: abc }, "issue", "issue", "Read the issue again before starting from it."]
@@ -410,7 +406,7 @@ tables:
         "$.status": 404
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: project, message: "That project is no longer in the list." }
-    no_state_check: "the page adapter takes the number and IssueStarts.Read answers 404 because no project has this path, before it asks the git host for anything, so the route read nothing and changed nothing; /api/issues isn't a declared read, since its op decides what it reads"
+    waive: { EXE-07: "the page adapter takes the number and IssueStarts.Read answers 404 because no project has this path, before it asks the git host for anything, so the route read nothing and changed nothing; /api/issues isn't a declared read, since its op decides what it reads" }
     columns: ["case", "number"]
     rows:
       - ["issues_number_typed", "42"]
@@ -432,7 +428,7 @@ tables:
         "$.status": 409
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: "${row.error}", message: "${row.message}" }
-    no_state_check: "refused with 409 by Splits.Unqueue and Splits.Dismiss because no goal session with this id holds that card, so nothing changed; /api/split isn't a declared read, since its op decides read or write"
+    waive: { EXE-07: "refused with 409 by Splits.Unqueue and Splits.Dismiss because no goal session with this id holds that card, so nothing changed; /api/split isn't a declared read, since its op decides read or write" }
     columns: ["case", "route", "body", "error", "message"]
     rows:
       - ["split_unqueue_unknown", "/api/split", { op: unqueue, sid: "00000000-0000-4000-8000-000000000000", card: "0123456789abcdef0123456789abcdef" }, "card", "That card isn't in the queue any more."]
@@ -452,7 +448,7 @@ tables:
         "$.status": 404
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: "${row.error}", message: "${row.message}" }
-    no_state_check: "refused with 404 by Copies.Approve, Copies.Decline and Copies.Remove because no session with this id holds that card, so nothing was fetched, declined or removed; /api/copies isn't a declared read, since its op decides what it does"
+    waive: { EXE-07: "refused with 404 by Copies.Approve, Copies.Decline and Copies.Remove because no session with this id holds that card, so nothing was fetched, declined or removed; /api/copies isn't a declared read, since its op decides what it does" }
     columns: ["case", "route", "body", "error", "message"]
     rows:
       - ["copies_approve_unknown", "/api/copies", { op: approve, sid: "00000000-0000-4000-8000-000000000000", card: "0123456789abcdef0123456789abcdef" }, "card", "That card isn't there any more."]
@@ -473,7 +469,7 @@ tables:
         "$.status": 409
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: "git host", field: "${row.field}", message: "${row.message}" }
-    no_state_check: "refused with 409 by Grants.checkCredential or draftPreset before SaveCredential or SavePreset reads or writes the credentials or presets file, and preset-check saves nothing at all, so the route changed nothing; /api/credentials isn't a declared read, since its op decides read or write"
+    waive: { EXE-07: "refused with 409 by Grants.checkCredential or draftPreset before SaveCredential or SavePreset reads or writes the credentials or presets file, and preset-check saves nothing at all, so the route changed nothing; /api/credentials isn't a declared read, since its op decides read or write" }
     columns: ["case", "body", "field", "message"]
     rows:
       - ["git_credential_project_host", { op: save, credential: { name: proctor-git, type: token, bound: "gitserver.test", variable: PROCTOR_TOKEN, value: proctor } }, "bound", "Holds a git host: only Software Factory reaches it."]
@@ -504,8 +500,7 @@ tables:
         "$.status": 400
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: "${row.field}", field: "${row.field}", message: "${row.message}" }
-    no_state_check: "refused with 400 by checkVariable or checkHomePath inside Grants.checkCredential before SaveCredential reads or writes the credentials file, so the route changed nothing; /api/credentials isn't a declared read, since its op decides read or write"
-    waive: { FIX-05: { rows: [named_gh_token_vars], reason: "vars is both the fixed credential type the row sends and the field the engine names in its refusal; the refusal is built from the request alone, before SaveCredential reads or writes the credentials file, so no earlier run's data can make it match" } }
+    waive: { EXE-07: "refused with 400 by checkVariable or checkHomePath inside Grants.checkCredential before SaveCredential reads or writes the credentials file, so the route changed nothing; /api/credentials isn't a declared read, since its op decides read or write", FIX-05: { rows: [named_gh_token_vars], reason: "vars is both the fixed credential type the row sends and the field the engine names in its refusal; the refusal is built from the request alone, before SaveCredential reads or writes the credentials file, so no earlier run's data can make it match" } }
     columns: ["case", "body", "field", "message"]
     rows:
       - ["named_github_token", { op: save, credential: { name: proctor-named, type: token, bound: "registry.example.org", variable: GITHUB_TOKEN, value: proctor } }, "variable", "Needs another name; git tools read GITHUB_TOKEN."]
@@ -530,7 +525,7 @@ tables:
         "$.status": 409
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": "${row.answer}"
-    no_state_check: "refused with 409 by modelRefusal or the model-credential check inside Grants.checkCredential before SaveCredential reads or writes the credentials file, so the route changed nothing; /api/credentials isn't a declared read, since its op decides read or write"
+    waive: { EXE-07: "refused with 409 by modelRefusal or the model-credential check inside Grants.checkCredential before SaveCredential reads or writes the credentials file, so the route changed nothing; /api/credentials isn't a declared read, since its op decides read or write" }
     columns: ["case", "body", "answer"]
     rows:
       - ["model_bedrock_runtime", { op: save, credential: { name: proctor-model, type: token, bound: "bedrock-runtime.us-east-1.amazonaws.com", variable: PROCTOR_TOKEN, value: proctor } }, { error: "model credential", field: bound, message: "bedrock-runtime.us-east-1.amazonaws.com reaches a model." }]
@@ -552,7 +547,7 @@ tables:
         "$.status": 409
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: program, field: command, message: "${row.message}" }
-    no_state_check: "refused with 409 by checkProgram inside Grants.checkAction before SaveAction reads or writes the actions file, so the route changed nothing; /api/credentials isn't a declared read, since its op decides read or write"
+    waive: { EXE-07: "refused with 409 by checkProgram inside Grants.checkAction before SaveAction reads or writes the actions file, so the route changed nothing; /api/credentials isn't a declared read, since its op decides read or write" }
     columns: ["case", "program", "message"]
     rows:
       - ["docker_program_client", "docker", "Can't run docker; give a program by its path."]
@@ -584,7 +579,7 @@ tables:
         "$.status": 409
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: session, field: sid, message: "Pick a session of this project to send the line to." }
-    no_state_check: "refused with 409 by Lessons.Approve before it changes a line, gives a note or writes the audit, since no session of the project has an empty id, so the route changed nothing; /api/lessons isn't declared a read, since its op decides read or write"
+    waive: { EXE-07: "refused with 409 by Lessons.Approve before it changes a line, gives a note or writes the audit, since no session of the project has an empty id, so the route changed nothing; /api/lessons isn't declared a read, since its op decides read or write" }
     columns: ["case", "body"]
     rows:
       - ["lessons_approve_no_session", { op: approve, name: demo, id: "0123456789abcdef", sid: "" }]
@@ -604,7 +599,7 @@ tables:
         "$.status": 409
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: "not started here", message: "${row.message}" }
-    no_state_check: "refused with 409 because the engine started no session with this id, before the route acts, so nothing changed; no single read shows the state of every route in this table, and a table row can't name a read of its own"
+    waive: { EXE-07: "refused with 409 because the engine started no session with this id, before the route acts, so nothing changed; no single read shows the state of every route in this table, and a table row can't name a read of its own" }
     columns: ["case", "route", "body", "message"]
     rows:
       - ["unk_lock", "/api/lock-tests", { sid: "00000000-0000-4000-8000-000000000000", op: lock, head: "0123456789abcdef0123456789abcdef01234567" }, "Only a session this engine started has a workflow here."]
@@ -645,7 +640,7 @@ tables:
         "$.status": 409
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: "${row.error}", message: "${row.message}" }
-    no_state_check: "refused with 409 before the route acts: no session has this id, so none is at a cap, and Limits.SetSession, Raise, StopAtCap and MeasureNow change nothing; /api/limits isn't declared a read, since its op decides read or write, and no other read shows caps"
+    waive: { EXE-07: "refused with 409 before the route acts: no session has this id, so none is at a cap, and Limits.SetSession, Raise, StopAtCap and MeasureNow change nothing; /api/limits isn't declared a read, since its op decides read or write, and no other read shows caps" }
     columns: ["case", "body", "error", "message"]
     rows:
       - ["lim_measure_unknown", { op: measure, sid: "00000000-0000-4000-8000-000000000000" }, "not reached", "This session isn't at its disk cap, so there is nothing to check again."]
@@ -786,7 +781,7 @@ scenarios:
             "$.status": 404
             "$.headers.content-type": ["application/json; charset=utf-8"]
             "$.body": { error: session, message: "This engine holds no branch for that session: it was deleted or not started here." }
-        no_state_check: "op read changes nothing, and it's refused with 404 since no session has this id; /api/keep isn't declared a read, since op restore on the same path rewrites a branch and HTTP-11 matches the path only, and no other read shows the engine's copy"
+        waive: { EXE-07: "op read changes nothing, and it's refused with 404 since no session has this id; /api/keep isn't declared a read, since op restore on the same path rewrites a branch and HTTP-11 matches the path only, and no other read shows the engine's copy" }
 
   - id: FLD-004
     name: "A Save that changes nothing answers 200 with the engine's No change warning instead of Saved, so the page shows the engine's words and tone: a project's caps, review settings, a saved prompt, an entry of the decision log, the Git name and email and the company gateway; each step puts back what it changed"
@@ -806,7 +801,7 @@ scenarios:
             "$.body.tone": ok
             "$.body.projects[0].turns": 500
           length: { "$.body.projects": 1 }
-        no_state_check: "no declared read shows a project's caps: only /api/limits answers them, and its op decides read or write (op project saves them), so it isn't declared a read; caps-same's answer shows them saved, and caps-none reads them back after caps-cleared"
+        waive: { EXE-07: "no declared read shows a project's caps: only /api/limits answers them, and its op decides read or write (op project saves them), so it isn't declared a read; caps-same's answer shows them saved, and caps-none reads them back after caps-cleared" }
       - id: caps-same
         do: http.request
         identity: page
@@ -822,7 +817,7 @@ scenarios:
             "$.body.tone": warn
             "$.body.projects[0].turns": 500
           length: { "$.body.projects": 1 }
-        no_state_check: "saves nothing, since the caps are already these, as the answer's No change says; no declared read shows a project's caps: only /api/limits answers them, and its op decides read or write (op project saves them), so it isn't declared a read; caps-none reads them back after caps-cleared"
+        waive: { EXE-07: "saves nothing, since the caps are already these, as the answer's No change says; no declared read shows a project's caps: only /api/limits answers them, and its op decides read or write (op project saves them), so it isn't declared a read; caps-none reads them back after caps-cleared" }
       - id: caps-cleared
         do: http.request
         identity: page
@@ -836,7 +831,7 @@ scenarios:
             "$.status": 200
             "$.body.message": "Saved. New sessions in this project get these caps."
             "$.body.tone": ok
-        no_state_check: "no declared read shows a project's caps: only /api/limits answers them, and its op decides read or write (op project saves them), so it isn't declared a read; caps-none reads them back"
+        waive: { EXE-07: "no declared read shows a project's caps: only /api/limits answers them, and its op decides read or write (op project saves them), so it isn't declared a read; caps-none reads them back" }
       - id: caps-none
         do: http.request
         identity: page
@@ -850,7 +845,7 @@ scenarios:
             "$.status": 200
           absent: ["$.body.message", "$.body.tone"]
           length: { "$.body.projects": 0 }
-        no_state_check: "op read changes nothing; /api/limits isn't declared a read, since op project, session and raise on the same path save caps"
+        waive: { EXE-07: "op read changes nothing; /api/limits isn't declared a read, since op project, session and raise on the same path save caps" }
       - id: depth-set
         do: http.request
         identity: page
@@ -867,7 +862,7 @@ scenarios:
             "$.body.maxLines": 400
             "$.body.twice": true
             "$.body.reviewers": {}
-        no_state_check: "no declared read shows a project's review settings: only /api/review-depth answers them, and its op decides read or write (op set saves them), so it isn't declared a read; depth-same's answer shows them saved, and depth-back reads them back after depth-cleared"
+        waive: { EXE-07: "no declared read shows a project's review settings: only /api/review-depth answers them, and its op decides read or write (op set saves them), so it isn't declared a read; depth-same's answer shows them saved, and depth-back reads them back after depth-cleared" }
       - id: depth-same
         do: http.request
         identity: page
@@ -884,7 +879,7 @@ scenarios:
             "$.body.maxLines": 400
             "$.body.twice": true
             "$.body.reviewers": {}
-        no_state_check: "saves nothing, since the settings are already these, as the answer's No change says; no declared read shows a project's review settings: only /api/review-depth answers them, and its op decides read or write (op set saves them), so it isn't declared a read; depth-back reads them back after depth-cleared"
+        waive: { EXE-07: "saves nothing, since the settings are already these, as the answer's No change says; no declared read shows a project's review settings: only /api/review-depth answers them, and its op decides read or write (op set saves them), so it isn't declared a read; depth-back reads them back after depth-cleared" }
       - id: depth-cleared
         do: http.request
         identity: page
@@ -898,7 +893,7 @@ scenarios:
             "$.status": 200
             "$.body.message": "Saved. The next review uses them."
             "$.body.tone": ok
-        no_state_check: "no declared read shows a project's review settings: only /api/review-depth answers them, and its op decides read or write (op set saves them), so it isn't declared a read; depth-back reads them back"
+        waive: { EXE-07: "no declared read shows a project's review settings: only /api/review-depth answers them, and its op decides read or write (op set saves them), so it isn't declared a read; depth-back reads them back" }
       - id: depth-back
         do: http.request
         identity: page
@@ -915,7 +910,7 @@ scenarios:
             "$.body.reviewers": {}
           present: ["$.body.available", "$.body.required"]
           absent: ["$.body.message", "$.body.tone", "$.body.runs", "$.body.maxFiles", "$.body.extraRuns"]
-        no_state_check: "op read changes nothing; /api/review-depth isn't declared a read, since op set on the same path saves the settings"
+        waive: { EXE-07: "op read changes nothing; /api/review-depth isn't declared a read, since op set on the same path saves the settings" }
       - id: prompt-add
         do: http.request
         identity: page
@@ -931,7 +926,7 @@ scenarios:
             "$.body.tone": ok
             "$.body.prompts[0].name": "proctor ${run.id}"
         save: { prompt: "$.body.prompts[0].id" }
-        no_state_check: "no declared read shows a project's saved prompts: only /api/saved-prompts answers them, and its op decides read or write (op save and op remove change them), so it isn't declared a read; prompt-same's answer shows the prompt saved, and prompt-gone reads the list after prompt-remove"
+        waive: { EXE-07: "no declared read shows a project's saved prompts: only /api/saved-prompts answers them, and its op decides read or write (op save and op remove change them), so it isn't declared a read; prompt-same's answer shows the prompt saved, and prompt-gone reads the list after prompt-remove" }
       - id: prompt-same
         do: http.request
         identity: page
@@ -946,7 +941,7 @@ scenarios:
             "$.body.message": "No change: “proctor ${run.id}” is already saved like this."
             "$.body.tone": warn
             "$.body.prompts[0].text": "say: prompt ${run.id}"
-        no_state_check: "saves nothing, since the prompt already says this, as the answer's No change says; no declared read shows a project's saved prompts: only /api/saved-prompts answers them, and its op decides read or write (op save and op remove change them), so it isn't declared a read; prompt-gone reads the list after prompt-remove"
+        waive: { EXE-07: "saves nothing, since the prompt already says this, as the answer's No change says; no declared read shows a project's saved prompts: only /api/saved-prompts answers them, and its op decides read or write (op save and op remove change them), so it isn't declared a read; prompt-gone reads the list after prompt-remove" }
       - id: prompt-remove
         do: http.request
         identity: page
@@ -958,8 +953,11 @@ scenarios:
         expect:
           equal:
             "$.status": 200
+            "$.body.repo": demo
+          none:
+            "$.body.prompts": { id: "${prompt}" }
           absent: ["$.body.message", "$.body.tone"]
-        no_state_check: "no declared read shows a project's saved prompts: only /api/saved-prompts answers them, and its op decides read or write (op save and op remove change them), so it isn't declared a read; prompt-gone reads the list without it"
+        waive: { EXE-07: "no declared read shows a project's saved prompts: only /api/saved-prompts answers them, and its op decides read or write (op save and op remove change them), so it isn't declared a read; prompt-gone reads the list without it" }
       - id: prompt-gone
         do: http.request
         identity: page
@@ -971,9 +969,9 @@ scenarios:
         expect:
           equal:
             "$.status": 200
-          count:
-            "$.body.prompts": { where: { id: "${prompt}" }, is: 0 }
-        no_state_check: "op list changes nothing; /api/saved-prompts isn't declared a read, since op save and op remove on the same path change the prompts"
+          none:
+            "$.body.prompts": { id: "${prompt}" }
+        waive: { EXE-07: "op list changes nothing; /api/saved-prompts isn't declared a read, since op save and op remove on the same path change the prompts" }
       - id: decision-add
         do: http.request
         identity: page
@@ -989,7 +987,7 @@ scenarios:
             "$.body.entries[0].added": true
           absent: ["$.body.message", "$.body.tone"]
         save: { decision: "$.body.entries[0].id" }
-        no_state_check: "no declared read shows a project's decision log: only /api/decision-log answers them, and its op decides read or write (op add, set and remove change it), so it isn't declared a read; decision-named's and decision-same's answers show the entry, and decision-gone reads the log after decision-remove"
+        waive: { EXE-07: "no declared read shows a project's decision log: only /api/decision-log answers them, and its op decides read or write (op add, set and remove change it), so it isn't declared a read; decision-named's and decision-same's answers show the entry, and decision-gone reads the log after decision-remove" }
       - id: decision-named
         do: http.request
         identity: page
@@ -1004,7 +1002,7 @@ scenarios:
             "$.body.message": "Saved. It stays through every rebuild of the log."
             "$.body.tone": ok
             "$.body.entries[0].name": "named ${run.id}"
-        no_state_check: "no declared read shows a project's decision log: only /api/decision-log answers them, and its op decides read or write (op add, set and remove change it), so it isn't declared a read; decision-same's answer shows the name saved, and decision-gone reads the log after decision-remove"
+        waive: { EXE-07: "no declared read shows a project's decision log: only /api/decision-log answers them, and its op decides read or write (op add, set and remove change it), so it isn't declared a read; decision-same's answer shows the name saved, and decision-gone reads the log after decision-remove" }
       - id: decision-same
         do: http.request
         identity: page
@@ -1019,7 +1017,7 @@ scenarios:
             "$.body.message": "No change: the entry already says this."
             "$.body.tone": warn
             "$.body.entries[0].name": "named ${run.id}"
-        no_state_check: "saves nothing, since the entry already says this, as the answer's No change says; no declared read shows a project's decision log: only /api/decision-log answers them, and its op decides read or write (op add, set and remove change it), so it isn't declared a read; decision-gone reads the log after decision-remove"
+        waive: { EXE-07: "saves nothing, since the entry already says this, as the answer's No change says; no declared read shows a project's decision log: only /api/decision-log answers them, and its op decides read or write (op add, set and remove change it), so it isn't declared a read; decision-gone reads the log after decision-remove" }
       - id: decision-remove
         do: http.request
         identity: page
@@ -1031,8 +1029,11 @@ scenarios:
         expect:
           equal:
             "$.status": 200
+            "$.body.repo": demo
+          none:
+            "$.body.entries": { id: "${decision}" }
           absent: ["$.body.message", "$.body.tone"]
-        no_state_check: "no declared read shows a project's decision log: only /api/decision-log answers them, and its op decides read or write (op add, set and remove change it), so it isn't declared a read; decision-gone reads the log without the entry"
+        waive: { EXE-07: "no declared read shows a project's decision log: only /api/decision-log answers them, and its op decides read or write (op add, set and remove change it), so it isn't declared a read; decision-gone reads the log without the entry" }
       - id: decision-gone
         do: http.request
         identity: page
@@ -1044,9 +1045,9 @@ scenarios:
         expect:
           equal:
             "$.status": 200
-          count:
-            "$.body.entries": { where: { id: "${decision}" }, is: 0 }
-        no_state_check: "op read changes nothing; /api/decision-log isn't declared a read, since op add, set and remove on the same path change the log"
+          none:
+            "$.body.entries": { id: "${decision}" }
+        waive: { EXE-07: "op read changes nothing; /api/decision-log isn't declared a read, since op add, set and remove on the same path change the log" }
       - id: identity-same
         do: http.request
         identity: page
@@ -1060,8 +1061,7 @@ scenarios:
             "$.status": 200
             "$.headers.content-type": ["application/json; charset=utf-8"]
             "$.body": { identity: { name: Proctor Run, email: "12345+proctor@users.noreply.github.com" }, message: "No change: agents already commit with this name and email.", tone: warn }
-        waive: { FIX-05: "this is the name and email up.sh saved before the run, so it can't carry ${run.id}; saving them again changes nothing, which identity-kept reads" }
-        no_state_check: "saves nothing, since these are the name and email up.sh saved, as the answer's No change says; no declared read shows the name and email agents commit with: only /api/commit-identity answers them, and its op decides read or write (op set saves them), so it isn't declared a read; identity-kept reads them back"
+        waive: { EXE-07: "saves nothing, since these are the name and email up.sh saved, as the answer's No change says; no declared read shows the name and email agents commit with: only /api/commit-identity answers them, and its op decides read or write (op set saves them), so it isn't declared a read; identity-kept reads them back", FIX-05: "this is the name and email up.sh saved before the run, so it can't carry ${run.id}; saving them again changes nothing, which identity-kept reads" }
       - id: identity-same-again
         do: http.request
         identity: page
@@ -1074,7 +1074,7 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { identity: { name: Proctor Run, email: "12345+proctor@users.noreply.github.com" }, message: "No change: agents already commit with this name and email.", tone: warn }
-        no_state_check: "saves nothing, since the trimmed name and email are the saved ones, as the answer's No change says; no declared read shows the name and email agents commit with: only /api/commit-identity answers them, and its op decides read or write (op set saves them), so it isn't declared a read; identity-kept reads them back"
+        waive: { EXE-07: "saves nothing, since the trimmed name and email are the saved ones, as the answer's No change says; no declared read shows the name and email agents commit with: only /api/commit-identity answers them, and its op decides read or write (op set saves them), so it isn't declared a read; identity-kept reads them back" }
       - id: identity-kept
         do: http.request
         identity: page
@@ -1087,7 +1087,7 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { identity: { name: Proctor Run, email: "12345+proctor@users.noreply.github.com" } }
-        no_state_check: "op read changes nothing; /api/commit-identity isn't declared a read, since op set on the same path saves the name and email"
+        waive: { EXE-07: "op read changes nothing; /api/commit-identity isn't declared a read, since op set on the same path saves the name and email" }
       - id: gateway-none
         do: http.request
         identity: page
@@ -1102,7 +1102,7 @@ scenarios:
             "$.body.message": "No change: no gateway is set."
             "$.body.tone": warn
             "$.body.gateway": null
-        no_state_check: "saves nothing, since no gateway is set, as the answer's No change says; no declared read shows the company gateway: /api/egress answers it, but its op decides read or write (op gateway saves it), so it isn't declared a read, and /api/exceptions, which also lists it, isn't declared either; gateway-still-none reads it back"
+        waive: { EXE-07: "saves nothing, since no gateway is set, as the answer's No change says; no declared read shows the company gateway: /api/egress answers it, but its op decides read or write (op gateway saves it), so it isn't declared a read, and /api/exceptions, which also lists it, isn't declared either; gateway-still-none reads it back" }
       - id: gateway-none-again
         do: http.request
         identity: page
@@ -1116,7 +1116,7 @@ scenarios:
             "$.status": 200
             "$.body.message": "No change: no gateway is set."
             "$.body.tone": warn
-        no_state_check: "saves nothing, since no gateway is set, as the answer's No change says; no declared read shows the company gateway: /api/egress answers it, but its op decides read or write (op gateway saves it), so it isn't declared a read, and /api/exceptions, which also lists it, isn't declared either; gateway-still-none reads it back"
+        waive: { EXE-07: "saves nothing, since no gateway is set, as the answer's No change says; no declared read shows the company gateway: /api/egress answers it, but its op decides read or write (op gateway saves it), so it isn't declared a read, and /api/exceptions, which also lists it, isn't declared either; gateway-still-none reads it back" }
       - id: gateway-sides-refused
         do: http.request
         identity: page
@@ -1130,7 +1130,7 @@ scenarios:
             "$.status": 400
             "$.headers.content-type": ["application/json; charset=utf-8"]
             "$.body": { error: fields, message: "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again." }
-        no_state_check: "refused with 400 fields before anything is read or saved, since a gateway always covers the agents and the reviewers and the gateway op takes only its URL; no declared read shows the company gateway (see gateway-none), and gateway-still-none reads it back"
+        waive: { EXE-07: "refused with 400 fields before anything is read or saved, since a gateway always covers the agents and the reviewers and the gateway op takes only its URL; no declared read shows the company gateway (see gateway-none), and gateway-still-none reads it back" }
       - id: gateway-still-none
         do: http.request
         identity: page
@@ -1144,4 +1144,4 @@ scenarios:
             "$.status": 200
             "$.body.gateway": null
           absent: ["$.body.message", "$.body.tone"]
-        no_state_check: "op read changes nothing; /api/egress isn't declared a read, since op gateway and the allowlist's ops on the same path change what it holds"
+        waive: { EXE-07: "op read changes nothing; /api/egress isn't declared a read, since op gateway and the allowlist's ops on the same path change what it holds" }

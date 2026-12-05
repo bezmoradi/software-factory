@@ -1,5 +1,3 @@
-version: 2
-suite: navigation
 tables:
   - id: NAV-T01
     name: "Loading the page from the address bar, from the page itself, or from a client without Sec-Fetch headers answers the page"
