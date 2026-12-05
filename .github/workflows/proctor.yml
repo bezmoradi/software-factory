@@ -182,79 +182,6 @@ jobs:
         uses: bezmoradi/proctor/actions/setup-proctor@caacb8423cd82d7da054ef8c11df8493974104e6
         with:
           version: ${{ env.PROCTOR_SERIES }}
-      - name: Find the base
-        id: base
-        env:
-          EVENT: ${{ github.event_name }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          BEFORE: ${{ github.event.before }}
-        run: |
-          case "$EVENT" in
-            pull_request)
-              test "$(git rev-parse --verify 'HEAD^2^{commit}')" = "$PR_HEAD"
-              base=$(git rev-parse --verify 'HEAD^1^{commit}')
-              echo "tested $(git rev-parse HEAD), the test merge of $PR_HEAD into $base"
-              ;;
-            push)
-              test "$(git rev-parse --verify 'HEAD^{commit}')" = "$GITHUB_SHA"
-              if ! printf '%s\n' "$BEFORE" | grep -qxE '[0-9a-f]{40}' || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
-                echo "::error::The push to main has no earlier commit ('$BEFORE') to take as the base."
-                exit 1
-              fi
-              base=$(git rev-parse --verify "$BEFORE^{commit}")
-              if ! git merge-base --is-ancestor "$base" HEAD; then
-                echo "::error::$base, main before this push, isn't an ancestor of $GITHUB_SHA."
-                exit 1
-              fi
-              echo "tested $GITHUB_SHA, pushed to main on top of $base"
-              ;;
-            *)
-              echo "::error::The workflow doesn't handle the $EVENT event."
-              exit 1
-              ;;
-          esac
-          echo "base=$base" >> "$GITHUB_OUTPUT"
-      - name: Take the environment's definition from the base
-        env:
-          BASE: ${{ steps.base.outputs.base }}
-        run: |
-          dest="$RUNNER_TEMP/base-env"
-          rm -rf "$dest"
-          mkdir -p "$dest"
-          git ls-tree -r -z --full-tree "$BASE" -- proctor/env/ proctor/environments/ compose.yaml compose.dev.yaml > "$RUNNER_TEMP/env-tree"
-          if [ ! -s "$RUNNER_TEMP/env-tree" ]; then
-            echo "::error::The base $BASE has none of proctor/env/, proctor/environments/, compose.yaml and compose.dev.yaml, so the environment can't start until a change that adds them is merged."
-            exit 1
-          fi
-          if tr '\0' '\n' < "$RUNNER_TEMP/env-tree" | grep -vE '^100(644|755) blob ' > /dev/null; then
-            echo "::error::proctor/env/, proctor/environments/, compose.yaml or compose.dev.yaml at the base holds something other than regular files."
-            exit 1
-          fi
-          set --
-          for p in proctor/env/ proctor/environments/ compose.yaml compose.dev.yaml; do
-            if [ -n "$(git ls-tree -r --full-tree --name-only "$BASE" -- "$p")" ]; then
-              set -- "$@" "$p"
-            fi
-          done
-          git archive --format=tar "$BASE" -- "$@" | tar -x -C "$dest" --no-same-owner
-          for f in proctor/env/run.sh proctor/env/up.sh proctor/env/down.sh proctor/env/routes.sh proctor/environments/compose.proctor.yaml compose.yaml compose.dev.yaml; do
-            if [ ! -f "$dest/$f" ] || [ -L "$dest/$f" ]; then
-              echo "::error::The base $BASE has no $f, so the environment can't start until a change that adds it is merged."
-              exit 1
-            fi
-          done
-          if ! grep -q PROCTOR_SF_AUTHORITATIVE "$dest/proctor/env/run.sh"; then
-            echo "::error::The base's proctor/env/run.sh has no authoritative path (PROCTOR_SF_AUTHORITATIVE), so this run can't start the loaded images until the change that adds it is merged."
-            exit 1
-          fi
-          for v in PROCTOR_SF_BUILT_DEV_DIGEST PROCTOR_SF_BUILT_LOCAL_DIGEST PROCTOR_SF_BUILT_GITSERVER_DIGEST; do
-            if ! grep -q "$v" "$dest/proctor/env/up.sh"; then
-              echo "::error::The base's proctor/env/up.sh doesn't take $v, so it can't prove that the stack runs each image built from the tested commit until the change that adds it is merged."
-              exit 1
-            fi
-          done
-          echo "the environment's definition from $BASE:"
-          (cd "$dest" && find . -type f -print0 | sort -z | xargs -0 sha256sum)
       - name: Open /dev/kvm to the runner user and install QEMU
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
@@ -380,7 +307,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: proctor-subject
-          path: ${{ runner.temp }}/images
+          path: ${{ runner.temp }}/subject
       - name: Load the images built from the tested commit into the VM's Docker
         env:
           DOCKER_HOST: unix://${{ runner.temp }}/vm/docker.sock
@@ -388,15 +315,15 @@ jobs:
           LOCAL: ${{ needs.build.outputs.local }}
           GITSERVER: ${{ needs.build.outputs.gitserver }}
         run: |
-          docker load -i "$RUNNER_TEMP/images/images.tar"
-          rm -f "$RUNNER_TEMP/images/images.tar"
+          docker load -i "$RUNNER_TEMP/subject/images.tar"
+          rm -f "$RUNNER_TEMP/subject/images.tar"
           test "$(docker image inspect --format '{{.Id}}' software-factory-proctor:dev)" = "$DEV"
           test "$(docker image inspect --format '{{.Id}}' software-factory-proctor:local)" = "$LOCAL"
           test "$(docker image inspect --format '{{.Id}}' software-factory-proctor:gitserver)" = "$GITSERVER"
           echo "loaded dev $DEV, local $LOCAL, gitserver $GITSERVER"
-      - name: Write the check that the runner's own Docker runs nothing, and run Proctor only after it
+      - name: Write the check that the runner's own Docker runs nothing, and run it before Proctor starts the stack
         env:
-          PROCTOR_BIN: ${{ steps.proctor.outputs.bin }}
+          DOCKER_HOST: unix://${{ runner.temp }}/vm/docker.sock
         run: |
           guard="$RUNNER_TEMP/runner-docker-guard.sh"
           cat > "$guard" <<'EOF'
@@ -435,52 +362,25 @@ jobs:
           fi
           echo "the runner's own Docker runs no container and holds no image of the stack; the stack's Docker is the VM's at $DOCKER_HOST"
           EOF
-          guarded="$RUNNER_TEMP/proctor-guarded"
-          rm -rf "$guarded"
-          mkdir -p "$guarded"
-          cat > "$guarded/proctor" <<EOF
-          #!/bin/sh
-          set -eu
-          if [ "\${1:-}" = run ]; then
-            sh $guard
-          fi
-          exec $PROCTOR_BIN/proctor "\$@"
-          EOF
-          chmod 0755 "$guard" "$guarded/proctor"
-          echo "PROCTOR_GUARDED=$guarded/proctor" >> "$GITHUB_ENV"
-      - name: Run Proctor's specifications on the stack in the VM
+          sh "$guard"
+      - name: Run the specifications against the base commit's environment, with the stack in the VM
         env:
           DOCKER_HOST: unix://${{ runner.temp }}/vm/docker.sock
           GITHUB_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ steps.base.outputs.base }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PROCTOR_BIN: ${{ steps.proctor.outputs.bin }}
           APPROVED_HEAD: ${{ needs.approval.outputs.approved_head }}
           PROCTOR_SF_BUILT_DEV_DIGEST: ${{ needs.build.outputs.dev }}
           PROCTOR_SF_BUILT_LOCAL_DIGEST: ${{ needs.build.outputs.local }}
           PROCTOR_SF_BUILT_GITSERVER_DIGEST: ${{ needs.build.outputs.gitserver }}
         run: |
-          case "$EVENT" in
-            pull_request) set -- --pr-head "$PR_HEAD" ;;
-            push) set -- --base "$BASE" ;;
-            *)
-              echo "::error::The workflow doesn't handle the $EVENT event."
-              exit 1
-              ;;
-          esac
+          set --
           if [ -n "$APPROVED_HEAD" ]; then
-            set -- "$@" --approved-head "$APPROVED_HEAD"
+            set -- --approved-head "$APPROVED_HEAD"
           fi
-          set -- "$@" --no-progress
-          state="$RUNNER_TEMP/sf-proctor"
-          rc=0
-          PROCTOR="$PROCTOR_GUARDED" PROCTOR_SF_AUTHORITATIVE=1 PROCTOR_SF_CHECKOUT="$GITHUB_WORKSPACE" PROCTOR_SF_STATE="$state" \
-            PROCTOR_SF_PORT="$PAGE_PORT" PROCTOR_SF_PREVIEW_PORT="$PREVIEW_PORT" \
-            sh "$RUNNER_TEMP/base-env/proctor/env/run.sh" "$@" || rc=$?
-          if [ -f "$state/report.json" ] && [ ! -L "$state/report.json" ]; then
-            cp "$state/report.json" "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json"
-          fi
-          exit "$rc"
+          "$PROCTOR_BIN/proctor" run --authoritative --github-event --base-environment --config proctor/proctor.yaml --no-progress \
+            --environment-var PROCTOR_SF_AUTHORITATIVE=1 --environment-var PROCTOR_SF_BUILT_DEV_DIGEST \
+            --environment-var PROCTOR_SF_BUILT_LOCAL_DIGEST --environment-var PROCTOR_SF_BUILT_GITSERVER_DIGEST \
+            --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json" "$@"
       - name: Check again that the runner's own Docker runs nothing
         if: always()
         env:
@@ -499,14 +399,6 @@ jobs:
           path: ${{ runner.temp }}/report-${{ github.run_attempt }}.json
           retention-days: 14
           if-no-files-found: error
-      - name: Tear the stack down
-        if: always()
-        env:
-          DOCKER_HOST: unix://${{ runner.temp }}/vm/docker.sock
-        run: |
-          if [ -f "$RUNNER_TEMP/base-env/proctor/env/down.sh" ] && [ -S "$RUNNER_TEMP/vm/docker.sock" ]; then
-            PROCTOR_SF_STATE="$RUNNER_TEMP/sf-proctor" PROCTOR_SF_PORT="$PAGE_PORT" sh "$RUNNER_TEMP/base-env/proctor/env/down.sh" --purge || true
-          fi
       - name: Stop the VM
         if: always()
         run: |
