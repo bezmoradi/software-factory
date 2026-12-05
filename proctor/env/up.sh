@@ -17,6 +17,10 @@ box_subnets=10.213.15.240/28,10.213.15.224/28
 gid=""
 authoritative=${PROCTOR_SF_AUTHORITATIVE:-0}
 checkout=${PROCTOR_SF_CHECKOUT:-$repo}
+src=${PROCTOR_SF_SOURCE:-$repo}
+instance_dir=${PROCTOR_INSTANCE_DIR:-}
+mutant=${PROCTOR_MUTANT:-}
+record=$state/unmutated-images
 
 say() { printf 'sf-proctor: %s\n' "$*" >&2; }
 fail() {
@@ -54,10 +58,37 @@ case "$checkout" in
 	/*) [ -d "$checkout" ] || fail "PROCTOR_SF_CHECKOUT isn't a folder: $checkout" ;;
 	*) fail "PROCTOR_SF_CHECKOUT must be an absolute path, got $checkout" ;;
 esac
+case "$src" in
+	/*) [ -f "$src/compose.yaml" ] && [ -f "$src/proctor/environments/compose.proctor.yaml" ] || fail "PROCTOR_SF_SOURCE isn't a copy of this repository: $src" ;;
+	*) fail "PROCTOR_SF_SOURCE must be an absolute path, got $src" ;;
+esac
+if [ "$src" != "$repo" ] && { [ "$authoritative" -eq 1 ] || [ -n "$mutant" ]; }; then
+	fail "PROCTOR_SF_SOURCE builds another folder, which only a local run takes; with PROCTOR_SF_AUTHORITATIVE=1 or under proctor mutate, unset it"
+fi
 case "$state" in
-	"$repo" | "$repo"/* | "$checkout" | "$checkout"/*) fail "PROCTOR_SF_STATE must be outside the repository and the checkout, so the key and the binding never enter them" ;;
+	"$repo" | "$repo"/* | "$checkout" | "$checkout"/* | "$src" | "$src"/*) fail "PROCTOR_SF_STATE must be outside the repository and the checkout, so the key and the binding never enter them" ;;
 	*'"'* | *'\'*) fail "PROCTOR_SF_STATE holds a quote or backslash, which the binding can't hold: $state" ;;
 esac
+if [ -n "$instance_dir" ]; then
+	case "$instance_dir" in
+		/*) [ -d "$instance_dir" ] && [ ! -L "$instance_dir" ] || fail "PROCTOR_INSTANCE_DIR isn't a folder: $instance_dir" ;;
+		*) fail "PROCTOR_INSTANCE_DIR must be an absolute path, got $instance_dir" ;;
+	esac
+	env_file=${PROCTOR_ENV_FILE:-}
+	[ -n "$env_file" ] && [ -f "$env_file" ] && [ ! -L "$env_file" ] ||
+		fail "PROCTOR_ENV_FILE isn't a regular file; proctor run, proctor env up and proctor mutate give one with PROCTOR_INSTANCE_DIR"
+	binding_file=$instance_dir/binding.yaml
+else
+	env_file=$state/proctor.env
+	binding_file=$state/binding.yaml
+fi
+if [ -n "$mutant" ]; then
+	[ -n "$instance_dir" ] || fail "PROCTOR_MUTANT is set without PROCTOR_INSTANCE_DIR; proctor mutate runs this script with both"
+	[ "$authoritative" -eq 0 ] || fail "proctor mutate builds each copy, so PROCTOR_SF_AUTHORITATIVE must be 0, got $authoritative"
+	if [ "$mutant" != baseline ]; then
+		[ -s "$record" ] || fail "$record is missing, so the unmutated images couldn't be put back after mutant $mutant; the baseline records them first in every proctor mutate run"
+	fi
+fi
 built_digest() {
 	printf '%s\n' "$2" | grep -qx 'sha256:[0-9a-f]\{64\}' ||
 		fail "PROCTOR_SF_AUTHORITATIVE=1 needs $1, the ID of the $3 image built from the tested commit, as sha256: and 64 hex digits"
@@ -82,8 +113,8 @@ run_compose() {
 		COMPOSE_PROJECT_NAME="$project" SF_PORT="$port" SF_PREVIEW_PORT="$preview_port" SF_DOCKER_GID="$gid" SF_NO_UPDATE_CHECK=1 SF_OSV=off \
 		SF_BOX_SUBNETS="$box_subnets" SF_DEV_KNACKPACK_URL="$knackpack_url" \
 		${SF_BOX_SWEEP_DRY:+SF_BOX_SWEEP_DRY="$SF_BOX_SWEEP_DRY"} \
-		docker compose -p "$project" --project-directory "$repo" \
-		-f "$repo/compose.yaml" -f "$repo/compose.dev.yaml" -f "$repo/proctor/environments/compose.proctor.yaml" "$@"
+		docker compose -p "$project" --project-directory "$src" \
+		-f "$src/compose.yaml" -f "$src/compose.dev.yaml" -f "$src/proctor/environments/compose.proctor.yaml" "$@"
 }
 compose() { (run_compose "$@"); }
 
@@ -123,7 +154,7 @@ chmod 700 "$state"
 if [ -s "$state/pids" ]; then
 	fail "an environment is already recorded in $state; run $here/down.sh first"
 fi
-rm -f "$state"/*.log "$state/pids" "$state/report.json" "$state/proctor.env" "$state/binding.yaml" "$state/auth-header" \
+rm -f "$state"/*.log "$state/pids" "$state/proctor.env" "$state/binding.yaml" "$state/auth-header" \
 	"$state/signin.json" "$state/signin.status" "$state/answer.json" "$state/save-token.json" "$state/scrub-patterns"
 : >"$state/pids"
 
@@ -254,22 +285,22 @@ for v in "$key" "$replaced" "$unknown" "$basic" "$token" "$git_token"; do
 	case "$v" in *"'"* | *'\'*) fail "a generated value holds a quote or backslash" ;; esac
 done
 
+[ -n "$instance_dir" ] || : >"$env_file"
 {
-	printf "export PROCTOR_SF_PAGE_KEY='%s'\n" "$key"
-	printf "export PROCTOR_SF_UNKNOWN_KEY='%s'\n" "$unknown"
-	printf "export PROCTOR_SF_REPLACED_KEY='%s'\n" "$replaced"
-	printf "export PROCTOR_SF_BASIC_AUTH='%s'\n" "$basic"
-	printf "export PROCTOR_SF_TOKEN_SCHEME_AUTH='%s'\n" "$token"
-	printf "export PROCTOR_SF_NO_SCHEME_AUTH='%s'\n" "$key"
-	printf "export PROCTOR_SF_LOWERCASE_AUTH='bearer %s'\n" "$key"
-	printf "export PROCTOR_SF_GIT_TOKEN='%s'\n" "$git_token"
-} >"$state/proctor.env"
+	printf 'PROCTOR_SF_PAGE_KEY=%s\n' "$key"
+	printf 'PROCTOR_SF_UNKNOWN_KEY=%s\n' "$unknown"
+	printf 'PROCTOR_SF_REPLACED_KEY=%s\n' "$replaced"
+	printf 'PROCTOR_SF_BASIC_AUTH=%s\n' "$basic"
+	printf 'PROCTOR_SF_TOKEN_SCHEME_AUTH=%s\n' "$token"
+	printf 'PROCTOR_SF_NO_SCHEME_AUTH=%s\n' "$key"
+	printf 'PROCTOR_SF_LOWERCASE_AUTH=bearer %s\n' "$key"
+	printf 'PROCTOR_SF_GIT_TOKEN=%s\n' "$git_token"
+} >>"$env_file"
 printf '%s\n' "$key" "$replaced" "$unknown" "$basic" "$token" "$git_token" >"$state/scrub-patterns"
 
 {
 	if [ "$authoritative" -eq 1 ]; then
 		printf 'environment: github-actions\n'
-		printf 'disposable: true\n'
 		printf 'images:\n'
 		printf '  dev: { built_digest: "%s", running_digest: "%s" }\n' "$built_dev" "$running_dev"
 		printf '  local: { built_digest: "%s", running_digest: "%s" }\n' "$built_local" "$running_local"
@@ -316,8 +347,18 @@ printf '%s\n' "$key" "$replaced" "$unknown" "$basic" "$token" "$git_token" >"$st
 	printf '  git_token: { env: PROCTOR_SF_GIT_TOKEN }\n'
 	printf 'app_logs:\n'
 	printf '  file: "%s"\n' "$state/engine.log"
-} >"$state/binding.yaml"
-chmod 600 "$state/proctor.env" "$state/binding.yaml" "$state/auth-header" "$state/scrub-patterns"
+} >"$binding_file.part"
+chmod 600 "$env_file" "$binding_file.part" "$state/auth-header" "$state/scrub-patterns"
+mv -f "$binding_file.part" "$binding_file"
+
+if [ "$mutant" = baseline ]; then
+	for tag in dev local gitserver; do
+		id=$(image_id "$tag") || fail "couldn't read the image ID of software-factory-proctor:$tag"
+		printf '%s %s\n' "$tag" "$id"
+	done >"$record.part"
+	mv -f "$record.part" "$record"
+	say "recorded the unmutated images in $record, which down.sh tags again after each mutant"
+fi
 
 ok=1
 say "ready: the page on $base, state in $state"

@@ -1,5 +1,3 @@
-version: 2
-suite: gate
 scenarios:
   - id: GATE-001
     name: "The fake agent's Write, Edit, MultiEdit and NotebookEdit calls ask /check from an Explore session's container as Claude Code's plugin does; every path the write check protects (.agents and .codex as any segment, in any case, after .. and repeated slashes, as an absolute path, and through the real path of a linked folder; .env as the last segment in any case) is refused, counted once each and not written, and writes that leave .agents, sit in a sibling folder that only starts with the worktree's name, or are outside the worktree aren't protected"
@@ -46,7 +44,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -897,7 +894,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -2156,7 +2152,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page

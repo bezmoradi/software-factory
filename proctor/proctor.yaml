@@ -1,6 +1,46 @@
-version: 2
 project: software-factory
+requires:
+  proctor: "0.8"
+  features:
+    - app_logs
+    - app_logs.logfmt
+    - approved_logs
+    - cleanup
+    - cleanup.eventually
+    - cleanup.unless_passed
+    - docker
+    - environment
+    - fix05.positive_claims
+    - http.body_base64
+    - http.body_fill
+    - http.cookies
+    - http.destructive
+    - http.reads
+    - http.set_cookies
+    - http.shows
+    - http.stream
+    - http.virtual_hosts
+    - invariants
+    - matchers.differs
+    - matchers.excludes
+    - matchers.excludes_lists
+    - matchers.matches
+    - mutate
+    - mutate.environment
+    - paths.filters
+    - policy_from
+    - redaction.everywhere
+    - relations
+    - save.capture
+    - save.secret
+    - save.secret_on_failure
+    - step.timeout
+    - tables.covers
+    - transcripts
+    - waive.rows
+    - waive.state_check
 manifest: manifest.yaml
+protected_owners: ["@bezmoradi"]
 dimensions: dimensions.yaml
 drivers:
   http:
@@ -82,11 +122,11 @@ app_logs:
       - { name: req, field: req }
       - { name: time, pattern: '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})' }
 time_limits: { max_call: 110s }
+environment:
+  up: env/up.sh
+  down: env/down.sh
 mutation:
   mutants: mutants.yaml
-  up: env/mutant-up.sh
-  down: env/mutant-down.sh
-  binding: /tmp/sf-proctor/binding.yaml
 transcripts:
   max_bytes: 524288
   scrub:

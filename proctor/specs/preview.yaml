@@ -1,5 +1,3 @@
-version: 2
-suite: preview
 scenarios:
   - id: PRV-001
     name: "The preview's code swap (REQ-18, REQ-21): /api/preview's open answers a tab at the session's own box on the preview's port; its code, kept secret, swaps at that host for 200 with a page whose meta refresh loads /, never a 303 or a Location (mutant PAGE-238), with no-store, nosniff, no-referrer and frame-ancestors 'none', and one cookie, sf-preview, host-only, HttpOnly, not Secure, not partitioned, SameSite=Strict (PAGE-237), path / and no expiry, so it lasts the browser session; the same code a second time answers 403 and sets no cookie; with the cookie the preview relays to the session's port and, since nothing answers there, says so with 502 and the port; once the session is stopped the cookie gets 502 saying the session is stopped"

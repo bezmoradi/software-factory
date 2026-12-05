@@ -1,5 +1,3 @@
-version: 2
-suite: packs
 tables:
   - id: PCK-T01
     name: "/api/packs refuses a body its field check doesn't accept with 400 fields, before it acts"
@@ -15,8 +13,7 @@ tables:
         "$.status": 400
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: fields, message: "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again." }
-    no_state_check: "refused with 400 by the route's field check before it reads or writes packs.json, the agents volume or the audit, so nothing changed; a row can't name a read of its own"
-    waive: { EXE-09: { rows: [pck_no_path, pck_op_number, pck_list_extra, pck_fetch_no_commit, pck_fetch_commit_number, pck_fetch_extra, pck_add_no_digest, pck_remove_empty, pck_use_extra, pck_use_no_pack, pck_upload_no_files, pck_upload_file_extra, pck_upload_no_name], reason: "every row is refused with 400 by the route's field check before the handler reaches a pack or a project's choice, so nothing can be removed or overwritten" } }
+    waive: { EXE-07: "refused with 400 by the route's field check before it reads or writes packs.json, the agents volume or the audit, so nothing changed; a row can't name a read of its own", EXE-09: { rows: [pck_no_path, pck_op_number, pck_list_extra, pck_fetch_no_commit, pck_fetch_commit_number, pck_fetch_extra, pck_add_no_digest, pck_remove_empty, pck_use_extra, pck_use_no_pack, pck_upload_no_files, pck_upload_file_extra, pck_upload_no_name], reason: "every row is refused with 400 by the route's field check before the handler reaches a pack or a project's choice, so nothing can be removed or overwritten" } }
     columns: ["case", "body"]
     rows:
       - ["pck_no_path", { op: list }]
@@ -46,8 +43,7 @@ tables:
         "$.status": 400
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: "${row.error}", message: "${row.message}" }
-    no_state_check: "refused with 400 before the handler fetches anything or writes packs.json, the agents volume or the audit, so nothing changed; a row can't name a read of its own"
-    waive: { EXE-09: { rows: [pck_unknown_op, pck_use_bad_pack, pck_add_bad_digest, pck_add_use_bad_digest, pck_remove_bad_digest, pck_upload_hooks, pck_upload_dotdot, pck_upload_knackpack, pck_upload_nul, pck_upload_twice, pck_upload_bad_name, pck_upload_empty_files, pck_upload_no_manifest], reason: "every row is refused with 400 for its op or a value before the handler reaches a pack or a project's choice, so nothing can be removed or overwritten" } }
+    waive: { EXE-07: "refused with 400 before the handler fetches anything or writes packs.json, the agents volume or the audit, so nothing changed; a row can't name a read of its own", EXE-09: { rows: [pck_unknown_op, pck_use_bad_pack, pck_add_bad_digest, pck_add_use_bad_digest, pck_remove_bad_digest, pck_upload_hooks, pck_upload_dotdot, pck_upload_knackpack, pck_upload_nul, pck_upload_twice, pck_upload_bad_name, pck_upload_empty_files, pck_upload_no_manifest], reason: "every row is refused with 400 for its op or a value before the handler reaches a pack or a project's choice, so nothing can be removed or overwritten" } }
     columns: ["case", "body", "error", "message"]
     rows:
       - ["pck_unknown_op", { op: delete, path: /workspace/base/demo }, "op", "The engine lists, fetches, adds, uploads, removes and uses packs only."]
@@ -77,8 +73,7 @@ tables:
         "$.status": 400
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: "${row.error}", field: "${row.field}", message: "${row.message}" }
-    no_state_check: "refused with 400 before the handler fetches anything or writes packs.json, the agents volume or the audit, so nothing changed; a row can't name a read of its own"
-    waive: { EXE-09: { rows: [pck_fetch_http, pck_fetch_branch, pck_fetch_empty_url, pck_fetch_empty_commit], reason: "every row is refused with 400 for its op or a value before the handler reaches a pack or a project's choice, so nothing can be removed or overwritten" } }
+    waive: { EXE-07: "refused with 400 before the handler fetches anything or writes packs.json, the agents volume or the audit, so nothing changed; a row can't name a read of its own", EXE-09: { rows: [pck_fetch_http, pck_fetch_branch, pck_fetch_empty_url, pck_fetch_empty_commit], reason: "every row is refused with 400 for its op or a value before the handler reaches a pack or a project's choice, so nothing can be removed or overwritten" } }
     columns: ["case", "body", "error", "field", "message"]
     rows:
       - ["pck_fetch_http", { op: fetch, path: /workspace/base/demo, url: "http://gitserver.test:8443/public/acme-pack.git", commit: 232351333737490290fe3b3ce542e848af1973b8 }, "url", "url", "Needs a plain https address of a git repository."]
@@ -99,8 +94,7 @@ tables:
         "$.status": 404
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: "${row.error}", message: "${row.message}" }
-    no_state_check: "answered 404 before the handler writes packs.json, the agents volume or the audit, since it finds no such project or pack, so nothing changed; a row can't name a read of its own"
-    waive: { EXE-09: { rows: [pck_unknown_project, pck_use_unknown_digest, pck_remove_unknown_digest], reason: "every row names a project or pack the engine doesn't have, and is answered 404 before anything is written, so nothing can be removed or overwritten" } }
+    waive: { EXE-07: "answered 404 before the handler writes packs.json, the agents volume or the audit, since it finds no such project or pack, so nothing changed; a row can't name a read of its own", EXE-09: { rows: [pck_unknown_project, pck_use_unknown_digest, pck_remove_unknown_digest], reason: "every row names a project or pack the engine doesn't have, and is answered 404 before anything is written, so nothing can be removed or overwritten" } }
     columns: ["case", "body", "error", "message"]
     rows:
       - ["pck_unknown_project", { op: list, path: /workspace/base/no-such-project }, "project", "That project is no longer in the list."]
@@ -120,8 +114,7 @@ tables:
         "$.status": 400
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: pack, message: "${row.message}" }
-    no_state_check: "a fetch keeps nothing: the engine checks the commit in a temporary folder it removes, and writes neither packs.json nor an audit line, so no read shows a change; a row can't name a read of its own"
-    waive: { EXE-09: { rows: [pck_refused_key, pck_bad_step, pck_missing_agent, pck_name_knackpack, pck_agent_hooks, pck_agent_skills, pck_mcp_file, pck_plugin_hooks_key, pck_skill_shell], reason: "every row is a fetch, which keeps nothing, and each is refused with 400 for what the commit holds, so nothing can be removed or overwritten" } }
+    waive: { EXE-07: "a fetch keeps nothing: the engine checks the commit in a temporary folder it removes, and writes neither packs.json nor an audit line, so no read shows a change; a row can't name a read of its own", EXE-09: { rows: [pck_refused_key, pck_bad_step, pck_missing_agent, pck_name_knackpack, pck_agent_hooks, pck_agent_skills, pck_mcp_file, pck_plugin_hooks_key, pck_skill_shell], reason: "every row is a fetch, which keeps nothing, and each is refused with 400 for what the commit holds, so nothing can be removed or overwritten" } }
     columns: ["case", "commit", "message"]
     rows:
       - ["pck_refused_key", "e327572f2dc8793f93026cb0f219f7b9f865c15e", "The engine refused this pack: its software-factory-pack.json: the key \"tools\" isn't a pack's to set: the engine sets the reviewers' tools: read-only, the same for every pack."]
@@ -148,8 +141,7 @@ tables:
         "$.status": 400
         "$.headers.content-type": ["application/json; charset=utf-8"]
         "$.body": { error: pack, message: "${row.message}" }
-    no_state_check: "a refused upload keeps nothing: the engine writes the files in a temporary folder under the packs folder, which it removes, and writes neither packs.json nor an audit line, so no read shows a change; a row can't name a read of its own"
-    waive: { EXE-09: { rows: [pck_up_no_manifest, pck_up_other_name, pck_up_missing_agent, pck_up_refused_key, pck_up_agent_hooks, pck_up_agent_misnamed], reason: "every row is an upload, which only adds a pack and changes no project's choice, and each is refused with 400 for what its files hold before anything is kept, so nothing can be removed or overwritten" } }
+    waive: { EXE-07: "a refused upload keeps nothing: the engine writes the files in a temporary folder under the packs folder, which it removes, and writes neither packs.json nor an audit line, so no read shows a change; a row can't name a read of its own", EXE-09: { rows: [pck_up_no_manifest, pck_up_other_name, pck_up_missing_agent, pck_up_refused_key, pck_up_agent_hooks, pck_up_agent_misnamed], reason: "every row is an upload, which only adds a pack and changes no project's choice, and each is refused with 400 for what its files hold before anything is kept, so nothing can be removed or overwritten" } }
     columns: ["case", "files", "message"]
     rows:
       - ["pck_up_no_manifest", [{ path: agents/hunter.md, text: "---\nname: hunter\ndescription: Finds bugs in the change\n---\nRead change.diff and the files it touches. Report each bug with its location.\n" }], "The engine refused this pack: the folder has no software-factory-pack.json at its top, the manifest naming the pack's roles and steps."]
@@ -175,8 +167,7 @@ scenarios:
           equal:
             "$.status": 413
             "$.body": { error: body, message: "The engine refused the upload: it is over 2 MiB in all, the most a request to it carries." }
-        no_state_check: "refused with 413 while the body is read, before the handler runs, so nothing changed"
-        waive: { EXE-09: "the body holds only a pad field, which names no pack or project, and it is refused with 413 while the body is read, so nothing can be removed or overwritten" }
+        waive: { EXE-07: "refused with 413 while the body is read, before the handler runs, so nothing changed", EXE-09: "the body holds only a pad field, which names no pack or project, and it is refused with 413 while the body is read, so nothing can be removed or overwritten" }
       - id: under
         do: http.request
         identity: page
@@ -189,8 +180,7 @@ scenarios:
           equal:
             "$.status": 400
             "$.body": { error: fields, message: "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again." }
-        no_state_check: "a body under 2 MiB is read whole and then refused with 400 by the field check, since it names no op or path, so nothing changed"
-        waive: { EXE-09: "the body holds only a pad field, which names no pack or project, and the field check refuses it with 400 before the handler acts, so nothing can be removed or overwritten" }
+        waive: { EXE-07: "a body under 2 MiB is read whole and then refused with 400 by the field check, since it names no op or path, so nothing changed", EXE-09: "the body holds only a pad field, which names no pack or project, and the field check refuses it with 400 before the handler acts, so nothing can be removed or overwritten" }
   - id: PCK-001
     name: "The pack a project uses decides its reviewers: knackpack by default; No pack fills no role and adds no file reviewer; a git pack is pinned by commit, added only with the digest its fetch showed, fills the roles its manifest names, and can't be removed while a project uses it; every add, use and removal is an audit line"
     steps:
@@ -236,7 +226,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -696,7 +685,7 @@ scenarios:
           matches: { "$.body.packs[0].addedAt": "[0-9]{13}" }
           absent: ["$.body.packs[1]"]
         save: { digest: "$.body.packs[0].digest" }
-        waive: { EXE-09: "an upload only adds a pack: one with a name the engine keeps is refused with 409 name, one with the same digest is left as it is, and it changes no project's choice, so nothing can be removed or overwritten", FIX-05: "the pack's name is in its software-factory-pack.json, whose bytes give the digests this scenario pins (fc23c188 and a98b266c) and the wake note quotes, so it can't carry ${run.id} without unpinning them; this upload's 200 lists beta as the only pack, so no earlier run's beta is kept, and on-beta reads the gate of the session saved from this run's dispatch" }
+        waive: { EXE-09: "an upload only adds a pack: one with a name the engine keeps is refused with 409 name, one with the same digest is left as it is, and it changes no project's choice, so nothing can be removed or overwritten" }
       - id: upload-same-name
         do: http.request
         identity: page
@@ -709,7 +698,7 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: name, message: "The engine already keeps a pack named beta. Remove it first, or use the one it keeps." }
-        waive: { EXE-09: "an upload only adds a pack, and this one is refused with 409 name because the engine keeps a pack named beta, so nothing can be removed or overwritten", FIX-05: "it must name beta, the pack upload kept, for the engine to refuse it with 409 name, and that name can't carry ${run.id} (see upload); on-beta reads the gate of the session saved from this run's dispatch, and audited shows this upload added nothing" }
+        waive: { EXE-09: "an upload only adds a pack, and this one is refused with 409 name because the engine keeps a pack named beta, so nothing can be removed or overwritten" }
       - id: use-beta
         do: http.request
         identity: page
@@ -771,7 +760,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -820,7 +808,6 @@ scenarios:
             "$.body.using": knackpack
             "$.body.packs[0].usedBy": []
             "$.body.packs[0].removeOff": "A saved session runs the pack beta, and keeps it across Stop and Wake. Delete that session first."
-        waive: { FIX-05: "knackpack is the built-in pack's fixed id and can't carry ${run.id}; no earlier step can send remove's request and read the project's choice, since a remove of this run's digest is an act, but use-beta's answer showed the project using this run's digest before this step, and still-kept reads this step's audit entry" }
       - id: keeps-beta
         do: http.request
         identity: page
@@ -1050,7 +1037,7 @@ scenarios:
             "$.status": 200
             "$.body.using": knackpack
             "$.body.packs": []
-        no_state_check: "the session is deleted by now, and the declared reads that show /api/packs, /api/audit and /api/gate, answer only for a session this engine started; this answer's packs list, which removePack builds from the packs.json it saved, shows the pack gone"
+        waive: { EXE-07: "the session is deleted by now, and the declared reads that show /api/packs, /api/audit and /api/gate, answer only for a session this engine started; this answer's packs list, which removePack builds from the packs.json it saved, shows the pack gone" }
     cleanup:
       - id: stop-fallback
         unless_passed: box-gone-again
@@ -1286,7 +1273,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body.using": knackpack
-        waive: { FIX-05: "knackpack is the engine's own choice of pack, a fixed word that can't carry ${run.id}; use-beta's answer showed the project on this run's beta, so this step's answer shows it moved back" }
       - id: remove
         do: http.request
         identity: page
@@ -1330,7 +1316,7 @@ scenarios:
             "$.status": 200
             "$.body.using": knackpack
             "$.body.packs": []
-        no_state_check: "the session is deleted by now, and the declared reads that show /api/packs, /api/audit and /api/gate, answer only for a session this engine started; this answer's packs list, which removePack builds from the packs.json it saved, shows the pack gone"
+        waive: { EXE-07: "the session is deleted by now, and the declared reads that show /api/packs, /api/audit and /api/gate, answer only for a session this engine started; this answer's packs list, which removePack builds from the packs.json it saved, shows the pack gone" }
     cleanup:
       - id: stop-fallback
         unless_passed: stop-box-gone

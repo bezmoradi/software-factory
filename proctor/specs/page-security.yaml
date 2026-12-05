@@ -1,5 +1,3 @@
-version: 2
-suite: page-security
 tables:
   - id: SEC-T01
     name: "A POST route without the page key is refused before its handler, with no why, since no key was presented"
@@ -22,8 +20,7 @@ tables:
       present: ["$.headers.x-sf-request"]
       matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
       absent: ["$.headers.x-sf-request[1]", "$.headers.access-control-allow-origin", "$.body.why"]
-    no_state_check: "refused with 401 before the route's handler runs, since the request carries no key, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
-    waive: { EXE-09: { rows: [t01_remove_repo, t01_remove_session, t01_packs], reason: "the remove-repo, remove-session and packs rows send an empty body, which names no repository, session or pack, and every row is refused with 401 before the route's handler runs, since the request carries no key, so nothing can be removed" } }
+    waive: { EXE-07: "refused with 401 before the route's handler runs, since the request carries no key, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own", EXE-09: { rows: [t01_remove_repo, t01_remove_session, t01_packs], reason: "the remove-repo, remove-session and packs rows send an empty body, which names no repository, session or pack, and every row is refused with 401 before the route's handler runs, since the request carries no key, so nothing can be removed" } }
     covers: no_key
     columns: ["case", "route"]
     rows:
@@ -167,8 +164,7 @@ tables:
       present: ["$.headers.x-sf-request"]
       matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
       absent: ["$.headers.x-sf-request[1]", "$.headers.access-control-allow-origin"]
-    no_state_check: "refused with 421 before any other check, since the Host isn't 127.0.0.1 and the page's port, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
-    waive: { EXE-09: { rows: [t02_remove_repo, t02_remove_session, t02_packs], reason: "the remove-repo, remove-session and packs rows send an empty body, which names no repository, session or pack, and every row is refused with 421 before any other check, since the Host isn't 127.0.0.1 and the page's port, so nothing can be removed" } }
+    waive: { EXE-07: "refused with 421 before any other check, since the Host isn't 127.0.0.1 and the page's port, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own", EXE-09: { rows: [t02_remove_repo, t02_remove_session, t02_packs], reason: "the remove-repo, remove-session and packs rows send an empty body, which names no repository, session or pack, and every row is refused with 421 before any other check, since the Host isn't 127.0.0.1 and the page's port, so nothing can be removed" } }
     covers: other_host
     columns: ["case", "route"]
     rows:
@@ -313,8 +309,7 @@ tables:
       present: ["$.headers.x-sf-request"]
       matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
       absent: ["$.headers.x-sf-request[1]", "$.headers.access-control-allow-origin"]
-    no_state_check: "refused with 403 before the route's handler runs, since the Origin is another site's, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
-    waive: { EXE-09: { rows: [t03_remove_repo, t03_remove_session, t03_packs], reason: "the remove-repo, remove-session and packs rows send an empty body, which names no repository, session or pack, and every row is refused with 403 before the route's handler runs, since the Origin is another site's, so nothing can be removed" } }
+    waive: { EXE-07: "refused with 403 before the route's handler runs, since the Origin is another site's, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own", EXE-09: { rows: [t03_remove_repo, t03_remove_session, t03_packs], reason: "the remove-repo, remove-session and packs rows send an empty body, which names no repository, session or pack, and every row is refused with 403 before the route's handler runs, since the Origin is another site's, so nothing can be removed" } }
     covers: other_origin
     columns: ["case", "route"]
     rows:
@@ -459,8 +454,7 @@ tables:
       present: ["$.headers.x-sf-request"]
       matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
       absent: ["$.headers.x-sf-request[1]", "$.headers.access-control-allow-origin"]
-    no_state_check: "refused with 403 before the route's handler runs, since Sec-Fetch-Site is cross-site, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
-    waive: { EXE-09: { rows: [t04_remove_repo, t04_remove_session, t04_packs], reason: "the remove-repo, remove-session and packs rows send an empty body, which names no repository, session or pack, and every row is refused with 403 before the route's handler runs, since Sec-Fetch-Site is cross-site, so nothing can be removed" } }
+    waive: { EXE-07: "refused with 403 before the route's handler runs, since Sec-Fetch-Site is cross-site, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own", EXE-09: { rows: [t04_remove_repo, t04_remove_session, t04_packs], reason: "the remove-repo, remove-session and packs rows send an empty body, which names no repository, session or pack, and every row is refused with 403 before the route's handler runs, since Sec-Fetch-Site is cross-site, so nothing can be removed" } }
     covers: cross_site
     columns: ["case", "route"]
     rows:
@@ -604,8 +598,7 @@ tables:
       present: ["$.headers.x-sf-request"]
       matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
       absent: ["$.headers.x-sf-request[1]", "$.headers.access-control-allow-origin"]
-    no_state_check: "refused with 403 before the route's handler runs, since a POST without Origin can't be told from another site's, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
-    waive: { EXE-09: { rows: [t05_remove_repo, t05_remove_session, t05_packs], reason: "the remove-repo, remove-session and packs rows send an empty body, which names no repository, session or pack, and every row is refused with 403 before the route's handler runs, since the request has no Origin, so nothing can be removed" } }
+    waive: { EXE-07: "refused with 403 before the route's handler runs, since a POST without Origin can't be told from another site's, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own", EXE-09: { rows: [t05_remove_repo, t05_remove_session, t05_packs], reason: "the remove-repo, remove-session and packs rows send an empty body, which names no repository, session or pack, and every row is refused with 403 before the route's handler runs, since the request has no Origin, so nothing can be removed" } }
     covers: no_origin
     columns: ["case", "route"]
     rows:
@@ -749,8 +742,7 @@ tables:
       present: ["$.headers.x-sf-request"]
       matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
       absent: ["$.headers.x-sf-request[1]", "$.headers.access-control-allow-origin"]
-    no_state_check: "refused with 415 before the route's handler reads the body, since its Content-Type isn't the route's, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
-    waive: { EXE-09: { rows: [t06_remove_repo, t06_remove_session, t06_packs], reason: "the remove-repo, remove-session and packs rows send the text {} as text/plain, which names no repository, session or pack, and every row is refused with 415 before the route's handler reads the body, so nothing can be removed" } }
+    waive: { EXE-07: "refused with 415 before the route's handler reads the body, since its Content-Type isn't the route's, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own", EXE-09: { rows: [t06_remove_repo, t06_remove_session, t06_packs], reason: "the remove-repo, remove-session and packs rows send the text {} as text/plain, which names no repository, session or pack, and every row is refused with 415 before the route's handler reads the body, so nothing can be removed" } }
     covers: not_json
     columns: ["case", "route", "message"]
     rows:
@@ -895,8 +887,7 @@ tables:
       present: ["$.headers.x-sf-request"]
       matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
       absent: ["$.headers.x-sf-request[1]", "$.headers.access-control-allow-origin"]
-    no_state_check: "refused with 413 while the body is read, before the route's handler runs, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
-    waive: { EXE-09: { rows: [t07_remove_repo, t07_remove_session], reason: "the remove-repo and remove-session rows send only a pad field, which names no repository or session, and every row is refused with 413 while the body is read, before the route's handler runs, so nothing can be removed" } }
+    waive: { EXE-07: "refused with 413 while the body is read, before the route's handler runs, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own", EXE-09: { rows: [t07_remove_repo, t07_remove_session], reason: "the remove-repo and remove-session rows send only a pad field, which names no repository or session, and every row is refused with 413 while the body is read, before the route's handler runs, so nothing can be removed" } }
     covers: json_over_64k
     columns: ["case", "route"]
     rows:
@@ -1035,7 +1026,7 @@ tables:
       present: ["$.headers.x-sf-request"]
       matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
       absent: ["$.headers.x-sf-request[1]", "$.headers.access-control-allow-origin"]
-    no_state_check: "refused with 413 while the body is read, before the route's handler runs, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
+    waive: { EXE-07: "refused with 413 while the body is read, before the route's handler runs, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own" }
     covers: json_over_1m
     columns: ["case", "route", "message"]
     rows:
@@ -1065,8 +1056,7 @@ tables:
       present: ["$.headers.x-sf-request"]
       matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
       absent: ["$.headers.x-sf-request[1]", "$.headers.access-control-allow-origin"]
-    no_state_check: "refused with 400 before the route's handler runs, since the URL has a query string, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
-    waive: { EXE-09: { rows: [t09_remove_repo, t09_remove_session, t09_packs], reason: "the remove-repo, remove-session and packs rows send an empty body, which names no repository, session or pack, and every row is refused with 400 before the route's handler runs, since the URL has a query string, so nothing can be removed" } }
+    waive: { EXE-07: "refused with 400 before the route's handler runs, since the URL has a query string, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own", EXE-09: { rows: [t09_remove_repo, t09_remove_session, t09_packs], reason: "the remove-repo, remove-session and packs rows send an empty body, which names no repository, session or pack, and every row is refused with 400 before the route's handler runs, since the URL has a query string, so nothing can be removed" } }
     covers: query
     columns: ["case", "route"]
     rows:
@@ -1331,8 +1321,8 @@ tables:
       present: ["$.headers.x-sf-request"]
       matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
       absent: ["$.headers.x-sf-request[1]", "$.headers.access-control-allow-origin"]
-    no_state_check: "refused with 405 before the route's handler runs, since the route takes only POST, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
     waive:
+      EXE-07: "refused with 405 before the route's handler runs, since the route takes only POST, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
       EXE-09:
         reason: "PUT, DELETE and PATCH count as destructive on every route, and each row is refused with 405 before the route's handler runs, since the route takes only POST; its body holds only a field no route takes, which names no repository, session or other record, so nothing can be removed or overwritten; every row is named, since a waived row guards no later row on its route"
         rows:
@@ -1924,8 +1914,8 @@ tables:
       present: ["$.headers.x-sf-request"]
       matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
       absent: ["$.headers.x-sf-request[1]", "$.headers.access-control-allow-origin"]
-    no_state_check: "refused with 405 before the route's handler runs, since the route takes only POST, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
     waive:
+      EXE-07: "refused with 405 before the route's handler runs, since the route takes only POST, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
       EXE-09:
         reason: "PUT, DELETE and PATCH count as destructive on every route, and each row, which sends no Origin, is refused with 405 before the route's handler runs, since the route takes only POST; its body holds only a field no route takes, which names no repository, session or other record, so nothing can be removed or overwritten; every row is named, since a waived row guards no later row on its route"
         rows:
@@ -2518,8 +2508,7 @@ tables:
       present: ["$.headers.x-sf-request"]
       matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
       absent: ["$.headers.x-sf-request[1]", "$.headers.access-control-allow-origin"]
-    no_state_check: "refused with 403 before the route's handler runs, since Sec-Fetch-Site is same-site, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
-    waive: { EXE-09: { rows: [t13_remove_repo, t13_remove_session, t13_packs], reason: "the remove-repo, remove-session and packs rows send only a field no route takes, which names no repository, session or pack, and every row is refused with 403 before the route's handler runs, since Sec-Fetch-Site is same-site, so nothing can be removed" } }
+    waive: { EXE-07: "refused with 403 before the route's handler runs, since Sec-Fetch-Site is same-site, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own", EXE-09: { rows: [t13_remove_repo, t13_remove_session, t13_packs], reason: "the remove-repo, remove-session and packs rows send only a field no route takes, which names no repository, session or pack, and every row is refused with 403 before the route's handler runs, since Sec-Fetch-Site is same-site, so nothing can be removed" } }
     covers: same_site
     columns: ["case", "route"]
     rows:
@@ -2664,8 +2653,7 @@ tables:
       present: ["$.headers.x-sf-request"]
       matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
       absent: ["$.headers.x-sf-request[1]", "$.headers.access-control-allow-origin"]
-    no_state_check: "refused with 403 before the route's handler runs, since the Origin isn't the page's, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
-    waive: { EXE-09: { rows: [t14_remove_repo_host, t14_remove_repo_digit], reason: "each remove-repo row sends only a field the route doesn't take, which names no repository, and is refused with 403 before the route's handler runs, since its Origin only starts with the page's and so isn't the page's, so nothing can be removed; both rows are named, since a waived row guards no later row on its route" } }
+    waive: { EXE-07: "refused with 403 before the route's handler runs, since the Origin isn't the page's, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own", EXE-09: { rows: [t14_remove_repo_host, t14_remove_repo_digit], reason: "each remove-repo row sends only a field the route doesn't take, which names no repository, and is refused with 403 before the route's handler runs, since its Origin only starts with the page's and so isn't the page's, so nothing can be removed; both rows are named, since a waived row guards no later row on its route" } }
     columns: ["case", "route", "suffix"]
     rows:
       - ["t14_add_repo_host", "/api/add-repo", ".proctor.invalid"]
@@ -2726,8 +2714,8 @@ tables:
       present: ["$.headers.x-sf-request"]
       matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
       absent: ["$.headers.x-sf-request[1]", "$.headers.access-control-allow-origin", "$.headers.access-control-allow-credentials", "$.headers.access-control-allow-methods", "$.headers.access-control-allow-headers", "$.headers.access-control-allow-private-network", "$.headers.access-control-expose-headers", "$.headers.access-control-max-age", "$.body.why"]
-    no_state_check: "refused with 401 before the route's handler runs, since the request carries no key this engine issued under Bearer, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
     waive:
+      EXE-07: "refused with 401 before the route's handler runs, since the request carries no key this engine issued under Bearer, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
       EXE-09:
         reason: "the remove-repo, remove-session and packs rows send only a field no route takes, which names no repository, session or pack, and every row is refused with 401 before the route's handler runs, since the request carries no key this engine issued under Bearer, so nothing can be removed; every such row is named, since a waived row guards no later row on its route"
         rows:
@@ -3169,8 +3157,8 @@ tables:
       present: ["$.headers.x-sf-request"]
       matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
       absent: ["$.headers.x-sf-request[1]", "$.headers.access-control-allow-origin", "$.headers.access-control-allow-credentials", "$.headers.access-control-allow-methods", "$.headers.access-control-allow-headers", "$.headers.access-control-allow-private-network", "$.headers.access-control-expose-headers", "$.headers.access-control-max-age"]
-    no_state_check: "refused with 401 before the route's handler runs, since the key is one a newer sign-in replaced, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
     waive:
+      EXE-07: "refused with 401 before the route's handler runs, since the key is one a newer sign-in replaced, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
       EXE-09:
         reason: "the remove-repo, remove-session and packs rows send only a field no route takes, which names no repository, session or pack, and every row is refused with 401 before the route's handler runs, since the key is one a newer sign-in replaced, so nothing can be removed"
         rows:
@@ -3322,8 +3310,8 @@ tables:
       present: ["$.headers.x-sf-request", "$.body.message"]
       matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}", "$.body.error": "[a-z][a-z-]*" }
       absent: ["$.headers.x-sf-request[1]", "$.headers.access-control-allow-origin", "$.headers.access-control-allow-credentials", "$.headers.access-control-allow-methods", "$.headers.access-control-allow-headers", "$.headers.access-control-allow-private-network", "$.headers.access-control-expose-headers", "$.headers.access-control-max-age"]
-    no_state_check: "refused with 400 by the route's handler before it acts, since the body holds only a field no route takes, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
     waive:
+      EXE-07: "refused with 400 by the route's handler before it acts, since the body holds only a field no route takes, so the route changed nothing; no single read the page offers shows the state of every route in this table, and a table row can't name a read of its own"
       EXE-09:
         reason: "the remove-repo, remove-session and packs rows send only a field no route takes, which names no repository, session or pack, and each handler refuses it with 400 before it reads or removes anything, so nothing can be removed"
         rows:
@@ -3470,7 +3458,7 @@ scenarios:
           present: ["$.headers.x-sf-request"]
           matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
           absent: ["$.headers.x-sf-request[1]"]
-        no_state_check: "the path names no route, so no handler ran and there is no state of that route to read back"
+        waive: { EXE-07: "the path names no route, so no handler ran and there is no state of that route to read back" }
 
   - id: SEC-002
     name: "A path outside /api/ that isn't the page or its files is refused"
@@ -3573,7 +3561,7 @@ scenarios:
           present: ["$.headers.x-sf-request"]
           matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
           absent: ["$.headers.x-sf-request[1]"]
-        no_state_check: "the path names no route, so no handler ran and there is no state of that route to read back"
+        waive: { EXE-07: "the path names no route, so no handler ran and there is no state of that route to read back" }
   - id: SEC-007
     name: "The removed agent-models and hand-over routes are refused as paths that name no route, even with the page key, and Network access's removed agents op is refused as an op the egress route doesn't take; each body holds only what the old route took or a field no route takes, so a route that came back would answer otherwise"
     steps:
@@ -3593,7 +3581,7 @@ scenarios:
           present: ["$.headers.x-sf-request"]
           matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
           absent: ["$.headers.x-sf-request[1]"]
-        no_state_check: "the path names no route, so no handler ran and there is no state of that route to read back"
+        waive: { EXE-07: "the path names no route, so no handler ran and there is no state of that route to read back" }
       - id: handover-gone
         do: http.request
         identity: page
@@ -3610,7 +3598,7 @@ scenarios:
           present: ["$.headers.x-sf-request"]
           matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
           absent: ["$.headers.x-sf-request[1]"]
-        no_state_check: "the path names no route, so no handler ran and there is no state of that route to read back"
+        waive: { EXE-07: "the path names no route, so no handler ran and there is no state of that route to read back" }
       - id: egress-agents-op-gone
         do: http.request
         identity: page
@@ -3627,7 +3615,7 @@ scenarios:
           present: ["$.headers.x-sf-request"]
           matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
           absent: ["$.headers.x-sf-request[1]"]
-        no_state_check: "the egress route refuses an op it doesn't take before it reads or changes the allowlist, so there is no change to read back"
+        waive: { EXE-07: "the egress route refuses an op it doesn't take before it reads or changes the allowlist, so there is no change to read back" }
   - id: SEC-008
     name: "The removed pair route, which started two sessions on one task, is refused as a path that names no route, even with the page key; its body holds only a field no route takes, so a pair route that came back would refuse it with 400 fields"
     steps:
@@ -3647,4 +3635,4 @@ scenarios:
           present: ["$.headers.x-sf-request"]
           matches: { "$.headers.x-sf-request[0]": "[0-9a-f]{16}" }
           absent: ["$.headers.x-sf-request[1]"]
-        no_state_check: "the path names no route, so no handler ran and there is no state of that route to read back"
+        waive: { EXE-07: "the path names no route, so no handler ran and there is no state of that route to read back" }

@@ -1,2 +1,5 @@
 /proctor/ @bezmoradi
-/.github/CODEOWNERS @bezmoradi
+/.github/ @bezmoradi
+/.gitattributes @bezmoradi
+/.gitmodules @bezmoradi
+/.lfsconfig @bezmoradi

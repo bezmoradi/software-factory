@@ -1,9 +1,20 @@
-version: 2
-suite: sign-in
 scenarios:
   - id: SGN-001
     name: "A sign-in with a body is refused and issues no key, so the signed-in page's key keeps working"
     steps:
+      - id: key-works
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.repos": true
+        save: { demo_added: "$.body.projects[?@.name=='demo'].addedAt" }
       - id: sign-in-with-a-code
         do: http.request
         identity: anonymous
@@ -30,10 +41,24 @@ scenarios:
           equal:
             "$.status": 200
             "$.body.repos": true
+            "$.body.projects[?@.name=='demo'].addedAt": "${demo_added}"
 
   - id: SGN-002
     name: "A sign-in from another site, or with a body that isn't JSON, issues no key, and the page's key keeps working"
     steps:
+      - id: key-works
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/projects"
+          headers: { Origin: "${page.origin}" }
+          body: {}
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.repos": true
+        save: { demo_added: "$.body.projects[?@.name=='demo'].addedAt" }
       - id: sign-in-other-origin
         do: http.request
         identity: anonymous
@@ -70,3 +95,4 @@ scenarios:
           equal:
             "$.status": 200
             "$.body.repos": true
+            "$.body.projects[?@.name=='demo'].addedAt": "${demo_added}"

@@ -1,5 +1,3 @@
-version: 2
-suite: sessions
 scenarios:
   - id: SES-001
     name: "A development session starts from main, has nothing to lock, keep or review, writes the file a message asks for, leaves an audit trail when it stops, and is deleted only through the offer for its uncommitted file, which a Wake ends, so the offer from before it is refused and Delete asks again"
@@ -50,7 +48,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -222,7 +219,7 @@ scenarios:
             "$.body.restorable": false
             "$.body.heads": []
             "$.body.refusal": "Nothing is copied yet: the engine copies the branch's commits that main lacks when a turn ends."
-        no_state_check: "op read changes nothing; /api/keep can't be declared a read since op restore rewrites a branch, and no read shows the kept heads"
+        waive: { EXE-07: "op read changes nothing; /api/keep can't be declared a read since op restore rewrites a branch, and no read shows the kept heads" }
       - id: nothing-to-lock
         do: http.request
         identity: page
@@ -843,7 +840,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -1003,7 +999,6 @@ scenarios:
           equal:
             "$.status": 400
             "$.body": { error: value, field: value, message: "Above the cap and what's used, up to 4,096 whole GiB." }
-        waive: { FIX-05: "kind is one of the fixed cap kinds (money, time, turns, disk) and can't carry ${run.id}; every later frame entry that expects it is matched by the session id saved from this run's dispatch" }
       - id: check-while-over
         do: http.request
         identity: page
@@ -1137,7 +1132,6 @@ scenarios:
             "$.status": 200
           any:
             "$.body.sessions": { sid: "${sid}", reached: "", reachedAt: 0, own: true, caps: { money: 5, minutes: 600, turns: 50, disk: 2 } }
-        waive: { FIX-05: "a cap is a number in a fixed range and can't carry ${run.id}; the frame's entry is matched by the session id saved from this run's dispatch" }
       - id: raised
         do: http.request
         identity: page
@@ -1350,7 +1344,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -1408,8 +1401,7 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
-        no_state_check: "this message's only effect is a turn that never ends, which writes no file and only the event stream shows; the stalled step below waits for its prompt frame, but it is an http.frames step, which Proctor doesn't count as an http request's state check"
-        waive: { FIX-05: "stall is the fake agent's fixed word for a turn that runs until it's stopped and can't carry ${run.id}; the stalled step reads the prompt frame of the session saved from this scenario's dispatch" }
+        waive: { EXE-07: "this message's only effect is a turn that never ends, which writes no file and only the event stream shows; the stalled step below waits for its prompt frame, but it is an http.frames step, which Proctor doesn't count as an http request's state check" }
       - id: stalled
         do: http.frames
         on: events
@@ -1429,7 +1421,7 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
-        no_state_check: "who controls a session is shown only by the event stream; the read-only-shown step below waits for its control frame, but it is an http.frames step, which Proctor doesn't count as an http request's state check"
+        waive: { EXE-07: "who controls a session is shown only by the event stream; the read-only-shown step below waits for its control frame, but it is an http.frames step, which Proctor doesn't count as an http request's state check" }
       - id: read-only-shown
         do: http.frames
         on: events
@@ -1606,7 +1598,6 @@ scenarios:
             "$.body.ok": true
           present: ["$.body.id", "$.body.sid"]
         save: { sid: "$.body.sid", id: "$.body.id" }
-        waive: { FIX-05: "agent is the development agent's fixed id, dev-acp, and can't carry ${run.id}; every later step reads the session saved from this dispatch, so no earlier run's session can match" }
       - id: audited
         do: http.request
         identity: page
@@ -1634,7 +1625,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -2209,7 +2199,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; the work type is set by /api/size now that /api/dispatch takes none, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -2248,7 +2237,7 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { check: "sleep 8 && test -f README.md && echo ${run.id}", setup: "", image: "proctor@${run_image}", browser: "", max: 300, maxImage: 300, message: "Saved. New turns and new sessions use them.", tone: ok }
-        no_state_check: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; image-read-back reads them back, and verify-start's answer and run-container show the run using them"
+        waive: { EXE-07: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; image-read-back reads them back, and verify-start's answer and run-container show the run using them" }
       - id: set-image-again
         do: http.request
         identity: page
@@ -2261,7 +2250,7 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { check: "sleep 8 && test -f README.md && echo ${run.id}", setup: "", image: "proctor@${run_image}", browser: "", max: 300, maxImage: 300, message: "No change: these commands are already saved.", tone: warn }
-        no_state_check: "saves nothing, since the commands are already these, as the answer's No change says; no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; image-read-back reads them back"
+        waive: { EXE-07: "saves nothing, since the commands are already these, as the answer's No change says; no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; image-read-back reads them back" }
       - id: image-read-back
         do: http.request
         identity: page
@@ -2275,7 +2264,7 @@ scenarios:
             "$.status": 200
             "$.body.image": "proctor@${run_image}"
             "$.body.check": "sleep 8 && test -f README.md && echo ${run.id}"
-        no_state_check: "op read changes nothing; /api/project-commands isn't declared a read, since op set on the same path saves the commands"
+        waive: { EXE-07: "op read changes nothing; /api/project-commands isn't declared a read, since op set on the same path saves the commands" }
       - id: verify-start
         do: http.request
         identity: page
@@ -2395,7 +2384,7 @@ scenarios:
           equal:
             "$.status": 200
             "$.body.check": "test -f README.md && echo ${run.id}"
-        no_state_check: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; pass-not-counted's answer shows the earlier pass not counting under the new command"
+        waive: { EXE-07: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; pass-not-counted's answer shows the earlier pass not counting under the new command" }
       - id: pass-not-counted
         do: http.request
         identity: page
@@ -2422,7 +2411,7 @@ scenarios:
           equal:
             "$.status": 200
             "$.body.check": "echo ${run.id} && exit 3"
-        no_state_check: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; verify-failing runs it, and failing-ended and failed read its exit code 3 and its output"
+        waive: { EXE-07: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; verify-failing runs it, and failing-ended and failed read its exit code 3 and its output" }
       - id: verify-failing
         do: http.request
         identity: page
@@ -2484,7 +2473,7 @@ scenarios:
             "$.status": 200
             "$.body.browser": "chromium --version && echo ${run.id}"
             "$.body.check": "echo ${run.id} && exit 3"
-        no_state_check: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; browser-start's answer shows the browser command"
+        waive: { EXE-07: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; browser-start's answer shows the browser command" }
       - id: browser-start
         do: http.request
         identity: page
@@ -2504,7 +2493,6 @@ scenarios:
             "$.body.current.id": "${failing}"
           length: { "$.body.runs": 3 }
         save: { browser_run: "$.body.runs[0].id" }
-        waive: { FIX-05: "kind is one of the two fixed verification kinds (check, browser) and can't carry ${run.id}; no-browser reads the run whose id this step's answer saved (browser_run), so no earlier run's can match" }
       - id: browser-refused
         do: http.request
         identity: page
@@ -2560,7 +2548,7 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { check: "", setup: "", image: "", browser: "", max: 300, maxImage: 300, message: "Saved. New turns and new sessions use them.", tone: ok }
-        no_state_check: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; cleared reads them back empty"
+        waive: { EXE-07: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; cleared reads them back empty" }
       - id: cleared
         do: http.request
         identity: page
@@ -2574,7 +2562,7 @@ scenarios:
             "$.status": 200
             "$.body.image": ""
             "$.body.check": ""
-        no_state_check: "op read changes nothing; /api/project-commands isn't declared a read, since op set on the same path saves the commands"
+        waive: { EXE-07: "op read changes nothing; /api/project-commands isn't declared a read, since op set on the same path saves the commands" }
       - id: stop
         do: http.request
         identity: page
@@ -2716,7 +2704,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -2750,7 +2737,7 @@ scenarios:
             "$.status": 200
             "$.body.check": "echo kept ${run.id} && exit 3"
             "$.body.image": "proctor@${run_image}"
-        no_state_check: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; verify-failing's answer shows the run using them"
+        waive: { EXE-07: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; verify-failing's answer shows the run using them" }
       - id: verify-failing
         do: http.request
         identity: page
@@ -2930,7 +2917,7 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { check: "", setup: "", image: "", browser: "", max: 300, maxImage: 300, message: "Saved. New turns and new sessions use them.", tone: ok }
-        no_state_check: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; cleared reads them back empty"
+        waive: { EXE-07: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; cleared reads them back empty" }
       - id: cleared
         do: http.request
         identity: page
@@ -2944,7 +2931,7 @@ scenarios:
             "$.status": 200
             "$.body.image": ""
             "$.body.check": ""
-        no_state_check: "op read changes nothing; /api/project-commands isn't declared a read, since op set on the same path saves the commands"
+        waive: { EXE-07: "op read changes nothing; /api/project-commands isn't declared a read, since op set on the same path saves the commands" }
       - id: again-remove
         do: http.request
         identity: page
@@ -3121,7 +3108,7 @@ scenarios:
           equal:
             "$.status": 200
             "$.body.check": "sleep 8 && test -f README.md && echo ${run.id}"
-        no_state_check: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; main-check-read-back reads them back, and main-container shows the run on main using the image"
+        waive: { EXE-07: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; main-check-read-back reads them back, and main-container shows the run on main using the image" }
       - id: main-check-read-back
         do: http.request
         identity: page
@@ -3134,7 +3121,7 @@ scenarios:
           equal:
             "$.status": 200
             "$.body.image": "proctor@${helper_image}"
-        no_state_check: "op read changes nothing; /api/project-commands isn't declared a read, since op set on the same path saves the commands"
+        waive: { EXE-07: "op read changes nothing; /api/project-commands isn't declared a read, since op set on the same path saves the commands" }
       - id: main-start
         do: http.request
         identity: page
@@ -3192,7 +3179,7 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { check: "", setup: "", image: "", browser: "", max: 300, maxImage: 300, message: "Saved. New turns and new sessions use them.", tone: ok }
-        no_state_check: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; main-cleared reads them back empty, and main-recorded's why shows the change"
+        waive: { EXE-07: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; main-cleared reads them back empty, and main-recorded's why shows the change" }
       - id: main-cleared
         do: http.request
         identity: page
@@ -3205,7 +3192,7 @@ scenarios:
           equal:
             "$.status": 200
             "$.body.check": ""
-        no_state_check: "op read changes nothing; /api/project-commands isn't declared a read, since op set on the same path saves the commands"
+        waive: { EXE-07: "op read changes nothing; /api/project-commands isn't declared a read, since op set on the same path saves the commands" }
       - id: main-recorded
         do: http.request
         identity: page
@@ -3224,7 +3211,7 @@ scenarios:
             "$.body.runs[0].by": page
             "$.body.runs[0].image": "proctor@${helper_image}"
             "$.body.why": "The check command or the project's verification image changed since the last run, so it doesn't count."
-        no_state_check: "op read changes nothing; /api/verify isn't declared a read, since op start on the same path starts a run"
+        waive: { EXE-07: "op read changes nothing; /api/verify isn't declared a read, since op start on the same path starts a run" }
 
   - id: SES-006
     name: "The new-session form's suggested name is an adjective and a noun from the engine's two lists, lowercase and joined by a hyphen, with a number after a second hyphen only when every pick was taken; one answer's adjective and another's noun are each matched against their whole list, since one pattern holding both lists is over Proctor's 1,024 bytes; the route takes no field"
@@ -3285,7 +3272,7 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { check: "", setup: "sleep 5; : ${run.id}; seq 1 700000; echo ghp_$(printf %036d 0)", image: "", browser: "", max: 300, maxImage: 300, message: "Saved. New turns and new sessions use them.", tone: ok }
-        no_state_check: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; setup-ended shows the session running the setup command saved here"
+        waive: { EXE-07: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; setup-ended shows the session running the setup command saved here" }
       - id: start
         do: http.request
         identity: page
@@ -3341,7 +3328,7 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: no-output, message: "The check hasn't run in this session, so there is no output to show." }
-        no_state_check: "op output only reads the run's output from the session's container; /api/session-work isn't declared a read, since its queue and model ops change the session"
+        waive: { EXE-07: "op output only reads the run's output from the session's container; /api/session-work isn't declared a read, since its queue and model ops change the session" }
       - id: setup-shown
         do: http.request
         identity: page
@@ -3363,7 +3350,7 @@ scenarios:
             "$.body.setup.cut": true
             "$.body.setup.withheld": true
             "$.body.setup.full": true
-        no_state_check: "op read changes nothing; /api/session-work isn't declared a read, since its queue and model ops change the session"
+        waive: { EXE-07: "op read changes nothing; /api/session-work isn't declared a read, since its queue and model ops change the session" }
       - id: setup-output
         do: http.request
         identity: page
@@ -3385,7 +3372,7 @@ scenarios:
             "$.body.text": "1\n2\n3\n(?s:.*)\n45540\n45541\n\\[Software Factory left out 3,740,368 bytes here\\.\\]\n587660\n587661\n(?s:.*)\n699999\n700000\n\\[hidden: looks like a secret\\]\n"
           excludes:
             "$.body.text": ["ghp_", "0000000000000000000000000000000000"]
-        no_state_check: "op output only reads the run's output from the session's container; /api/session-work isn't declared a read, since its queue and model ops change the session"
+        waive: { EXE-07: "op output only reads the run's output from the session's container; /api/session-work isn't declared a read, since its queue and model ops change the session" }
       - id: clear-commands
         do: http.request
         identity: page
@@ -3398,7 +3385,7 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { check: "", setup: "", image: "", browser: "", max: 300, maxImage: 300, message: "Saved. New turns and new sessions use them.", tone: ok }
-        no_state_check: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; cleared reads them back empty"
+        waive: { EXE-07: "no declared read shows a project's commands: only /api/project-commands op read and /api/verify answer them, and each acts for another op on the same path (op set saves the commands, op start starts a run), so neither can be declared a read; cleared reads them back empty" }
       - id: cleared
         do: http.request
         identity: page
@@ -3412,7 +3399,7 @@ scenarios:
             "$.status": 200
             "$.body.setup": ""
             "$.body.check": ""
-        no_state_check: "op read changes nothing; /api/project-commands isn't declared a read, since op set on the same path saves the commands"
+        waive: { EXE-07: "op read changes nothing; /api/project-commands isn't declared a read, since op set on the same path saves the commands" }
       - id: stop
         do: http.request
         identity: page
@@ -3443,7 +3430,7 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: container, message: "The engine can't reach the session's container, so it can't read the output. A container that stopped keeps none." }
-        no_state_check: "op output only reads the run's output from the session's container, which is stopped here; /api/session-work isn't declared a read, since its queue and model ops change the session"
+        waive: { EXE-07: "op output only reads the run's output from the session's container, which is stopped here; /api/session-work isn't declared a read, since its queue and model ops change the session" }
       - id: remove
         do: http.request
         identity: page
@@ -3569,6 +3556,7 @@ scenarios:
             "$.status": 200
           any:
             "$.body.projects": { name: demo, docker: false, dockerRisk: { scope: project, expires: never, level: high, label: "High risk", says: ["Each session gets its own Docker daemon the agent controls; to run it, the session's sandbox allows user namespaces, mounts and an unmasked /proc, so a Linux kernel bug reachable from there would let the agent take over the machine Docker runs on, Docker Desktop's virtual machine or, on Linux without it, your computer itself, which holds your git host tokens, saved credentials and every other session."], accept: "I accept this risk for this project" } }
+        save: { docker_before: "$.body.projects[?@.name=='demo'].docker" }
       - id: on-unconfirmed
         do: http.request
         identity: page
@@ -3582,7 +3570,6 @@ scenarios:
             "$.status": 400
             "$.headers.content-type": ["application/json; charset=utf-8"]
             "$.body": { error: confirm, field: confirmed, message: "Tick the box to accept the risk first." }
-        waive: { FIX-05: "op docker is the engine's own name of the Docker setting and can't carry ${run.id}; the audit read that expects an entry of kind docker also expects its req to be the request id saved from this scenario's on step, which no earlier run's entry has" }
       - id: on-unticked
         do: http.request
         identity: page
@@ -3595,7 +3582,6 @@ scenarios:
           equal:
             "$.status": 400
             "$.body": { error: confirm, field: confirmed, message: "Tick the box to accept the risk first." }
-        waive: { FIX-05: "op docker is the engine's own name of the Docker setting and can't carry ${run.id}; the audit read that expects an entry of kind docker also expects its req to be the request id saved from this scenario's on step, which no earlier run's entry has" }
       - id: on-confirmed-text
         do: http.request
         identity: page
@@ -3608,7 +3594,6 @@ scenarios:
           equal:
             "$.status": 400
             "$.body": { error: confirmed, message: "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again." }
-        waive: { FIX-05: "op docker is the engine's own name of the Docker setting and can't carry ${run.id}; the audit read that expects an entry of kind docker also expects its req to be the request id saved from this scenario's on step, which no earlier run's entry has" }
       - id: on-other-field
         do: http.request
         identity: page
@@ -3621,7 +3606,6 @@ scenarios:
           equal:
             "$.status": 400
             "$.body": { error: "on", message: "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again." }
-        waive: { FIX-05: "op docker is the engine's own name of the Docker setting and can't carry ${run.id}; the audit read that expects an entry of kind docker also expects its req to be the request id saved from this scenario's on step, which no earlier run's entry has" }
       - id: still-off
         do: http.request
         identity: page
@@ -3633,6 +3617,7 @@ scenarios:
         expect:
           equal:
             "$.status": 200
+            "$.body.projects[?@.name=='demo'].docker": "${docker_before}"
           any:
             "$.body.projects": { name: demo, docker: false }
       - id: on
@@ -3648,7 +3633,6 @@ scenarios:
             "$.status": 200
             "$.body": { message: "Saved. Each session of this project gets Docker at its next start or wake.", ok: true, tone: ok }
         save: { on_req: "$.headers.x-sf-request[0]" }
-        waive: { FIX-05: "op docker is the engine's own name of the Docker setting and can't carry ${run.id}; the audit read that expects an entry of kind docker also expects its req to be the request id saved from this scenario's on step, which no earlier run's entry has" }
       - id: on-unchanged
         do: http.request
         identity: page
@@ -3661,7 +3645,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { message: "No change: Docker is already on for this project's sessions.", ok: true, tone: warn }
-        waive: { FIX-05: "op docker is the engine's own name of the Docker setting and can't carry ${run.id}; the audit read that expects an entry of kind docker also expects its req to be the request id saved from this scenario's on step, which no earlier run's entry has" }
       - id: on-unchanged-confirmed
         do: http.request
         identity: page
@@ -3674,7 +3657,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { message: "No change: Docker is already on for this project's sessions.", ok: true, tone: warn }
-        waive: { FIX-05: "op docker is the engine's own name of the Docker setting and can't carry ${run.id}; the audit read that expects an entry of kind docker also expects its req to be the request id saved from this scenario's on step, which no earlier run's entry has" }
       - id: on-shown
         do: http.request
         identity: page
@@ -3736,7 +3718,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; explore keeps the message from going as Define's command, so the fake agent reads the engine's notes, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -3833,7 +3814,7 @@ scenarios:
             "$.body.docker.restarts": "[0-9]+"
             "$.body.docker.said.tone": "ok|muted|warn"
             "$.body.docker.said.label": "(Docker is ready\\.|Docker is starting\\.|Docker's daemon isn't running; agent-host starts it again\\.)( Its daemon has restarted [0-9]+ times? since the session's container started\\.)?"
-        no_state_check: "op read changes nothing; /api/session-work isn't declared a read, since its queue and model ops change the session"
+        waive: { EXE-07: "op read changes nothing; /api/session-work isn't declared a read, since its queue and model ops change the session" }
       - id: ask
         do: http.request
         identity: page
@@ -3876,7 +3857,7 @@ scenarios:
             "$.body.ports[9]": "4[0-9]{4}"
           absent: ["$.body.ports[10]"]
         save: { p0: "$.body.ports[0]", p1: "$.body.ports[1]", p9: "$.body.ports[9]" }
-        no_state_check: "a read: Previews.Ports makes no code and leaves the preview's target and cookie as they are, so it changes nothing; the route isn't a declared read, since its op decides between reading and opening; this step only reads the session's 10 ports, which noted asserts the Docker note names"
+        waive: { EXE-07: "a read: Previews.Ports makes no code and leaves the preview's target and cookie as they are, so it changes nothing; the route isn't a declared read, since its op decides between reading and opening; this step only reads the session's 10 ports, which noted asserts the Docker note names" }
       - id: stop
         do: http.request
         identity: page
@@ -3925,8 +3906,9 @@ scenarios:
         expect:
           equal:
             "$.status": 200
+          present: ["$.body.queue", "$.body.model"]
           absent: ["$.body.docker"]
-        no_state_check: "op read changes nothing; /api/session-work isn't declared a read, since its queue and model ops change the session"
+        waive: { EXE-07: "op read changes nothing; /api/session-work isn't declared a read, since its queue and model ops change the session" }
       - id: remove-dirty
         do: http.request
         identity: page
@@ -4135,7 +4117,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { message: "Saved. Each session of this project gets Docker at its next start or wake.", ok: true, tone: ok }
-        waive: { FIX-05: "op docker is the engine's own name of the Docker setting and can't carry ${run.id}; the audit read that expects an entry of kind docker also expects its req to be the request id saved from this scenario's off step, which no earlier run's entry has" }
       - id: on-shown
         do: http.request
         identity: page
@@ -4209,7 +4190,6 @@ scenarios:
           equal:
             "$.status": 200
             "$.body": { ok: true }
-        waive: { FIX-05: "size is one of the fixed work types (change, incident, explore) and can't carry ${run.id}; explore keeps the messages from going as Define's command, so the fake agent reads the engine's notes, and typed-shown and every later step read the session saved from this scenario's dispatch, so no earlier run's session can match" }
       - id: typed-shown
         do: http.request
         identity: page
@@ -4369,8 +4349,9 @@ scenarios:
         expect:
           equal:
             "$.status": 200
+          present: ["$.body.queue", "$.body.model"]
           absent: ["$.body.docker"]
-        no_state_check: "op read changes nothing; /api/session-work isn't declared a read, since its queue and model ops change the session"
+        waive: { EXE-07: "op read changes nothing; /api/session-work isn't declared a read, since its queue and model ops change the session" }
       - id: ask-ordinary
         do: http.request
         identity: page
@@ -4543,7 +4524,7 @@ scenarios:
             "$.body.docker.restarts": "[0-9]+"
             "$.body.docker.said.tone": "ok|muted|warn"
             "$.body.docker.said.label": "(Docker is ready\\.|Docker is starting\\.|Docker's daemon isn't running; agent-host starts it again\\.)( Its daemon has restarted [0-9]+ times? since the session's container started\\.)?"
-        no_state_check: "op read changes nothing; /api/session-work isn't declared a read, since its queue and model ops change the session; it shows the woken session's daemon started by the engine after the Wake's checks, not held"
+        waive: { EXE-07: "op read changes nothing; /api/session-work isn't declared a read, since its queue and model ops change the session; it shows the woken session's daemon started by the engine after the Wake's checks, not held" }
       - id: ports
         do: http.request
         identity: page
@@ -4561,7 +4542,7 @@ scenarios:
             "$.body.ports[9]": "4[0-9]{4}"
           absent: ["$.body.ports[10]"]
         save: { p0: "$.body.ports[0]", p1: "$.body.ports[1]", p9: "$.body.ports[9]" }
-        no_state_check: "a read: Previews.Ports makes no code and leaves the preview's target and cookie as they are, so it changes nothing; the route isn't a declared read, since its op decides between reading and opening; this step only reads the session's 10 ports, which the notes this scenario asserts name"
+        waive: { EXE-07: "a read: Previews.Ports makes no code and leaves the preview's target and cookie as they are, so it changes nothing; the route isn't a declared read, since its op decides between reading and opening; this step only reads the session's 10 ports, which the notes this scenario asserts name" }
       - id: stop-docker
         do: http.request
         identity: page

@@ -1,5 +1,3 @@
-version: 2
-suite: reviews
 scenarios:
   - id: REV-001
     name: "A reviewer's reply has a verdict only when its last line is the verdict line (D-02): in a Code change session stopped after a commit of LATE-PASS, the fake knackpack reviewers reply that changes are required, then write knackpack-verdict/1: pass and one more line after it; Review records both roles as no verdict, each role's reason says its reply didn't end with a verdict line, and /api/gate lists a verdict line from each reviewer as missing, never a pass"
