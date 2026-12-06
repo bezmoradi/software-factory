@@ -56,8 +56,6 @@ paths:
   - "cmd/server/reviewers.go"
   - "cmd/server/updates.go"
   - "cmd/server/work.go"
-  - "web/components/reviews.ts"
-  - "web/components/packs.ts"
   - "dev/fakeclaude/*.go"
   - "dev/fakeacp/*.go"
   - "dev/gitserver/*.go"

@@ -19,7 +19,6 @@ drivers:
         - { method: POST, path: /api/audit, shows: [/api/dispatch, /api/limits, /api/packs, /api/push-answer, /api/remove-session, /api/stop-session, /api/verify] }
         - { method: POST, path: /api/backup, shows: [/api/import] }
         - { method: POST, path: /api/changes, shows: [/api/dispatch, /api/message, /api/viewed] }
-        - { method: POST, path: /api/docs }
         - { method: POST, path: /api/file, shows: [/api/message] }
         - { method: POST, path: /api/file-check, shows: [/api/message] }
         - { method: POST, path: /api/gate, shows: [/api/approve-plan, /api/approve-requirements, /api/dispatch, /api/lock-tests, /api/packs, /api/remove-session, /api/review, /api/size] }

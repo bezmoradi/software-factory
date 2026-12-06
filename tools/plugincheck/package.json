@@ -1,0 +1,8 @@
+{
+  "name": "software-factory-plugin-check",
+  "private": true,
+  "license": "MIT",
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}

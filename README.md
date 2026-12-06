@@ -15,7 +15,7 @@
 
 # Software Factory
 
-Software Factory runs Claude Code in sandboxed containers on your own computer, one container per session, and lets you follow and steer every session from one page in your browser. The agents can't reach your git host: only the engine pushes their work, to a branch of its own, after independent reviewers have passed that exact commit.
+Software Factory runs Claude Code in sandboxed containers on your own computer, one container per session, and lets you follow and steer every session from one page in your browser. This repository is its engine, which serves an HTTP API and no page; the page is [software-factory-client](https://github.com/bezmoradi/software-factory-client), which is what you install, and which starts this engine. The agents can't reach your git host: only the engine pushes their work, to a branch of its own, after independent reviewers have passed that exact commit.
 
 ## Table of Contents
 
@@ -39,30 +39,29 @@ Software Factory runs Claude Code in sandboxed containers on your own computer, 
 
 ## Install
 
-```bash
-curl -fsSL https://github.com/bezmoradi/software-factory/releases/latest/download/install.sh | sh
-```
-
-The script installs the newest release into `~/software-factory` and starts it. Run it again to upgrade. To check the script before it runs, see [Run it with Docker](web/docs.md#run-it-with-docker).
-
-Or build it from source:
+Install [software-factory-client](https://github.com/bezmoradi/software-factory-client): it starts this engine and serves the page.
 
 ```bash
-git clone https://github.com/bezmoradi/software-factory.git
-cd software-factory
-make up
+git clone https://github.com/bezmoradi/software-factory-client.git
+cd software-factory-client
+npm ci
+npm start
 ```
+
+Until a release of this engine works with the client, start the engine from a checkout of this repository: `SF_ENGINE_DIR=/absolute/path/to/software-factory npm start`. [Run it with Docker](https://github.com/bezmoradi/software-factory-client/blob/main/docs.md#run-it-with-docker) has the details.
+
+To run the engine alone, from this folder: `SF_CLIENT_ORIGIN=http://127.0.0.1:7790 make up` serves the API at <http://127.0.0.1:7799>, and the client then runs with `SF_ENGINE_URL=http://127.0.0.1:7799 npm start`.
 
 ## Get started
 
-1. Open <http://127.0.0.1:7799> if `make up` didn't. On first start the engine downloads the agents, which takes a few minutes.
+1. Open <http://127.0.0.1:7790> if `npm start` didn't. On first start the engine downloads the agents, which takes a few minutes.
 2. Sign the reviewers in: open **Reviewers’ sign-in** in the command palette.
 3. On the Projects page, save a token for your git host, enter the repository's `https://` address and press **Add repository**. Set the Git name and email agents commit with when the page asks.
 4. Press **New session** on the project's row, then **Start**, and sign the session's agent in when the page asks.
 
 ## Docs
 
-The page has the full documentation: press **Docs** (the book icon) in the activity bar, or **Guides and how-tos** on the Welcome page. Every dialog's **View in docs** link opens its section there.
+The page has the full documentation ([docs.md](https://github.com/bezmoradi/software-factory-client/blob/main/docs.md) in software-factory-client): press **Docs** (the book icon) in the activity bar, or **Guides and how-tos** on the Welcome page. Every dialog's **View in docs** link opens its section there.
 
 ## Built on
 
@@ -79,7 +78,7 @@ Software Factory relies on two projects by the same author. You don't install ei
 
 ## Privacy
 
-Software Factory runs on your own computer. Its author runs no server for it and receives none of your data. [Privacy](web/docs.md#privacy) in the full docs says what leaves your computer.
+Software Factory runs on your own computer. Its author runs no server for it and receives none of your data. [Privacy](https://github.com/bezmoradi/software-factory-client/blob/main/docs.md#privacy) in the full docs says what leaves your computer.
 
 ## Author
 
@@ -87,6 +86,6 @@ This project is maintained by [Bez Moradi](https://github.com/bezmoradi).
 
 ## License
 
-Software Factory is licensed under [MIT](LICENSE). The image includes the license texts of the Go modules linked into it, Go's own, TypeScript's, Node's and npm's in `/usr/share/doc/software-factory/`.
+Software Factory is licensed under [MIT](LICENSE). The image includes the license texts of the Go modules linked into it, Go's own, Node's and npm's in `/usr/share/doc/software-factory/`.
 
-The page's icons are [Codicons](https://github.com/microsoft/vscode-codicons) from VS Code, © Microsoft Corporation, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its eight themes take their colors from these VS Code themes, adjusted for WCAG AA contrast: [Solarized](https://ethanschoonover.com/solarized/) Dark and Light, VS Code's own Dark Modern and Light Modern ([microsoft/vscode](https://github.com/microsoft/vscode)), GitHub Dark Default and GitHub Light Default ([primer/github-vscode-theme](https://github.com/primer/github-vscode-theme)), [One Dark Pro](https://github.com/Binaryify/OneDark-Pro) and [Dracula](https://draculatheme.com).
+The page, with its icons and themes, is in [software-factory-client](https://github.com/bezmoradi/software-factory-client); its icons are [Codicons](https://github.com/microsoft/vscode-codicons) from VS Code, © Microsoft Corporation, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its eight themes take their colors from these VS Code themes, adjusted for WCAG AA contrast: [Solarized](https://ethanschoonover.com/solarized/) Dark and Light, VS Code's own Dark Modern and Light Modern ([microsoft/vscode](https://github.com/microsoft/vscode)), GitHub Dark Default and GitHub Light Default ([primer/github-vscode-theme](https://github.com/primer/github-vscode-theme)), [One Dark Pro](https://github.com/Binaryify/OneDark-Pro) and [Dracula](https://draculatheme.com).

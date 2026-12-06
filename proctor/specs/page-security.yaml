@@ -66,7 +66,6 @@ tables:
       - ["t01_override", "/api/override"]
       - ["t01_packs", "/api/packs"]
       - ["t01_plan_review", "/api/plan-review"]
-      - ["t01_prefs", "/api/prefs"]
       - ["t01_preview", "/api/preview"]
       - ["t01_project", "/api/project"]
       - ["t01_project_commands", "/api/project-commands"]
@@ -132,7 +131,6 @@ tables:
       - ["t01r_audit", "/api/audit"]
       - ["t01r_backup", "/api/backup"]
       - ["t01r_changes", "/api/changes"]
-      - ["t01r_docs", "/api/docs"]
       - ["t01r_file", "/api/file"]
       - ["t01r_file_check", "/api/file-check"]
       - ["t01r_gate", "/api/gate"]
@@ -210,7 +208,6 @@ tables:
       - ["t02_override", "/api/override"]
       - ["t02_packs", "/api/packs"]
       - ["t02_plan_review", "/api/plan-review"]
-      - ["t02_prefs", "/api/prefs"]
       - ["t02_preview", "/api/preview"]
       - ["t02_project", "/api/project"]
       - ["t02_project_commands", "/api/project-commands"]
@@ -277,7 +274,6 @@ tables:
       - ["t02r_audit", "/api/audit"]
       - ["t02r_backup", "/api/backup"]
       - ["t02r_changes", "/api/changes"]
-      - ["t02r_docs", "/api/docs"]
       - ["t02r_file", "/api/file"]
       - ["t02r_file_check", "/api/file-check"]
       - ["t02r_gate", "/api/gate"]
@@ -355,7 +351,6 @@ tables:
       - ["t03_override", "/api/override"]
       - ["t03_packs", "/api/packs"]
       - ["t03_plan_review", "/api/plan-review"]
-      - ["t03_prefs", "/api/prefs"]
       - ["t03_preview", "/api/preview"]
       - ["t03_project", "/api/project"]
       - ["t03_project_commands", "/api/project-commands"]
@@ -422,7 +417,6 @@ tables:
       - ["t03r_audit", "/api/audit"]
       - ["t03r_backup", "/api/backup"]
       - ["t03r_changes", "/api/changes"]
-      - ["t03r_docs", "/api/docs"]
       - ["t03r_file", "/api/file"]
       - ["t03r_file_check", "/api/file-check"]
       - ["t03r_gate", "/api/gate"]
@@ -500,7 +494,6 @@ tables:
       - ["t04_override", "/api/override"]
       - ["t04_packs", "/api/packs"]
       - ["t04_plan_review", "/api/plan-review"]
-      - ["t04_prefs", "/api/prefs"]
       - ["t04_preview", "/api/preview"]
       - ["t04_project", "/api/project"]
       - ["t04_project_commands", "/api/project-commands"]
@@ -567,7 +560,6 @@ tables:
       - ["t04r_audit", "/api/audit"]
       - ["t04r_backup", "/api/backup"]
       - ["t04r_changes", "/api/changes"]
-      - ["t04r_docs", "/api/docs"]
       - ["t04r_file", "/api/file"]
       - ["t04r_file_check", "/api/file-check"]
       - ["t04r_gate", "/api/gate"]
@@ -644,7 +636,6 @@ tables:
       - ["t05_override", "/api/override"]
       - ["t05_packs", "/api/packs"]
       - ["t05_plan_review", "/api/plan-review"]
-      - ["t05_prefs", "/api/prefs"]
       - ["t05_preview", "/api/preview"]
       - ["t05_project", "/api/project"]
       - ["t05_project_commands", "/api/project-commands"]
@@ -710,7 +701,6 @@ tables:
       - ["t05r_audit", "/api/audit"]
       - ["t05r_backup", "/api/backup"]
       - ["t05r_changes", "/api/changes"]
-      - ["t05r_docs", "/api/docs"]
       - ["t05r_file", "/api/file"]
       - ["t05r_file_check", "/api/file-check"]
       - ["t05r_gate", "/api/gate"]
@@ -788,7 +778,6 @@ tables:
       - ["t06_override", "/api/override", "The engine takes this request as JSON only, sent with Content-Type application/json."]
       - ["t06_packs", "/api/packs", "The engine takes this request as JSON only, sent with Content-Type application/json."]
       - ["t06_plan_review", "/api/plan-review", "The engine takes this request as JSON only, sent with Content-Type application/json."]
-      - ["t06_prefs", "/api/prefs", "The engine takes this request as JSON only, sent with Content-Type application/json."]
       - ["t06_preview", "/api/preview", "The engine takes this request as JSON only, sent with Content-Type application/json."]
       - ["t06_project", "/api/project", "The engine takes this request as JSON only, sent with Content-Type application/json."]
       - ["t06_project_commands", "/api/project-commands", "The engine takes this request as JSON only, sent with Content-Type application/json."]
@@ -855,7 +844,6 @@ tables:
       - ["t06r_audit", "/api/audit"]
       - ["t06r_backup", "/api/backup"]
       - ["t06r_changes", "/api/changes"]
-      - ["t06r_docs", "/api/docs"]
       - ["t06r_file", "/api/file"]
       - ["t06r_file_check", "/api/file-check"]
       - ["t06r_gate", "/api/gate"]
@@ -929,7 +917,6 @@ tables:
       - ["t07_message", "/api/message"]
       - ["t07_override", "/api/override"]
       - ["t07_plan_review", "/api/plan-review"]
-      - ["t07_prefs", "/api/prefs"]
       - ["t07_preview", "/api/preview"]
       - ["t07_project", "/api/project"]
       - ["t07_project_commands", "/api/project-commands"]
@@ -994,7 +981,6 @@ tables:
       - ["t07r_audit", "/api/audit"]
       - ["t07r_backup", "/api/backup"]
       - ["t07r_changes", "/api/changes"]
-      - ["t07r_docs", "/api/docs"]
       - ["t07r_file", "/api/file"]
       - ["t07r_file_check", "/api/file-check"]
       - ["t07r_gate", "/api/gate"]
@@ -1102,7 +1088,6 @@ tables:
       - ["t09_override", "/api/override"]
       - ["t09_packs", "/api/packs"]
       - ["t09_plan_review", "/api/plan-review"]
-      - ["t09_prefs", "/api/prefs"]
       - ["t09_preview", "/api/preview"]
       - ["t09_project", "/api/project"]
       - ["t09_project_commands", "/api/project-commands"]
@@ -1170,7 +1155,6 @@ tables:
       - ["t09r_audit", "/api/audit"]
       - ["t09r_backup", "/api/backup"]
       - ["t09r_changes", "/api/changes"]
-      - ["t09r_docs", "/api/docs"]
       - ["t09r_file", "/api/file"]
       - ["t09r_file_check", "/api/file-check"]
       - ["t09r_gate", "/api/gate"]
@@ -1226,7 +1210,6 @@ tables:
       - ["t10_decision_log", "/api/decision-log"]
       - ["t10_diagnostics", "/api/diagnostics"]
       - ["t10_dispatch", "/api/dispatch"]
-      - ["t10_docs", "/api/docs"]
       - ["t10_egress", "/api/egress"]
       - ["t10_access", "/api/access"]
       - ["t10_credentials", "/api/credentials"]
@@ -1255,7 +1238,6 @@ tables:
       - ["t10_override", "/api/override"]
       - ["t10_packs", "/api/packs"]
       - ["t10_plan_review", "/api/plan-review"]
-      - ["t10_prefs", "/api/prefs"]
       - ["t10_preview", "/api/preview"]
       - ["t10_project", "/api/project"]
       - ["t10_project_commands", "/api/project-commands"]
@@ -1348,7 +1330,6 @@ tables:
           - t11_put_decision_log
           - t11_put_diagnostics
           - t11_put_dispatch
-          - t11_put_docs
           - t11_put_egress
           - t11_put_access
           - t11_put_credentials
@@ -1377,7 +1358,6 @@ tables:
           - t11_put_override
           - t11_put_packs
           - t11_put_plan_review
-          - t11_put_prefs
           - t11_put_preview
           - t11_put_project
           - t11_put_project_commands
@@ -1442,7 +1422,6 @@ tables:
           - t11_delete_decision_log
           - t11_delete_diagnostics
           - t11_delete_dispatch
-          - t11_delete_docs
           - t11_delete_egress
           - t11_delete_access
           - t11_delete_credentials
@@ -1471,7 +1450,6 @@ tables:
           - t11_delete_override
           - t11_delete_packs
           - t11_delete_plan_review
-          - t11_delete_prefs
           - t11_delete_preview
           - t11_delete_project
           - t11_delete_project_commands
@@ -1536,7 +1514,6 @@ tables:
           - t11_patch_decision_log
           - t11_patch_diagnostics
           - t11_patch_dispatch
-          - t11_patch_docs
           - t11_patch_egress
           - t11_patch_access
           - t11_patch_credentials
@@ -1565,7 +1542,6 @@ tables:
           - t11_patch_override
           - t11_patch_packs
           - t11_patch_plan_review
-          - t11_patch_prefs
           - t11_patch_preview
           - t11_patch_project
           - t11_patch_project_commands
@@ -1633,7 +1609,6 @@ tables:
       - ["t11_put_decision_log", "/api/decision-log", "PUT"]
       - ["t11_put_diagnostics", "/api/diagnostics", "PUT"]
       - ["t11_put_dispatch", "/api/dispatch", "PUT"]
-      - ["t11_put_docs", "/api/docs", "PUT"]
       - ["t11_put_egress", "/api/egress", "PUT"]
       - ["t11_put_access", "/api/access", "PUT"]
       - ["t11_put_credentials", "/api/credentials", "PUT"]
@@ -1662,7 +1637,6 @@ tables:
       - ["t11_put_override", "/api/override", "PUT"]
       - ["t11_put_packs", "/api/packs", "PUT"]
       - ["t11_put_plan_review", "/api/plan-review", "PUT"]
-      - ["t11_put_prefs", "/api/prefs", "PUT"]
       - ["t11_put_preview", "/api/preview", "PUT"]
       - ["t11_put_project", "/api/project", "PUT"]
       - ["t11_put_project_commands", "/api/project-commands", "PUT"]
@@ -1727,7 +1701,6 @@ tables:
       - ["t11_delete_decision_log", "/api/decision-log", "DELETE"]
       - ["t11_delete_diagnostics", "/api/diagnostics", "DELETE"]
       - ["t11_delete_dispatch", "/api/dispatch", "DELETE"]
-      - ["t11_delete_docs", "/api/docs", "DELETE"]
       - ["t11_delete_egress", "/api/egress", "DELETE"]
       - ["t11_delete_access", "/api/access", "DELETE"]
       - ["t11_delete_credentials", "/api/credentials", "DELETE"]
@@ -1756,7 +1729,6 @@ tables:
       - ["t11_delete_override", "/api/override", "DELETE"]
       - ["t11_delete_packs", "/api/packs", "DELETE"]
       - ["t11_delete_plan_review", "/api/plan-review", "DELETE"]
-      - ["t11_delete_prefs", "/api/prefs", "DELETE"]
       - ["t11_delete_preview", "/api/preview", "DELETE"]
       - ["t11_delete_project", "/api/project", "DELETE"]
       - ["t11_delete_project_commands", "/api/project-commands", "DELETE"]
@@ -1821,7 +1793,6 @@ tables:
       - ["t11_patch_decision_log", "/api/decision-log", "PATCH"]
       - ["t11_patch_diagnostics", "/api/diagnostics", "PATCH"]
       - ["t11_patch_dispatch", "/api/dispatch", "PATCH"]
-      - ["t11_patch_docs", "/api/docs", "PATCH"]
       - ["t11_patch_egress", "/api/egress", "PATCH"]
       - ["t11_patch_access", "/api/access", "PATCH"]
       - ["t11_patch_credentials", "/api/credentials", "PATCH"]
@@ -1850,7 +1821,6 @@ tables:
       - ["t11_patch_override", "/api/override", "PATCH"]
       - ["t11_patch_packs", "/api/packs", "PATCH"]
       - ["t11_patch_plan_review", "/api/plan-review", "PATCH"]
-      - ["t11_patch_prefs", "/api/prefs", "PATCH"]
       - ["t11_patch_preview", "/api/preview", "PATCH"]
       - ["t11_patch_project", "/api/project", "PATCH"]
       - ["t11_patch_project_commands", "/api/project-commands", "PATCH"]
@@ -1941,7 +1911,6 @@ tables:
           - t12_put_decision_log
           - t12_put_diagnostics
           - t12_put_dispatch
-          - t12_put_docs
           - t12_put_egress
           - t12_put_access
           - t12_put_credentials
@@ -1970,7 +1939,6 @@ tables:
           - t12_put_override
           - t12_put_packs
           - t12_put_plan_review
-          - t12_put_prefs
           - t12_put_preview
           - t12_put_project
           - t12_put_project_commands
@@ -2035,7 +2003,6 @@ tables:
           - t12_delete_decision_log
           - t12_delete_diagnostics
           - t12_delete_dispatch
-          - t12_delete_docs
           - t12_delete_egress
           - t12_delete_access
           - t12_delete_credentials
@@ -2064,7 +2031,6 @@ tables:
           - t12_delete_override
           - t12_delete_packs
           - t12_delete_plan_review
-          - t12_delete_prefs
           - t12_delete_preview
           - t12_delete_project
           - t12_delete_project_commands
@@ -2129,7 +2095,6 @@ tables:
           - t12_patch_decision_log
           - t12_patch_diagnostics
           - t12_patch_dispatch
-          - t12_patch_docs
           - t12_patch_egress
           - t12_patch_access
           - t12_patch_credentials
@@ -2158,7 +2123,6 @@ tables:
           - t12_patch_override
           - t12_patch_packs
           - t12_patch_plan_review
-          - t12_patch_prefs
           - t12_patch_preview
           - t12_patch_project
           - t12_patch_project_commands
@@ -2226,7 +2190,6 @@ tables:
       - ["t12_put_decision_log", "/api/decision-log", "PUT"]
       - ["t12_put_diagnostics", "/api/diagnostics", "PUT"]
       - ["t12_put_dispatch", "/api/dispatch", "PUT"]
-      - ["t12_put_docs", "/api/docs", "PUT"]
       - ["t12_put_egress", "/api/egress", "PUT"]
       - ["t12_put_access", "/api/access", "PUT"]
       - ["t12_put_credentials", "/api/credentials", "PUT"]
@@ -2255,7 +2218,6 @@ tables:
       - ["t12_put_override", "/api/override", "PUT"]
       - ["t12_put_packs", "/api/packs", "PUT"]
       - ["t12_put_plan_review", "/api/plan-review", "PUT"]
-      - ["t12_put_prefs", "/api/prefs", "PUT"]
       - ["t12_put_preview", "/api/preview", "PUT"]
       - ["t12_put_project", "/api/project", "PUT"]
       - ["t12_put_project_commands", "/api/project-commands", "PUT"]
@@ -2320,7 +2282,6 @@ tables:
       - ["t12_delete_decision_log", "/api/decision-log", "DELETE"]
       - ["t12_delete_diagnostics", "/api/diagnostics", "DELETE"]
       - ["t12_delete_dispatch", "/api/dispatch", "DELETE"]
-      - ["t12_delete_docs", "/api/docs", "DELETE"]
       - ["t12_delete_egress", "/api/egress", "DELETE"]
       - ["t12_delete_access", "/api/access", "DELETE"]
       - ["t12_delete_credentials", "/api/credentials", "DELETE"]
@@ -2349,7 +2310,6 @@ tables:
       - ["t12_delete_override", "/api/override", "DELETE"]
       - ["t12_delete_packs", "/api/packs", "DELETE"]
       - ["t12_delete_plan_review", "/api/plan-review", "DELETE"]
-      - ["t12_delete_prefs", "/api/prefs", "DELETE"]
       - ["t12_delete_preview", "/api/preview", "DELETE"]
       - ["t12_delete_project", "/api/project", "DELETE"]
       - ["t12_delete_project_commands", "/api/project-commands", "DELETE"]
@@ -2414,7 +2374,6 @@ tables:
       - ["t12_patch_decision_log", "/api/decision-log", "PATCH"]
       - ["t12_patch_diagnostics", "/api/diagnostics", "PATCH"]
       - ["t12_patch_dispatch", "/api/dispatch", "PATCH"]
-      - ["t12_patch_docs", "/api/docs", "PATCH"]
       - ["t12_patch_egress", "/api/egress", "PATCH"]
       - ["t12_patch_access", "/api/access", "PATCH"]
       - ["t12_patch_credentials", "/api/credentials", "PATCH"]
@@ -2443,7 +2402,6 @@ tables:
       - ["t12_patch_override", "/api/override", "PATCH"]
       - ["t12_patch_packs", "/api/packs", "PATCH"]
       - ["t12_patch_plan_review", "/api/plan-review", "PATCH"]
-      - ["t12_patch_prefs", "/api/prefs", "PATCH"]
       - ["t12_patch_preview", "/api/preview", "PATCH"]
       - ["t12_patch_project", "/api/project", "PATCH"]
       - ["t12_patch_project_commands", "/api/project-commands", "PATCH"]
@@ -2554,7 +2512,6 @@ tables:
       - ["t13_override", "/api/override"]
       - ["t13_packs", "/api/packs"]
       - ["t13_plan_review", "/api/plan-review"]
-      - ["t13_prefs", "/api/prefs"]
       - ["t13_preview", "/api/preview"]
       - ["t13_project", "/api/project"]
       - ["t13_project_commands", "/api/project-commands"]
@@ -2621,7 +2578,6 @@ tables:
       - ["t13r_audit", "/api/audit"]
       - ["t13r_backup", "/api/backup"]
       - ["t13r_changes", "/api/changes"]
-      - ["t13r_docs", "/api/docs"]
       - ["t13r_file", "/api/file"]
       - ["t13r_file_check", "/api/file-check"]
       - ["t13r_gate", "/api/gate"]
@@ -2776,7 +2732,6 @@ tables:
       - ["t15_unknown_override", "/api/override", "unknown"]
       - ["t15_unknown_packs", "/api/packs", "unknown"]
       - ["t15_unknown_plan_review", "/api/plan-review", "unknown"]
-      - ["t15_unknown_prefs", "/api/prefs", "unknown"]
       - ["t15_unknown_preview", "/api/preview", "unknown"]
       - ["t15_unknown_project", "/api/project", "unknown"]
       - ["t15_unknown_project_commands", "/api/project-commands", "unknown"]
@@ -2855,7 +2810,6 @@ tables:
       - ["t15_basic_scheme_override", "/api/override", "basic_scheme"]
       - ["t15_basic_scheme_packs", "/api/packs", "basic_scheme"]
       - ["t15_basic_scheme_plan_review", "/api/plan-review", "basic_scheme"]
-      - ["t15_basic_scheme_prefs", "/api/prefs", "basic_scheme"]
       - ["t15_basic_scheme_preview", "/api/preview", "basic_scheme"]
       - ["t15_basic_scheme_project", "/api/project", "basic_scheme"]
       - ["t15_basic_scheme_project_commands", "/api/project-commands", "basic_scheme"]
@@ -2934,7 +2888,6 @@ tables:
       - ["t15_token_scheme_override", "/api/override", "token_scheme"]
       - ["t15_token_scheme_packs", "/api/packs", "token_scheme"]
       - ["t15_token_scheme_plan_review", "/api/plan-review", "token_scheme"]
-      - ["t15_token_scheme_prefs", "/api/prefs", "token_scheme"]
       - ["t15_token_scheme_preview", "/api/preview", "token_scheme"]
       - ["t15_token_scheme_project", "/api/project", "token_scheme"]
       - ["t15_token_scheme_project_commands", "/api/project-commands", "token_scheme"]
@@ -3013,7 +2966,6 @@ tables:
       - ["t15_no_scheme_override", "/api/override", "no_scheme"]
       - ["t15_no_scheme_packs", "/api/packs", "no_scheme"]
       - ["t15_no_scheme_plan_review", "/api/plan-review", "no_scheme"]
-      - ["t15_no_scheme_prefs", "/api/prefs", "no_scheme"]
       - ["t15_no_scheme_preview", "/api/preview", "no_scheme"]
       - ["t15_no_scheme_project", "/api/project", "no_scheme"]
       - ["t15_no_scheme_project_commands", "/api/project-commands", "no_scheme"]
@@ -3081,7 +3033,6 @@ tables:
       - ["t15r_unknown_audit", "/api/audit", "unknown"]
       - ["t15r_unknown_backup", "/api/backup", "unknown"]
       - ["t15r_unknown_changes", "/api/changes", "unknown"]
-      - ["t15r_unknown_docs", "/api/docs", "unknown"]
       - ["t15r_unknown_file", "/api/file", "unknown"]
       - ["t15r_unknown_file_check", "/api/file-check", "unknown"]
       - ["t15r_unknown_gate", "/api/gate", "unknown"]
@@ -3095,7 +3046,6 @@ tables:
       - ["t15r_basic_scheme_audit", "/api/audit", "basic_scheme"]
       - ["t15r_basic_scheme_backup", "/api/backup", "basic_scheme"]
       - ["t15r_basic_scheme_changes", "/api/changes", "basic_scheme"]
-      - ["t15r_basic_scheme_docs", "/api/docs", "basic_scheme"]
       - ["t15r_basic_scheme_file", "/api/file", "basic_scheme"]
       - ["t15r_basic_scheme_file_check", "/api/file-check", "basic_scheme"]
       - ["t15r_basic_scheme_gate", "/api/gate", "basic_scheme"]
@@ -3109,7 +3059,6 @@ tables:
       - ["t15r_token_scheme_audit", "/api/audit", "token_scheme"]
       - ["t15r_token_scheme_backup", "/api/backup", "token_scheme"]
       - ["t15r_token_scheme_changes", "/api/changes", "token_scheme"]
-      - ["t15r_token_scheme_docs", "/api/docs", "token_scheme"]
       - ["t15r_token_scheme_file", "/api/file", "token_scheme"]
       - ["t15r_token_scheme_file_check", "/api/file-check", "token_scheme"]
       - ["t15r_token_scheme_gate", "/api/gate", "token_scheme"]
@@ -3123,7 +3072,6 @@ tables:
       - ["t15r_no_scheme_audit", "/api/audit", "no_scheme"]
       - ["t15r_no_scheme_backup", "/api/backup", "no_scheme"]
       - ["t15r_no_scheme_changes", "/api/changes", "no_scheme"]
-      - ["t15r_no_scheme_docs", "/api/docs", "no_scheme"]
       - ["t15r_no_scheme_file", "/api/file", "no_scheme"]
       - ["t15r_no_scheme_file_check", "/api/file-check", "no_scheme"]
       - ["t15r_no_scheme_gate", "/api/gate", "no_scheme"]
@@ -3210,7 +3158,6 @@ tables:
       - ["t16_override", "/api/override", "replaced"]
       - ["t16_packs", "/api/packs", "replaced"]
       - ["t16_plan_review", "/api/plan-review", "replaced"]
-      - ["t16_prefs", "/api/prefs", "replaced"]
       - ["t16_preview", "/api/preview", "replaced"]
       - ["t16_project", "/api/project", "replaced"]
       - ["t16_project_commands", "/api/project-commands", "replaced"]
@@ -3278,7 +3225,6 @@ tables:
       - ["t16r_audit", "/api/audit", "replaced"]
       - ["t16r_backup", "/api/backup", "replaced"]
       - ["t16r_changes", "/api/changes", "replaced"]
-      - ["t16r_docs", "/api/docs", "replaced"]
       - ["t16r_file", "/api/file", "replaced"]
       - ["t16r_file_check", "/api/file-check", "replaced"]
       - ["t16r_gate", "/api/gate", "replaced"]
@@ -3362,7 +3308,6 @@ tables:
       - ["t17_override", "/api/override"]
       - ["t17_packs", "/api/packs"]
       - ["t17_plan_review", "/api/plan-review"]
-      - ["t17_prefs", "/api/prefs"]
       - ["t17_preview", "/api/preview"]
       - ["t17_project", "/api/project"]
       - ["t17_project_commands", "/api/project-commands"]
@@ -3427,7 +3372,6 @@ tables:
       - ["t17r_audit", "/api/audit"]
       - ["t17r_backup", "/api/backup"]
       - ["t17r_changes", "/api/changes"]
-      - ["t17r_docs", "/api/docs"]
       - ["t17r_file", "/api/file"]
       - ["t17r_file_check", "/api/file-check"]
       - ["t17r_gate", "/api/gate"]

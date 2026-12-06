@@ -3,7 +3,6 @@ package page
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 )
@@ -35,62 +34,4 @@ func EnsureStateDir(dir string) error {
 func ownDir(dir string) bool {
 	info, err := os.Lstat(dir)
 	return err == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0 && info.Mode().Perm() == 0o700 && ownedByMe(info)
-}
-
-func readOwned(dir, name string, limit int64) ([]byte, bool) {
-	if !ownDir(dir) {
-		return nil, false
-	}
-	at := filepath.Join(dir, name)
-	info, err := os.Lstat(at)
-	if err != nil || !info.Mode().IsRegular() || !ownedByMe(info) || info.Size() > limit {
-		return nil, false
-	}
-	f, err := os.Open(at)
-	if err != nil {
-		return nil, false
-	}
-	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil || int64(len(data)) > limit {
-		return nil, false
-	}
-	return data, true
-}
-
-func writeAtomic(dir, name string, data []byte) error {
-	if !ownDir(dir) {
-		return errStateDir
-	}
-	f, err := os.CreateTemp(dir, "."+name+".*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	ok := false
-	defer func() {
-		if !ok {
-			_ = os.Remove(tmp)
-		}
-	}()
-	if err := f.Chmod(0o600); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
-		return err
-	}
-	ok = true
-	return nil
 }
