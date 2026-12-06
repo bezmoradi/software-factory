@@ -569,6 +569,10 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error
 	if err != nil {
 		return err
 	}
+	tables, cloud, err := parseCloudTables(os.Getenv)
+	if err != nil {
+		return err
+	}
 	if err := page.EnsureStateDir(cfg.StateDir); err != nil {
 		return err
 	}
@@ -577,9 +581,9 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error
 		return fmt.Errorf("state folder lock: %w", err)
 	}
 	defer func() { _ = lock.Close() }()
-	opened, err := openStores(ctx, cfg.StateDir)
+	opened, err := openStores(ctx, cfg.StateDir, tables, cloud, logger)
 	if err != nil {
-		return fmt.Errorf("state folder: %w", err)
+		return err
 	}
 	defer func() {
 		if err := opened.close(); err != nil {

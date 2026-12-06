@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/bezmoradi/software-factory/internal/adapters/store/dynamodb"
 	"github.com/bezmoradi/software-factory/internal/adapters/store/sqlite"
 	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
@@ -57,23 +58,11 @@ func StoreCommand(ctx context.Context, args []string, in io.Reader, out io.Write
 	if err != nil {
 		return err
 	}
-	dir, err := stateDir(os.Getenv)
+	s, name, closeStore, err := openCommandStore(ctx, a.secrets)
 	if err != nil {
 		return err
 	}
-	name, opts := recordsFile, sqlite.Options{}
-	if a.secrets {
-		name, opts = secretsFile, sqlite.Options{SecureDelete: true}
-	}
-	path := filepath.Join(dir, name)
-	if _, err := os.Lstat(path); err != nil {
-		return fmt.Errorf("%s isn't in the state folder; start the engine once first", name)
-	}
-	s, err := sqlite.Open(ctx, path, opts)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = s.Close() }()
+	defer closeStore()
 	key := storage.Key{Part: a.words[1]}
 	if len(a.words) > 2 {
 		key.Sort = a.words[2]
@@ -99,7 +88,7 @@ func StoreCommand(ctx context.Context, args []string, in io.Reader, out io.Write
 		if err := s.Apply(ctx, []storage.Op{{Action: storage.Put, Key: key, Value: value}}); err != nil || !a.secrets {
 			return err
 		}
-		return s.Checkpoint(ctx)
+		return checkpoint(ctx, s)
 	}
 	if _, found, err := s.Get(ctx, key); err != nil || !found {
 		return errors.Join(err, fmt.Errorf("%s has no row %s/%s", name, key.Part, key.Sort))
@@ -108,7 +97,57 @@ func StoreCommand(ctx context.Context, args []string, in io.Reader, out io.Write
 		return err
 	}
 	if a.secrets {
-		return s.Checkpoint(ctx)
+		return checkpoint(ctx, s)
+	}
+	return nil
+}
+
+func openCommandStore(ctx context.Context, secrets bool) (storage.Store, string, func(), error) {
+	tables, cloud, err := parseCloudTables(os.Getenv)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	if cloud {
+		client, err := dynamodb.NewClient(tables.dynamodb)
+		if err != nil {
+			return nil, "", nil, err
+		}
+		table := tables.records
+		if secrets {
+			table = tables.secrets
+		}
+		s, err := client.Open(ctx, table)
+		if err != nil {
+			return nil, "", nil, err
+		}
+		return s, table, func() {}, nil
+	}
+	dir, err := stateDir(os.Getenv)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	name, opts := recordsFile, sqlite.Options{}
+	if secrets {
+		name, opts = secretsFile, sqlite.Options{SecureDelete: true}
+	}
+	path := filepath.Join(dir, name)
+	if _, err := os.Lstat(path); err != nil {
+		return nil, "", nil, fmt.Errorf("%s isn't in the state folder; start the engine once first", name)
+	}
+	s, err := sqlite.Open(ctx, path, opts)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	return s, name, func() { _ = s.Close() }, nil
+}
+
+type checkpointer interface {
+	Checkpoint(ctx context.Context) error
+}
+
+func checkpoint(ctx context.Context, s storage.Store) error {
+	if c, ok := s.(checkpointer); ok {
+		return c.Checkpoint(ctx)
 	}
 	return nil
 }
@@ -121,7 +160,7 @@ type storeLine struct {
 	Size    int             `json:"size"`
 }
 
-func storeList(ctx context.Context, s *sqlite.Store, part string, a storeArgs, out io.Writer) error {
+func storeList(ctx context.Context, s storage.Store, part string, a storeArgs, out io.Writer) error {
 	enc := json.NewEncoder(out)
 	enc.SetEscapeHTML(false)
 	q := storage.Query{Newest: a.newest > 0}

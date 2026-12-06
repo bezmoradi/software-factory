@@ -39,6 +39,11 @@ type copier interface {
 
 var errNoCopy = errors.New("the engine's database can't be copied")
 
+func CopiesRecords(b Base) bool {
+	_, ok := b.records.(copier)
+	return ok
+}
+
 func StampEngine(b Base, version string) (string, bool, error) {
 	if !ownDir(b.Dir) {
 		return "", false, errDir

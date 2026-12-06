@@ -55,8 +55,11 @@ func startState(cfg PageConfig, getenv func(string) string, logger shared.Logger
 	if before != "" && before != Version {
 		logger.Info("engine version changed", "before", before, "now", Version)
 	}
-	if copyFailed {
+	switch {
+	case copyFailed && state.CopiesRecords(cfg.records):
 		logger.Warn("backup", "event", "copy-not-made", "before", before)
+	case copyFailed:
+		logger.Info("backup", "event", "no-copy", "before", before, "why", "the records are in DynamoDB, so the engine makes no copy of them at a version change and relies on the table's point-in-time recovery instead")
 	}
 	if _, err := state.LocalPerson(cfg.records); err != nil {
 		logger.Warn("local person", "event", "unreadable", "why", "person-record")
