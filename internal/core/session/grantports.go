@@ -10,6 +10,7 @@ import (
 const (
 	MaxPort        = 65535
 	PortProxy      = "egress:3130"
+	EgressFrontAt  = "127.0.0.1:3130"
 	PortForwardsAt = "127.0.0.1"
 	httpsPort      = 443
 	ownNetworkWord = "on one of Software Factory's own networks"

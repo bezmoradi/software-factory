@@ -140,6 +140,11 @@ func ServeAgentHost(ctx context.Context, args []string, logger shared.Logger) er
 		}
 		defer func() { _ = os.Remove(session.SSHAgentSocket) }()
 		go func() { errs <- agenthost.ServeSSHAgent(ctx, keys, signer) }()
+		if front, err := agenthost.ListenEgressFront(); err != nil {
+			logger.Warn("egress front", "event", "not-listening", "address", session.EgressFrontAt)
+		} else {
+			go func() { _ = agenthost.NewEgressFront(session.PortProxy, pass, logger).Serve(ctx, front) }()
+		}
 	}
 	srv := &http.Server{
 		Handler:           otel.Extracting(bodyDeadline(host.Handler())),
