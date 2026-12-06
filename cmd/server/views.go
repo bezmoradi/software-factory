@@ -50,7 +50,7 @@ func useViews(srv *page.Server, parts engineParts, cfg PageConfig, reg *session.
 		ex.Rules = &session.AllowRules{Hosts: d.RuleHosts, Repos: parts.repos, Audit: audit}
 	}
 	srv.UseViews(recaps, ws, session.NewExceptions(ex))
-	vc := session.ViewedConfig{Store: state.NewViewed(cfg.StateDir), Targets: d.PushTarget, Doubled: d.Doubled, Heads: files.Reviews{}, History: files.Reader{}, Files: files.Reader{}, Logger: logger}
+	vc := session.ViewedConfig{Store: state.NewViewed(cfg.records), Targets: d.PushTarget, Doubled: d.Doubled, Heads: files.Reviews{}, History: files.Reader{}, Files: files.Reader{}, Logger: logger}
 	if parts.repos != nil {
 		vc.Main = parts.repos.Main
 	}

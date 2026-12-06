@@ -12,50 +12,46 @@ import (
 
 const (
 	deniedFile     = "denied.json"
-	deniedVersion  = 2
 	maxDeniedOfOne = session.MaxDenied
 )
 
 type Denials struct {
-	Dir string
-	mu  *sync.Mutex
+	dir  string
+	rows rows
+	mu   *sync.Mutex
 }
 
-func NewDenials(dir string) Denials { return Denials{Dir: dir, mu: &sync.Mutex{}} }
+func NewDenials(b Base) Denials {
+	return Denials{dir: b.Dir, rows: rows{store: b.records, part: "denied"}, mu: &sync.Mutex{}}
+}
 
 var _ session.DenialStore = Denials{}
 
 type denialJSON struct {
 	SID     string   `json:"sid"`
-	Commit  string   `json:"commit,omitempty"`
 	Commits []string `json:"commits,omitempty"`
 	Owner   string   `json:"owner,omitempty"`
 }
 
-type deniedJSON struct {
-	Version int          `json:"version"`
-	Denied  []denialJSON `json:"denied"`
+type denialRowJSON struct {
+	Version int `json:"version"`
+	denialJSON
 }
+
+var errDenials = errors.New("denied.json isn't a denials record this engine reads")
 
 func (d Denials) Load() (map[string][]string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	data, err := read(d.Dir, deniedFile)
+	items, err := d.rows.load()
 	if err != nil {
 		return nil, err
 	}
 	out := map[string][]string{}
-	if data == nil {
-		return out, nil
-	}
-	var f deniedJSON
-	if err := json.Unmarshal(data, &f); err != nil || !readsVersion(deniedFile, f.Version) {
-		return nil, errors.New("denied.json isn't a denials record this engine reads")
-	}
-	for _, e := range f.Denied {
-		commits := e.Commits
-		if f.Version == 1 {
-			commits = []string{e.Commit}
+	for _, it := range items {
+		var e denialRowJSON
+		if err := json.Unmarshal(it.Value, &e); err != nil || e.Version != 1 || it.Key.Sort != keyFor("", e.SID) {
+			return nil, errDenials
 		}
 		if !sessionID.MatchString(e.SID) {
 			continue
@@ -63,7 +59,7 @@ func (d Denials) Load() (map[string][]string, error) {
 		if _, seen := out[e.SID]; !seen && len(out) >= maxSessions {
 			return nil, errors.New("denied.json holds denials of more sessions than this engine reads")
 		}
-		for _, c := range commits {
+		for _, c := range e.Commits {
 			if commitID.MatchString(c) && !slices.Contains(out[e.SID], c) {
 				out[e.SID] = append(out[e.SID], c)
 			}
@@ -76,16 +72,24 @@ func (d Denials) Load() (map[string][]string, error) {
 }
 
 func (d Denials) Save(denied map[string][]string) error {
-	owner := ownerIn(d.Dir)
+	owner := ownerIn(d.dir)
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	f := deniedJSON{Version: writesVersion(deniedFile), Denied: make([]denialJSON, 0, len(denied))}
+	list := make([]denialJSON, 0, len(denied))
 	for sid, commits := range denied {
 		if len(commits) == 0 {
 			continue
 		}
-		f.Denied = append(f.Denied, denialJSON{Owner: owner, SID: sid, Commits: slices.Clone(commits)})
+		list = append(list, denialJSON{Owner: owner, SID: sid, Commits: slices.Clone(commits)})
 	}
-	sort.Slice(f.Denied, func(i, j int) bool { return f.Denied[i].SID < f.Denied[j].SID })
-	return write(d.Dir, deniedFile, f)
+	sort.Slice(list, func(i, j int) bool { return list[i].SID < list[j].SID })
+	want := make([]row, 0, len(list))
+	for _, e := range list {
+		r, err := newRow(keyFor("", e.SID), denialRowJSON{Version: 1, denialJSON: e})
+		if err != nil {
+			return err
+		}
+		want = append(want, r)
+	}
+	return d.rows.saveEach(want)
 }

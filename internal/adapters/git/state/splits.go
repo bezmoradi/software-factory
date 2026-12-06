@@ -19,11 +19,14 @@ const (
 var splitCardID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 type Splits struct {
-	Dir string
-	mu  *sync.Mutex
+	dir  string
+	rows ordered
+	mu   *sync.Mutex
 }
 
-func NewSplits(dir string) Splits { return Splits{Dir: dir, mu: &sync.Mutex{}} }
+func NewSplits(b Base) Splits {
+	return Splits{dir: b.Dir, rows: ordered{rows{store: b.records, part: "splits"}}, mu: &sync.Mutex{}}
+}
 
 var _ session.SplitStore = Splits{}
 
@@ -41,10 +44,13 @@ type splitCardJSON struct {
 	Queued  time.Time `json:"queued,omitzero"`
 }
 
-type splitsJSON struct {
-	Version int             `json:"version"`
-	Cards   []splitCardJSON `json:"cards"`
+type splitRowJSON struct {
+	Version int   `json:"version"`
+	Order   int64 `json:"order"`
+	splitCardJSON
 }
+
+var errSplits = errors.New(splitsFile + " isn't a record of split task cards this engine reads")
 
 func splitState(s string) bool {
 	switch s {
@@ -77,18 +83,18 @@ func splitCardOf(c splitCardJSON) (session.SplitCard, bool) {
 func (s Splits) Load() ([]session.SplitCard, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	data, err := read(s.Dir, splitsFile)
-	if err != nil || data == nil {
+	items, err := s.rows.load()
+	if err != nil {
 		return nil, err
-	}
-	var f splitsJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return nil, errors.New(splitsFile + " isn't a record of split task cards this engine reads")
 	}
 	var out []session.SplitCard
 	seen := map[string]bool{}
-	for _, c := range f.Cards {
-		v, ok := splitCardOf(c)
+	for _, it := range items {
+		var c splitRowJSON
+		if err := json.Unmarshal(it.Value, &c); err != nil || c.Version != 1 || it.Key.Sort != c.Card {
+			return nil, errSplits
+		}
+		v, ok := splitCardOf(c.splitCardJSON)
 		if !ok || seen[v.Card] || len(out) >= session.MaxSplitCards {
 			continue
 		}
@@ -101,7 +107,7 @@ func (s Splits) Load() ([]session.SplitCard, error) {
 func (s Splits) Save(cards []session.SplitCard) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	f := splitsJSON{Version: 1, Cards: []splitCardJSON{}}
+	var kept []splitCardJSON
 	size := 0
 	for _, c := range cards {
 		j := splitCardJSON{Card: c.Card, Goal: c.Goal, Title: c.Title, Message: c.Message, Project: c.Project, State: c.State, SID: c.SID, Edited: c.Edited, Asked: c.Asked.UTC(), At: c.At.UTC()}
@@ -109,17 +115,25 @@ func (s Splits) Save(cards []session.SplitCard) error {
 			j.Queued = c.Queued.UTC()
 		}
 		cost := 2*(len(j.Title)+len(j.Message)+len(j.Project)) + 512
-		if _, ok := splitCardOf(j); !ok || len(f.Cards) >= session.MaxSplitCards || size+cost > maxSplitBytes {
+		if _, ok := splitCardOf(j); !ok || len(kept) >= session.MaxSplitCards || size+cost > maxSplitBytes {
 			continue
 		}
 		size += cost
-		f.Cards = append(f.Cards, j)
+		kept = append(kept, j)
 	}
-	if err := write(s.Dir, splitsFile, f); err != nil {
+	want := make([]orderedRow, 0, len(kept))
+	for _, j := range kept {
+		r := splitRowJSON{Version: 1, splitCardJSON: j}
+		want = append(want, orderedRow{sort: j.Card, encode: func(n int64) ([]byte, error) {
+			r.Order = n
+			return encodeValue(r)
+		}})
+	}
+	if err := s.rows.saveEach(want); err != nil {
 		return err
 	}
-	noteDropped(s.Dir, splitsFile, len(cards)-len(f.Cards))
+	noteDropped(s.dir, splitsFile, len(cards)-len(kept))
 	return nil
 }
 
-func (s Splits) Dropped(n int) { noteDropped(s.Dir, splitsFile, n) }
+func (s Splits) Dropped(n int) { noteDropped(s.dir, splitsFile, n) }

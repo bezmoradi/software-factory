@@ -4,20 +4,25 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
+	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
 const savedPromptsFile = "savedprompts.json"
 
 type SavedPrompts struct {
-	Dir string
-	mu  *sync.Mutex
+	dir  string
+	rows rows
+	mu   *sync.Mutex
 }
 
-func NewSavedPrompts(dir string) SavedPrompts { return SavedPrompts{Dir: dir, mu: &sync.Mutex{}} }
+func NewSavedPrompts(b Base) SavedPrompts {
+	return SavedPrompts{dir: b.Dir, rows: rows{store: b.records, part: "prompts"}, mu: &sync.Mutex{}}
+}
 
 var _ session.SavedPromptStore = SavedPrompts{}
 
@@ -43,6 +48,55 @@ type savedPromptsJSON struct {
 	Version  int                  `json:"version"`
 	Projects []promptProjectJSON  `json:"projects"`
 	Removed  []removedPromptsJSON `json:"removed,omitempty"`
+}
+
+type promptRowJSON struct {
+	Version int    `json:"version"`
+	Order   int64  `json:"order"`
+	Repo    string `json:"repo"`
+	URL     string `json:"url,omitempty"`
+	savedPromptJSON
+}
+
+var errPrompts = errors.New("savedprompts.json isn't a record of saved prompts this engine reads")
+
+func promptSort(repo, id string) string { return keyFor(projectRow+repo+"#", id) }
+
+type promptGroup struct {
+	name string
+	rows []promptRowJSON
+}
+
+func promptGroups(items []storage.Item, check func(sort string, p promptRowJSON) (string, bool)) ([]promptGroup, error) {
+	var out []promptGroup
+	at := map[string]int{}
+	for _, it := range items {
+		var p promptRowJSON
+		if err := json.Unmarshal(it.Value, &p); err != nil || p.Version != 1 {
+			return nil, errPrompts
+		}
+		name, ok := check(it.Key.Sort, p)
+		if !ok {
+			return nil, errPrompts
+		}
+		i, found := at[name]
+		if !found {
+			i = len(out)
+			at[name] = i
+			out = append(out, promptGroup{name: name})
+		}
+		out[i].rows = append(out[i].rows, p)
+	}
+	return out, nil
+}
+
+func promptProjectOf(rows []promptRowJSON) promptProjectJSON {
+	p := promptProjectJSON{Prompts: make([]savedPromptJSON, 0, len(rows))}
+	for _, r := range rows {
+		p.Repo = r.Repo
+		p.Prompts = append(p.Prompts, r.savedPromptJSON)
+	}
+	return p
 }
 
 func promptOK(p savedPromptJSON) bool {
@@ -77,20 +131,48 @@ func promptsJSONOf(repo string, list []session.SavedPrompt, owner string) prompt
 func (s SavedPrompts) Load() (session.SavedPromptState, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	data, err := read(s.Dir, savedPromptsFile)
+	items, err := s.rows.load()
 	if err != nil {
 		return session.SavedPromptState{}, err
 	}
 	out := session.SavedPromptState{Projects: map[string][]session.SavedPrompt{}}
-	if data == nil {
+	if len(items) == 0 {
 		return out, nil
 	}
-	var f savedPromptsJSON
-	if err := json.Unmarshal(data, &f); err != nil || !readsVersion(savedPromptsFile, f.Version) {
-		return session.SavedPromptState{}, errors.New("savedprompts.json isn't a record of saved prompts this engine reads")
+	var active, gone []storage.Item
+	for _, it := range items {
+		switch {
+		case strings.HasPrefix(it.Key.Sort, projectRow):
+			active = append(active, it)
+		case strings.HasPrefix(it.Key.Sort, removedRow):
+			gone = append(gone, it)
+		default:
+			return session.SavedPromptState{}, errPrompts
+		}
+	}
+	byOrder := ordered{s.rows}
+	if active, err = byOrder.inOrder(active); err != nil {
+		return session.SavedPromptState{}, errPrompts
+	}
+	if gone, err = byOrder.inOrder(gone); err != nil {
+		return session.SavedPromptState{}, errPrompts
+	}
+	projects, err := promptGroups(active, func(sort string, p promptRowJSON) (string, bool) {
+		return p.Repo, p.URL == "" && sort == promptSort(p.Repo, p.ID)
+	})
+	if err != nil {
+		return session.SavedPromptState{}, err
+	}
+	removed, err := promptGroups(gone, func(sort string, p promptRowJSON) (string, bool) {
+		group := blobGroup(sort)
+		return group, strings.HasPrefix(group, removedPrefix(removedRow, session.ProjectID{Name: p.Repo, URL: p.URL})) && sort == group+"#"+p.ID
+	})
+	if err != nil {
+		return session.SavedPromptState{}, err
 	}
 	total, removedTotal := 0, 0
-	for _, p := range f.Projects {
+	for _, g := range projects {
+		p := promptProjectOf(g.rows)
 		if !repoName.MatchString(p.Repo) || len(out.Projects) >= session.MaxPromptProjects {
 			continue
 		}
@@ -101,7 +183,8 @@ func (s SavedPrompts) Load() (session.SavedPromptState, error) {
 			out.Projects[p.Repo] = list
 		}
 	}
-	for _, r := range f.Removed {
+	for _, g := range removed {
+		r := removedPromptsJSON{URL: g.rows[0].URL, promptProjectJSON: promptProjectOf(g.rows)}
 		id := session.ProjectID{Name: r.Repo, URL: r.URL}
 		if !repoName.MatchString(r.Repo) || !removedID(id) || !session.RoomForRemoved(out.Removed, id) {
 			continue
@@ -114,10 +197,10 @@ func (s SavedPrompts) Load() (session.SavedPromptState, error) {
 }
 
 func (s SavedPrompts) Save(st session.SavedPromptState) (int, error) {
-	owner := ownerIn(s.Dir)
+	owner := ownerIn(s.dir)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	f := savedPromptsJSON{Version: writesVersion(savedPromptsFile), Projects: []promptProjectJSON{}}
+	f := savedPromptsJSON{Version: 1, Projects: []promptProjectJSON{}}
 	for repo, list := range st.Projects {
 		if repoName.MatchString(repo) && len(list) > 0 {
 			f.Projects = append(f.Projects, promptsJSONOf(repo, list, owner))
@@ -133,7 +216,7 @@ func (s SavedPrompts) Save(st session.SavedPromptState) (int, error) {
 			removed = append(removed, r)
 		}
 	}
-	data, dropped, err := fitted(removed, func(r session.RemovedProject[[]session.SavedPrompt]) removedPromptsJSON {
+	_, dropped, err := fitted(removed, func(r session.RemovedProject[[]session.SavedPrompt]) removedPromptsJSON {
 		return removedPromptsJSON{URL: r.ID.URL, promptProjectJSON: promptsJSONOf(r.ID.Name, r.Data, owner)}
 	}, func(list []removedPromptsJSON) ([]byte, error) {
 		f.Removed = list
@@ -142,9 +225,48 @@ func (s SavedPrompts) Save(st session.SavedPromptState) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := writeBytes(s.Dir, savedPromptsFile, data); err != nil {
+	if err := s.write(f); err != nil {
 		return 0, err
 	}
-	noteDropped(s.Dir, savedPromptsFile, dropped)
+	noteDropped(s.dir, savedPromptsFile, dropped)
 	return dropped, nil
+}
+
+func (s SavedPrompts) write(f savedPromptsJSON) error {
+	current, err := s.rows.load()
+	if err != nil {
+		return err
+	}
+	var placing []orderedRow
+	add := func(sort string, r promptRowJSON) {
+		placing = append(placing, orderedRow{sort: sort, encode: func(n int64) ([]byte, error) {
+			r.Order = n
+			return encodeValue(r)
+		}})
+	}
+	for _, p := range f.Projects {
+		for _, x := range p.Prompts {
+			add(promptSort(p.Repo, x.ID), promptRowJSON{Version: 1, Repo: p.Repo, savedPromptJSON: x})
+		}
+	}
+	active, err := s.rows.placed(current, projectRow, firstOfEach(placing, func(w orderedRow) string { return w.sort }))
+	if err != nil {
+		return err
+	}
+	placing = nil
+	ids := make([]session.ProjectID, 0, len(f.Removed))
+	for _, r := range f.Removed {
+		ids = append(ids, session.ProjectID{Name: r.Repo, URL: r.URL})
+	}
+	for i, sort := range removedSorts(removedRow, ids) {
+		r := f.Removed[i]
+		for _, x := range r.Prompts {
+			add(sort+"#"+x.ID, promptRowJSON{Version: 1, Repo: r.Repo, URL: r.URL, savedPromptJSON: x})
+		}
+	}
+	gone, err := s.rows.placed(current, removedRow, firstOfEach(placing, func(w orderedRow) string { return w.sort }))
+	if err != nil {
+		return err
+	}
+	return s.rows.write(current, append(active, gone...))
 }

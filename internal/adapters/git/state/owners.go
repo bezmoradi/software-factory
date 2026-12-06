@@ -12,10 +12,7 @@ type ownedPart struct {
 }
 
 var ownedRecords = map[string][]ownedPart{
-	reviewsFile:      {{path: []string{"reviews", "[]"}, only: "override"}},
-	decisionLogFile:  {{path: []string{"projects", "[]", "entries", "[]"}}, {path: []string{"removed", "[]", "entries", "[]"}}},
-	savedPromptsFile: {{path: []string{"projects", "[]", "prompts", "[]"}}, {path: []string{"removed", "[]", "prompts", "[]"}}},
-	deniedFile:       {{path: []string{"denied", "[]"}}},
+	reviewsFile: {{path: []string{"reviews", "[]"}, only: "override"}},
 }
 
 func StampOwners(dir string) ([]string, error) {

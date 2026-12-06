@@ -24,11 +24,14 @@ var (
 )
 
 type Copies struct {
-	Dir string
-	mu  *sync.Mutex
+	dir  string
+	rows ordered
+	mu   *sync.Mutex
 }
 
-func NewCopies(dir string) Copies { return Copies{Dir: dir, mu: &sync.Mutex{}} }
+func NewCopies(b Base) Copies {
+	return Copies{dir: b.Dir, rows: ordered{rows{store: b.records, part: "copies"}}, mu: &sync.Mutex{}}
+}
 
 var _ session.CopyStore = Copies{}
 
@@ -47,10 +50,13 @@ type copyJSON struct {
 	At     time.Time `json:"at"`
 }
 
-type copiesJSON struct {
-	Version int        `json:"version"`
-	Copies  []copyJSON `json:"copies"`
+type copyRowJSON struct {
+	Version int   `json:"version"`
+	Order   int64 `json:"order"`
+	copyJSON
 }
+
+var errCopies = errors.New(copiesFile + " isn't a record of read-only copies this engine reads")
 
 func copyState(s string) bool {
 	switch s {
@@ -77,19 +83,19 @@ func copyOf(c copyJSON) (session.CopyRecord, bool) {
 func (s Copies) Load() ([]session.CopyRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	data, err := read(s.Dir, copiesFile)
-	if err != nil || data == nil {
+	items, err := s.rows.load()
+	if err != nil || len(items) == 0 {
 		return nil, err
-	}
-	var f copiesJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != copiesVersion {
-		return nil, errors.New(copiesFile + " isn't a record of read-only copies this engine reads")
 	}
 	var out []session.CopyRecord
 	seen := map[string]bool{}
 	dropped := 0
-	for _, c := range f.Copies {
-		v, ok := copyOf(c)
+	for _, it := range items {
+		var c copyRowJSON
+		if err := json.Unmarshal(it.Value, &c); err != nil || c.Version != copiesVersion || it.Key.Sort != c.Card {
+			return nil, errCopies
+		}
+		v, ok := copyOf(c.copyJSON)
 		if !ok || seen[v.Card] || len(out) >= maxCopyRecords {
 			dropped++
 			continue
@@ -97,25 +103,33 @@ func (s Copies) Load() ([]session.CopyRecord, error) {
 		seen[v.Card] = true
 		out = append(out, v)
 	}
-	noteDropped(s.Dir, copiesFile, dropped)
+	noteDropped(s.dir, copiesFile, dropped)
 	return out, nil
 }
 
 func (s Copies) Save(list []session.CopyRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	f := copiesJSON{Version: copiesVersion, Copies: []copyJSON{}}
+	var kept []copyJSON
 	for _, c := range list {
 		j := copyJSON{Card: c.Card, SID: c.SID, Box: c.Box, URL: c.URL, Ref: c.Ref, Folder: c.Folder, Token: c.Token, State: c.State,
 			Commit: c.Commit, Why: c.Why, Asked: c.Asked.UTC(), At: c.At.UTC()}
-		if _, ok := copyOf(j); !ok || len(f.Copies) >= maxCopyRecords || (len(f.Copies)+1)*copyRecordBytes > maxFile {
+		if _, ok := copyOf(j); !ok || len(kept) >= maxCopyRecords || (len(kept)+1)*copyRecordBytes > maxFile {
 			continue
 		}
-		f.Copies = append(f.Copies, j)
+		kept = append(kept, j)
 	}
-	if err := write(s.Dir, copiesFile, f); err != nil {
+	want := make([]orderedRow, 0, len(kept))
+	for _, j := range kept {
+		r := copyRowJSON{Version: copiesVersion, copyJSON: j}
+		want = append(want, orderedRow{sort: j.Card, encode: func(n int64) ([]byte, error) {
+			r.Order = n
+			return encodeValue(r)
+		}})
+	}
+	if err := s.rows.saveEach(want); err != nil {
 		return err
 	}
-	noteDropped(s.Dir, copiesFile, len(list)-len(f.Copies))
+	noteDropped(s.dir, copiesFile, len(list)-len(kept))
 	return nil
 }

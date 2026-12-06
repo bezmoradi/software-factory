@@ -261,3 +261,86 @@ func blobOf(items []storage.Item, prefix string) ([]byte, bool, error) {
 	}
 	return out, true, nil
 }
+
+func blobGroup(sort string) string {
+	if i := strings.LastIndexByte(sort, '#'); i >= 0 {
+		return sort[:i]
+	}
+	return sort
+}
+
+type blobEntry struct {
+	name string
+	data []byte
+}
+
+func blobsUnder(items []storage.Item, prefix string) ([]blobEntry, error) {
+	var names []string
+	groups := map[string][]storage.Item{}
+	for _, it := range items {
+		if !strings.HasPrefix(it.Key.Sort, prefix) {
+			continue
+		}
+		name := blobGroup(it.Key.Sort)
+		if _, ok := groups[name]; !ok {
+			names = append(names, name)
+		}
+		groups[name] = append(groups[name], it)
+	}
+	out := make([]blobEntry, 0, len(names))
+	for _, name := range names {
+		data, found, err := blobOf(groups[name], name)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return nil, fmt.Errorf("%s holds a part this engine can't read", name)
+		}
+		out = append(out, blobEntry{name: name, data: data})
+	}
+	return out, nil
+}
+
+func blobsInOrder(items []storage.Item, prefix string) ([]blobEntry, error) {
+	list, err := blobsUnder(items, prefix)
+	if err != nil {
+		return nil, err
+	}
+	orders := make(map[string]int64, len(list))
+	for _, b := range list {
+		n, err := orderOf(b.data)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", b.name, err)
+		}
+		orders[b.name] = n
+	}
+	slices.SortStableFunc(list, func(a, b blobEntry) int {
+		return cmp.Or(cmp.Compare(orders[a.name], orders[b.name]), strings.Compare(a.name, b.name))
+	})
+	return list, nil
+}
+
+func blobsPlaced(current []storage.Item, prefix string, want []orderedRow) ([]row, error) {
+	list, err := blobsUnder(current, prefix)
+	if err != nil {
+		return nil, err
+	}
+	have := make(map[string]int64, len(list))
+	for _, b := range list {
+		n, err := orderOf(b.data)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", b.name, err)
+		}
+		have[b.name] = n
+	}
+	orders := placeOrders(want, have)
+	var out []row
+	for i, w := range want {
+		value, err := w.encode(orders[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, blobRows(w.sort, value)...)
+	}
+	return out, nil
+}

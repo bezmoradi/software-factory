@@ -4,20 +4,30 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
+	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
 const decisionLogFile = "decisionlog.json"
 
 type DecisionLog struct {
-	Dir string
-	mu  *sync.Mutex
+	dir  string
+	rows rows
+	mu   *sync.Mutex
 }
 
-func NewDecisionLog(dir string) DecisionLog { return DecisionLog{Dir: dir, mu: &sync.Mutex{}} }
+func NewDecisionLog(b Base) DecisionLog {
+	return DecisionLog{dir: b.Dir, rows: rows{store: b.records, part: "decisions"}, mu: &sync.Mutex{}}
+}
+
+const (
+	spansRow        = "spans#"
+	removedSpansRow = "removedspans#"
+)
 
 var _ session.DecisionStore = DecisionLog{}
 
@@ -55,6 +65,151 @@ type projectSpansJSON struct {
 type removedSpansJSON struct {
 	URL string `json:"url"`
 	projectSpansJSON
+}
+
+type decisionProjectRowJSON struct {
+	Version int `json:"version"`
+	decisionProjectJSON
+}
+
+type removedDecisionsRowJSON struct {
+	Version int   `json:"version"`
+	Order   int64 `json:"order"`
+	removedDecisionsJSON
+}
+
+type projectSpansRowJSON struct {
+	Version int `json:"version"`
+	projectSpansJSON
+}
+
+type removedSpansRowJSON struct {
+	Version int   `json:"version"`
+	Order   int64 `json:"order"`
+	removedSpansJSON
+}
+
+var errDecisions = errors.New("decisionlog.json isn't a record of decision log edits this engine reads")
+
+func decisionGroup(sort string) string {
+	if strings.HasPrefix(sort, projectRow) || strings.HasPrefix(sort, removedRow) {
+		return blobGroup(sort)
+	}
+	return sort
+}
+
+func (s DecisionLog) decoded(items []storage.Item) (decisionLogJSON, error) {
+	f := decisionLogJSON{Version: 1}
+	var spans, removedSpans []storage.Item
+	for _, it := range items {
+		sort := it.Key.Sort
+		switch {
+		case strings.HasPrefix(sort, projectRow), strings.HasPrefix(sort, removedRow):
+		case strings.HasPrefix(sort, spansRow):
+			spans = append(spans, it)
+		case strings.HasPrefix(sort, removedSpansRow):
+			removedSpans = append(removedSpans, it)
+		default:
+			return f, errDecisions
+		}
+	}
+	projects, err := blobsUnder(items, projectRow)
+	if err != nil {
+		return f, errDecisions
+	}
+	for _, b := range projects {
+		var p decisionProjectRowJSON
+		if err := json.Unmarshal(b.data, &p); err != nil || p.Version != 1 || b.name != keyFor(projectRow, p.Repo) {
+			return f, errDecisions
+		}
+		f.Projects = append(f.Projects, p.decisionProjectJSON)
+	}
+	removed, err := blobsInOrder(items, removedRow)
+	if err != nil {
+		return f, errDecisions
+	}
+	for _, b := range removed {
+		var r removedDecisionsRowJSON
+		if err := json.Unmarshal(b.data, &r); err != nil || r.Version != 1 || !strings.HasPrefix(b.name, removedPrefix(removedRow, session.ProjectID{Name: r.Repo, URL: r.URL})) {
+			return f, errDecisions
+		}
+		f.Removed = append(f.Removed, r.removedDecisionsJSON)
+	}
+	for _, it := range spans {
+		var p projectSpansRowJSON
+		if err := json.Unmarshal(it.Value, &p); err != nil || p.Version != 1 || it.Key.Sort != keyFor(spansRow, p.Repo) {
+			return f, errDecisions
+		}
+		f.Spans = append(f.Spans, p.projectSpansJSON)
+	}
+	removedSpans, err = ordered{s.rows}.inOrder(removedSpans)
+	if err != nil {
+		return f, errDecisions
+	}
+	for _, it := range removedSpans {
+		var r removedSpansRowJSON
+		if err := json.Unmarshal(it.Value, &r); err != nil || r.Version != 1 || !strings.HasPrefix(it.Key.Sort, removedPrefix(removedSpansRow, session.ProjectID{Name: r.Repo, URL: r.URL})) {
+			return f, errDecisions
+		}
+		f.RemovedSpans = append(f.RemovedSpans, r.removedSpansJSON)
+	}
+	return f, nil
+}
+
+func (s DecisionLog) write(f decisionLogJSON) error {
+	current, err := s.rows.load()
+	if err != nil {
+		return err
+	}
+	var want []row
+	for _, p := range firstOfEach(f.Projects, func(p decisionProjectJSON) string { return p.Repo }) {
+		v, err := encodeValue(decisionProjectRowJSON{Version: 1, decisionProjectJSON: p})
+		if err != nil {
+			return err
+		}
+		want = append(want, blobRows(keyFor(projectRow, p.Repo), v)...)
+	}
+	for _, p := range f.Spans {
+		r, err := newRow(keyFor(spansRow, p.Repo), projectSpansRowJSON{Version: 1, projectSpansJSON: p})
+		if err != nil {
+			return err
+		}
+		want = append(want, r)
+	}
+	ids := make([]session.ProjectID, 0, len(f.Removed))
+	for _, r := range f.Removed {
+		ids = append(ids, session.ProjectID{Name: r.Repo, URL: r.URL})
+	}
+	var placing []orderedRow
+	for i, sort := range removedSorts(removedRow, ids) {
+		j := removedDecisionsRowJSON{Version: 1, removedDecisionsJSON: f.Removed[i]}
+		placing = append(placing, orderedRow{sort: sort, encode: func(n int64) ([]byte, error) {
+			j.Order = n
+			return encodeValue(j)
+		}})
+	}
+	placed, err := blobsPlaced(current, removedRow, placing)
+	if err != nil {
+		return err
+	}
+	want = append(want, placed...)
+	ids = ids[:0]
+	for _, r := range f.RemovedSpans {
+		ids = append(ids, session.ProjectID{Name: r.Repo, URL: r.URL})
+	}
+	placing = placing[:0]
+	for i, sort := range removedSorts(removedSpansRow, ids) {
+		j := removedSpansRowJSON{Version: 1, removedSpansJSON: f.RemovedSpans[i]}
+		placing = append(placing, orderedRow{sort: sort, encode: func(n int64) ([]byte, error) {
+			j.Order = n
+			return encodeValue(j)
+		}})
+	}
+	spans, err := s.rows.placed(current, removedSpansRow, placing)
+	if err != nil {
+		return err
+	}
+	return s.rows.writeGroups(current, firstOfEach(append(want, spans...), func(r row) string { return r.sort }), decisionGroup)
 }
 
 type decisionLogJSON struct {
@@ -123,17 +278,17 @@ func editsJSONOf(repo string, list []session.DecisionEdit, owner string) (decisi
 func (s DecisionLog) Load() (session.DecisionState, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	data, err := read(s.Dir, decisionLogFile)
+	items, err := s.rows.load()
 	if err != nil {
 		return session.DecisionState{}, err
 	}
 	out := session.DecisionState{Projects: map[string][]session.DecisionEdit{}, Spans: map[string][]session.ProjectSpan{}}
-	if data == nil {
+	if len(items) == 0 {
 		return out, nil
 	}
-	var f decisionLogJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return session.DecisionState{}, errors.New("decisionlog.json isn't a record of decision log edits this engine reads")
+	f, err := s.decoded(items)
+	if err != nil {
+		return session.DecisionState{}, err
 	}
 	for _, p := range f.Projects {
 		if !repoName.MatchString(p.Repo) || len(out.Projects) >= session.MaxDecisionProjects {
@@ -176,7 +331,7 @@ func (s DecisionLog) Load() (session.DecisionState, error) {
 }
 
 func (s DecisionLog) Save(st session.DecisionState) (int, error) {
-	owner := ownerIn(s.Dir)
+	owner := ownerIn(s.dir)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f := decisionLogJSON{Version: 1, Projects: []decisionProjectJSON{}}
@@ -210,7 +365,7 @@ func (s DecisionLog) Save(st session.DecisionState) (int, error) {
 			removed = append(removed, r)
 		}
 	}
-	data, trimmed, err := fitted(removed, func(r session.RemovedProject[[]session.DecisionEdit]) removedDecisionsJSON {
+	_, trimmed, err := fitted(removed, func(r session.RemovedProject[[]session.DecisionEdit]) removedDecisionsJSON {
 		p, n := editsJSONOf(r.ID.Name, r.Data, owner)
 		skipped += n
 		return removedDecisionsJSON{URL: r.ID.URL, decisionProjectJSON: p}
@@ -221,11 +376,11 @@ func (s DecisionLog) Save(st session.DecisionState) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := writeBytes(s.Dir, decisionLogFile, data); err != nil {
+	if err := s.write(f); err != nil {
 		return 0, err
 	}
-	noteDropped(s.Dir, decisionLogFile, skipped+trimmed)
+	noteDropped(s.dir, decisionLogFile, skipped+trimmed)
 	return trimmed, nil
 }
 
-func (s DecisionLog) Dropped(n int) { noteDropped(s.Dir, decisionLogFile, n) }
+func (s DecisionLog) Dropped(n int) { noteDropped(s.dir, decisionLogFile, n) }

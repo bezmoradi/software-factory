@@ -26,11 +26,14 @@ var (
 )
 
 type VerifyRuns struct {
-	Dir string
-	mu  *sync.Mutex
+	dir  string
+	rows ordered
+	mu   *sync.Mutex
 }
 
-func NewVerifyRuns(dir string) VerifyRuns { return VerifyRuns{Dir: dir, mu: &sync.Mutex{}} }
+func NewVerifyRuns(b Base) VerifyRuns {
+	return VerifyRuns{dir: b.Dir, rows: ordered{rows{store: b.records, part: "verify-runs"}}, mu: &sync.Mutex{}}
+}
 
 var _ session.VerifyStore = VerifyRuns{}
 
@@ -101,10 +104,13 @@ func verifyFilesJSONOf(list []session.VerifyAttachment) []verifyFileJSON {
 	return out
 }
 
-type verifyRunsJSON struct {
-	Version int             `json:"version"`
-	Runs    []verifyRunJSON `json:"runs"`
+type verifyRunRowJSON struct {
+	Version int   `json:"version"`
+	Order   int64 `json:"order"`
+	verifyRunJSON
 }
+
+var errVerifyRuns = errors.New("verify-runs.json isn't a record of verification runs this engine reads")
 
 func validVerifyRun(r verifyRunJSON) bool {
 	image, okImage := session.CheckVerifyImage(r.Image)
@@ -118,17 +124,18 @@ func validVerifyRun(r verifyRunJSON) bool {
 
 func (s VerifyRuns) Load() ([]session.VerifyRun, error) {
 	defer locked(s.mu)()
-	data, err := read(s.Dir, verifyRunsFile)
-	if err != nil || data == nil {
+	items, err := s.rows.load()
+	if err != nil || len(items) == 0 {
 		return nil, err
 	}
-	var f verifyRunsJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return nil, errors.New("verify-runs.json isn't a record of verification runs this engine reads")
-	}
-	out := make([]session.VerifyRun, 0, len(f.Runs))
+	out := make([]session.VerifyRun, 0, len(items))
 	seen := map[string]bool{}
-	for _, r := range f.Runs {
+	for _, it := range items {
+		var row verifyRunRowJSON
+		if err := json.Unmarshal(it.Value, &row); err != nil || row.Version != 1 || it.Key.Sort != keyFor("", row.ID) {
+			return nil, errVerifyRuns
+		}
+		r := row.verifyRunJSON
 		if !validVerifyRun(r) || seen[r.ID] {
 			continue
 		}
@@ -142,14 +149,18 @@ func (s VerifyRuns) Load() ([]session.VerifyRun, error) {
 }
 
 func (s VerifyRuns) Save(runs []session.VerifyRun) error {
-	owner := ownerIn(s.Dir)
+	owner := ownerIn(s.dir)
 	defer locked(s.mu)()
 	runs = session.KeptVerifyRuns(runs)
-	f := verifyRunsJSON{Version: 1, Runs: make([]verifyRunJSON, 0, len(runs))}
+	want := make([]orderedRow, 0, len(runs))
 	for _, r := range runs {
-		f.Runs = append(f.Runs, verifyRunJSON{ID: r.ID, Project: r.Project.Name, URL: r.Project.URL, SID: r.SID, Branch: r.Branch, Commit: r.Commit, Kind: string(r.Kind),
+		row := verifyRunRowJSON{Version: 1, ID: r.ID, Project: r.Project.Name, URL: r.Project.URL, SID: r.SID, Branch: r.Branch, Commit: r.Commit, Kind: string(r.Kind),
 			CommandHash: r.CommandHash, Image: r.Image, ImageID: r.ImageID, State: r.State, Code: r.Code, Tail: r.Tail, Cut: r.Cut, Withheld: r.Withheld, Reason: r.Reason,
-			By: r.By, LimitSec: int64(r.Limit / time.Second), Started: r.Started.UTC(), Ended: r.Ended.UTC(), Attached: verifyFilesJSONOf(r.Attached), AttachNote: r.AttachNote, Owner: owner})
+			By: r.By, LimitSec: int64(r.Limit / time.Second), Started: r.Started.UTC(), Ended: r.Ended.UTC(), Attached: verifyFilesJSONOf(r.Attached), AttachNote: r.AttachNote, Owner: owner}
+		want = append(want, orderedRow{sort: keyFor("", r.ID), encode: func(n int64) ([]byte, error) {
+			row.Order = n
+			return encodeValue(row)
+		}})
 	}
-	return write(s.Dir, verifyRunsFile, f)
+	return s.rows.saveEach(want)
 }

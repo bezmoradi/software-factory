@@ -22,11 +22,14 @@ const (
 var walkStates = []string{session.TestListRunning, session.TestListDone, session.TestListFailed, session.TestListWithheld}
 
 type Walkthroughs struct {
-	Dir string
-	mu  *sync.Mutex
+	dir  string
+	rows rows
+	mu   *sync.Mutex
 }
 
-func NewWalkthroughs(dir string) Walkthroughs { return Walkthroughs{Dir: dir, mu: &sync.Mutex{}} }
+func NewWalkthroughs(b Base) Walkthroughs {
+	return Walkthroughs{dir: b.Dir, rows: rows{store: b.records, part: "walkthroughs"}, mu: &sync.Mutex{}}
+}
 
 var _ session.Walkthroughs = Walkthroughs{}
 
@@ -53,6 +56,13 @@ type walkthroughsJSON struct {
 	Version      int               `json:"version"`
 	Walkthroughs []walkthroughJSON `json:"walkthroughs"`
 }
+
+type walkthroughRowJSON struct {
+	Version int `json:"version"`
+	walkthroughJSON
+}
+
+var errWalkthroughs = errors.New("walkthroughs.json isn't a record of walkthroughs this engine reads")
 
 func walkText(s string, limit int) bool {
 	return utf8.ValidString(s) && len(s) <= limit && !controlChar.MatchString(s)
@@ -92,16 +102,21 @@ func walkthroughOf(w walkthroughJSON) (session.TestListView, bool) {
 func (s Walkthroughs) Load() (map[string]session.TestListView, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	data, err := read(s.Dir, walkthroughsFile)
-	if err != nil || data == nil {
+	items, err := s.rows.load()
+	if err != nil || len(items) == 0 {
 		return map[string]session.TestListView{}, err
 	}
-	var f walkthroughsJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return nil, errors.New("walkthroughs.json isn't a record of walkthroughs this engine reads")
+	list := make([]walkthroughJSON, 0, len(items))
+	for _, it := range items {
+		var w walkthroughRowJSON
+		if err := json.Unmarshal(it.Value, &w); err != nil || w.Version != 1 || it.Key.Sort != keyFor("", w.SID) {
+			return nil, errWalkthroughs
+		}
+		list = append(list, w.walkthroughJSON)
 	}
+	slices.SortStableFunc(list, func(a, b walkthroughJSON) int { return b.At.Compare(a.At) })
 	out := map[string]session.TestListView{}
-	for _, w := range f.Walkthroughs {
+	for _, w := range list {
 		if len(out) >= session.MaxWalkLists {
 			break
 		}
@@ -142,9 +157,21 @@ func (s Walkthroughs) Save(all map[string]session.TestListView) error {
 			return err
 		}
 		if len(data) <= maxFile || len(f.Walkthroughs) == 0 {
-			noteDropped(s.Dir, walkthroughsFile, given-len(f.Walkthroughs))
-			return writeBytes(s.Dir, walkthroughsFile, data)
+			noteDropped(s.dir, walkthroughsFile, given-len(f.Walkthroughs))
+			return s.write(f.Walkthroughs)
 		}
 		f.Walkthroughs = f.Walkthroughs[:len(f.Walkthroughs)-1]
 	}
+}
+
+func (s Walkthroughs) write(list []walkthroughJSON) error {
+	want := make([]row, 0, len(list))
+	for _, w := range list {
+		r, err := newRow(keyFor("", w.SID), walkthroughRowJSON{Version: 1, walkthroughJSON: w})
+		if err != nil {
+			return err
+		}
+		want = append(want, r)
+	}
+	return s.rows.saveEach(want)
 }

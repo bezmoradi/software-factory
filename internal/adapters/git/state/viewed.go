@@ -5,6 +5,7 @@ import (
 	"errors"
 	"regexp"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,11 +17,13 @@ const viewedFile = "viewed.json"
 var blobHex = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 type Viewed struct {
-	Dir string
-	mu  *sync.Mutex
+	rows rows
+	mu   *sync.Mutex
 }
 
-func NewViewed(dir string) Viewed { return Viewed{Dir: dir, mu: &sync.Mutex{}} }
+func NewViewed(b Base) Viewed {
+	return Viewed{rows: rows{store: b.records, part: "viewed"}, mu: &sync.Mutex{}}
+}
 
 var _ session.ViewedStore = Viewed{}
 
@@ -35,30 +38,62 @@ type viewedSessionJSON struct {
 	Files []viewedFileJSON `json:"files"`
 }
 
-type viewedJSON struct {
-	Version  int                 `json:"version"`
-	Sessions []viewedSessionJSON `json:"sessions"`
+type viewedSessionRowJSON struct {
+	Version int       `json:"version"`
+	SID     string    `json:"sid"`
+	At      time.Time `json:"at"`
 }
+
+type viewedFileRowJSON struct {
+	Version int    `json:"version"`
+	SID     string `json:"sid"`
+	viewedFileJSON
+}
+
+var errViewed = errors.New("viewed.json isn't a record this engine reads")
+
+func viewedFileSort(sid, path string) string { return keyFor("", sid) + "#" + idSort(path) }
 
 func (v Viewed) Load() (map[string]session.ViewedMarks, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	data, err := read(v.Dir, viewedFile)
+	items, err := v.rows.load()
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]session.ViewedMarks{}
-	if data == nil {
-		return out, nil
+	var sessions []viewedSessionJSON
+	at := map[string]int{}
+	of := func(sid string) *viewedSessionJSON {
+		i, ok := at[sid]
+		if !ok {
+			i = len(sessions)
+			at[sid] = i
+			sessions = append(sessions, viewedSessionJSON{SID: sid})
+		}
+		return &sessions[i]
 	}
-	var f viewedJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return nil, errors.New("viewed.json isn't a record this engine reads")
+	for _, it := range items {
+		if strings.Contains(it.Key.Sort, "#") {
+			var f viewedFileRowJSON
+			if err := json.Unmarshal(it.Value, &f); err != nil || f.Version != 1 || it.Key.Sort != viewedFileSort(f.SID, f.Path) {
+				return nil, errViewed
+			}
+			s := of(f.SID)
+			s.Files = append(s.Files, f.viewedFileJSON)
+			continue
+		}
+		var s viewedSessionRowJSON
+		if err := json.Unmarshal(it.Value, &s); err != nil || s.Version != 1 || it.Key.Sort != keyFor("", s.SID) {
+			return nil, errViewed
+		}
+		of(s.SID).At = s.At
 	}
-	for _, s := range f.Sessions {
+	for _, s := range sessions {
 		if !sessionID.MatchString(s.SID) || len(out) >= session.MaxViewedSessions {
 			continue
 		}
+		sort.SliceStable(s.Files, func(i, j int) bool { return s.Files[i].Path < s.Files[j].Path })
 		files := map[string]string{}
 		for _, x := range s.Files {
 			if session.ViewedPath(x.Path) && blobHex.MatchString(x.Blob) && len(files) < session.MaxViewedFiles {
@@ -75,18 +110,33 @@ func (v Viewed) Load() (map[string]session.ViewedMarks, error) {
 func (v Viewed) Save(marks map[string]session.ViewedMarks) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	f := viewedJSON{Version: 1, Sessions: make([]viewedSessionJSON, 0, len(marks))}
-	for sid, m := range marks {
-		if !sessionID.MatchString(sid) {
-			continue
+	sids := make([]string, 0, len(marks))
+	for sid := range marks {
+		if sessionID.MatchString(sid) {
+			sids = append(sids, sid)
 		}
-		s := viewedSessionJSON{SID: sid, At: m.At.UTC(), Files: make([]viewedFileJSON, 0, len(m.Files))}
-		for path, blob := range m.Files {
-			s.Files = append(s.Files, viewedFileJSON{Path: path, Blob: blob})
-		}
-		sort.Slice(s.Files, func(i, j int) bool { return s.Files[i].Path < s.Files[j].Path })
-		f.Sessions = append(f.Sessions, s)
 	}
-	sort.Slice(f.Sessions, func(i, j int) bool { return f.Sessions[i].SID < f.Sessions[j].SID })
-	return write(v.Dir, viewedFile, f)
+	sort.Strings(sids)
+	var want []row
+	for _, sid := range sids {
+		m := marks[sid]
+		r, err := newRow(keyFor("", sid), viewedSessionRowJSON{Version: 1, SID: sid, At: m.At.UTC()})
+		if err != nil {
+			return err
+		}
+		want = append(want, r)
+		paths := make([]string, 0, len(m.Files))
+		for path := range m.Files {
+			paths = append(paths, path)
+		}
+		sort.Strings(paths)
+		for _, path := range paths {
+			r, err := newRow(viewedFileSort(sid, path), viewedFileRowJSON{Version: 1, SID: sid, Path: path, Blob: m.Files[path]})
+			if err != nil {
+				return err
+			}
+			want = append(want, r)
+		}
+	}
+	return v.rows.saveEach(want)
 }

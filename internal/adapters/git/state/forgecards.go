@@ -25,11 +25,13 @@ const (
 var forgeCardID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 type ForgeCards struct {
-	Dir string
-	mu  *sync.Mutex
+	rows ordered
+	mu   *sync.Mutex
 }
 
-func NewForgeCards(dir string) ForgeCards { return ForgeCards{Dir: dir, mu: &sync.Mutex{}} }
+func NewForgeCards(b Base) ForgeCards {
+	return ForgeCards{rows: ordered{rows{store: b.records, part: "forge-cards"}}, mu: &sync.Mutex{}}
+}
 
 var _ session.ForgeCardStore = ForgeCards{}
 
@@ -46,10 +48,13 @@ type forgeCardJSON struct {
 	From   string    `json:"from,omitempty"`
 }
 
-type forgeCardsJSON struct {
-	Version int             `json:"version"`
-	Cards   []forgeCardJSON `json:"cards"`
+type forgeCardRowJSON struct {
+	Version int   `json:"version"`
+	Order   int64 `json:"order"`
+	forgeCardJSON
 }
+
+var errForgeCards = errors.New(forgeCardsFile + " isn't a record of waiting issue and pull request cards this engine reads")
 
 func forgeCardOf(c forgeCardJSON) (session.SavedForgeCard, bool) {
 	kind := session.ForgeKind(c.Kind)
@@ -75,19 +80,19 @@ func forgeCardOf(c forgeCardJSON) (session.SavedForgeCard, bool) {
 func (s ForgeCards) Load() ([]session.SavedForgeCard, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	data, err := read(s.Dir, forgeCardsFile)
-	if err != nil || data == nil {
+	items, err := s.rows.load()
+	if err != nil {
 		return nil, err
-	}
-	var f forgeCardsJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return nil, errors.New(forgeCardsFile + " isn't a record of waiting issue and pull request cards this engine reads")
 	}
 	var out []session.SavedForgeCard
 	seen := map[string]bool{}
 	per := map[string]int{}
-	for _, c := range f.Cards {
-		v, ok := forgeCardOf(c)
+	for _, it := range items {
+		var c forgeCardRowJSON
+		if err := json.Unmarshal(it.Value, &c); err != nil || c.Version != 1 || it.Key.Sort != c.Card {
+			return nil, errForgeCards
+		}
+		v, ok := forgeCardOf(c.forgeCardJSON)
 		if !ok || seen[v.Card] || per[v.SID] >= maxCardsSession || len(out) >= maxForgeCards {
 			continue
 		}
@@ -101,19 +106,27 @@ func (s ForgeCards) Load() ([]session.SavedForgeCard, error) {
 func (s ForgeCards) Save(cards []session.SavedForgeCard) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	f := forgeCardsJSON{Version: 1, Cards: []forgeCardJSON{}}
+	var kept []forgeCardJSON
 	per := map[string]int{}
 	size := 0
 	for _, c := range cards {
 		j := forgeCardJSON{SID: c.SID, Card: c.Card, Kind: string(c.Kind), Title: c.Title, Body: c.Body, Head: c.Head, Base: c.Base, Commit: c.Commit, Asked: c.Asked.UTC(), From: c.From}
 		cost := 2*(len(j.Title)+len(j.Body)) + 1024
-		if _, ok := forgeCardOf(j); !ok || per[c.SID] >= maxCardsSession || len(f.Cards) >= maxForgeCards || size+cost > maxForgeBytes {
+		if _, ok := forgeCardOf(j); !ok || per[c.SID] >= maxCardsSession || len(kept) >= maxForgeCards || size+cost > maxForgeBytes {
 			continue
 		}
 		size += cost
 		per[c.SID]++
-		f.Cards = append(f.Cards, j)
+		kept = append(kept, j)
 	}
-	sort.SliceStable(f.Cards, func(i, j int) bool { return f.Cards[i].Asked.Before(f.Cards[j].Asked) })
-	return write(s.Dir, forgeCardsFile, f)
+	sort.SliceStable(kept, func(i, j int) bool { return kept[i].Asked.Before(kept[j].Asked) })
+	want := make([]orderedRow, 0, len(kept))
+	for _, j := range kept {
+		r := forgeCardRowJSON{Version: 1, forgeCardJSON: j}
+		want = append(want, orderedRow{sort: j.Card, encode: func(n int64) ([]byte, error) {
+			r.Order = n
+			return encodeValue(r)
+		}})
+	}
+	return s.rows.saveEach(want)
 }

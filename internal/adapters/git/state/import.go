@@ -372,8 +372,6 @@ func (a Archive) transform(in, out string, report *session.ImportReport) error {
 			if err == nil {
 				err = carriedBlocks(in, out)
 			}
-		case name == lessonsFile:
-			err = lessonsShown(in, out, report)
 		case row.class == classDisplay:
 			err = copyRaw(in, shown, name, row.limit)
 		default:
@@ -420,31 +418,6 @@ func carriedBlocks(in, out string) error {
 		}
 	}
 	return Reviews{Dir: out}.Save(blocks)
-}
-
-func lessonsShown(in, out string, report *session.ImportReport) error {
-	st, err := NewLessons(in).Load()
-	if err != nil {
-		return err
-	}
-	dropped := 0
-	settled := func(p session.LessonProject) session.LessonProject {
-		n := len(p.Lines)
-		p.Lines = slices.DeleteFunc(p.Lines, func(l session.LessonLine) bool { return l.State == session.LessonOffered })
-		dropped += n - len(p.Lines)
-		return p
-	}
-	for name, p := range st.Projects {
-		st.Projects[name] = settled(p)
-	}
-	for i, r := range st.Removed {
-		st.Removed[i].Data = settled(r.Data)
-	}
-	if dropped > 0 {
-		report.Off = append(report.Off, plural(dropped, "suggested instruction line")+" not yet approved dropped; ask for suggestions again")
-	}
-	_, err = NewLessons(out).Save(st)
-	return err
 }
 
 func plural(n int, what string) string {

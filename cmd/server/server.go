@@ -505,7 +505,7 @@ func pusher(base context.Context, cfg PageConfig, reg *session.Registry, d *sess
 	pc := session.PushesConfig{
 		Pusher: gitpush.Pusher{Reader: files.Reader{}, Client: client}, Heads: files.Reviews{}, History: files.Reader{}, Changes: files.Reader{},
 		Repos: repos, Audit: state.NewAudit(cfg.StateDir), Targets: d.PushTarget, Doubled: d.Doubled, Held: d.HeldTarget, Level: reg.PushLevel, Show: reg.SetPush, Base: base, Logger: logger,
-		Tell: tellSession(reg), Note: reg.NoteFor("push"), Denials: state.NewDenials(cfg.StateDir), Waiting: state.NewWaiting(cfg.StateDir),
+		Tell: tellSession(reg), Note: reg.NoteFor("push"), Denials: state.NewDenials(cfg.records), Waiting: state.NewWaiting(cfg.records),
 		TurnBase: reg.TurnBase, Branch: files.Reader{}, Checks: reg.AgentChecks, Offers: session.PageOffers{Info: reg.Session},
 	}
 	if work != nil {
