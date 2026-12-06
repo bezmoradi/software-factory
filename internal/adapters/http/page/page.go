@@ -67,6 +67,7 @@ type Config struct {
 	Issuer         Issuer
 	Want           caller.Principal
 	Hosts          []string
+	KeyOnly        bool
 }
 
 type Issuer interface {

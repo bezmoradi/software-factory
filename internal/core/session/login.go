@@ -232,6 +232,14 @@ func (d *Dispatcher) boxKeyLogin(ctx context.Context, target string) (boxLogin, 
 	return boxLogin{box: box, spec: spec, host: d.hostFor(box), dir: BoxFolder(d.cfg.Workspace, box)}, nil
 }
 
+func KeyOnlyLogin(step string) error {
+	switch step {
+	case "start", "code", "cancel":
+		return conflict("key only", "This engine signs Claude Code in with an API key only, since you reach it through a hosted service. Paste your API key instead.")
+	}
+	return nil
+}
+
 func (d *Dispatcher) Login(ctx context.Context, target, step, code string) (string, *SignIn, error) {
 	if step == "code" && !ValidLoginCode(code) {
 		return "", nil, onField("code", invalid("code", loginCodeShape))
