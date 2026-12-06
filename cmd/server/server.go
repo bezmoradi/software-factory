@@ -573,6 +573,10 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error
 	if err != nil {
 		return err
 	}
+	ceiling, err := runCeiling(os.LookupEnv, boxes.Ceiling{}, logger)
+	if err != nil {
+		return err
+	}
 	if err := page.EnsureStateDir(cfg.StateDir); err != nil {
 		return err
 	}
@@ -616,7 +620,7 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error
 		public = bound
 	}
 	reg := session.New(Version, nil)
-	reg.RunLimits().Use(session.RunLimitsConfig{Store: state.NewRunLimits(cfg.records), Ceiling: boxes.Ceiling{}, Logger: logger})
+	reg.RunLimits().Use(session.RunLimitsConfig{Store: state.NewRunLimits(cfg.records), Ceiling: ceiling, Logger: logger})
 	reg.UseNotes(state.NewNotes(cfg.records))
 	uploads, err := useUploads(reg, os.Getenv, logger)
 	if err != nil {
