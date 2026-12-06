@@ -123,7 +123,7 @@ func (h *reviewerHosts) start(ctx context.Context, snapshot string) (*reviewerLe
 		return nil, reviewerProblem(reviewerHostCode, "the box helper didn't start a reviewer container: "+clipError(err))
 	}
 	info := w.Box
-	if err := h.routes.reviewerUp(ctx, run, info.Subnet); err != nil {
+	if err := h.routes.reviewerUp(ctx, run, placeIn(info).Subnet); err != nil {
 		h.close(ctx, run)
 		return nil, reviewerProblem(reviewerHostCode, clipError(err))
 	}
@@ -222,7 +222,7 @@ func (h *reviewerHosts) probed(ctx context.Context, l *reviewerLease, dir string
 	}
 	cctx, cancel := context.WithTimeout(ctx, reviewerProbeFor)
 	defer cancel()
-	o := h.sandbox.CheckBox(cctx, session.BoxProbe{Box: l.run, Host: l.host, Dir: dir, Subnet: l.info.Subnet, Gateway: l.info.Gateway})
+	o := h.sandbox.CheckBox(cctx, session.BoxProbe{Box: l.run, Host: l.host, Dir: dir, Place: l.info.Place})
 	if o.Event == level.CheckPassed {
 		return nil
 	}

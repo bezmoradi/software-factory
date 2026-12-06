@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"errors"
-	"net/netip"
 	"regexp"
 	"slices"
 	"strconv"
@@ -23,11 +22,10 @@ const (
 )
 
 type BoxProbe struct {
-	Box     string
-	Host    Host
-	Dir     string
-	Subnet  netip.Prefix
-	Gateway netip.Addr
+	Box   string
+	Host  Host
+	Dir   string
+	Place string
 }
 
 type boxFact struct {
@@ -119,7 +117,7 @@ func BoxFactProblems(info BoxInfo, kind BoxKind) []string {
 		}
 		parts = append(parts, why)
 	}
-	if !info.Subnet.IsValid() || !info.Gateway.IsValid() || !info.Subnet.Contains(info.Gateway) {
+	if info.Place == "" {
 		parts = append(parts, "the box helper reported no gateway address on the session's network")
 	}
 	return parts
@@ -163,7 +161,7 @@ func (d *Dispatcher) seenBoxes(ctx context.Context) (map[string]BoxInfo, error) 
 
 func routedAt(listed map[string]BoxInfo, known BoxInfo) bool {
 	info, ok := listed[known.Box]
-	return ok && info.State == "running" && info.Subnet == known.Subnet && info.Agent == known.Agent
+	return ok && info.State == "running" && info.Place == known.Place
 }
 
 func (d *Dispatcher) ConfirmBox(ctx context.Context, box string) error {
@@ -218,7 +216,7 @@ func (d *Dispatcher) boxCheck(ctx context.Context, box string, listed map[string
 	} else {
 		parts = BoxFactProblems(info, kind)
 	}
-	if k, has := d.cfg.Routes.Info(box); !has || k.Subnet != info.Subnet || k.Agent != info.Agent {
+	if k, has := d.cfg.Routes.Info(box); !has || k.Place != info.Place {
 		parts = append(parts, "the session's container isn't on the network the engine routes it through")
 	}
 	host, live := d.cfg.Routes.Host(box)
@@ -228,7 +226,7 @@ func (d *Dispatcher) boxCheck(ctx context.Context, box string, listed map[string
 	if len(parts) > 0 {
 		return failedCheck(parts)
 	}
-	o := d.cfg.Sandbox.CheckBox(ctx, BoxProbe{Box: box, Host: host, Dir: BoxFolder(d.cfg.Workspace, box), Subnet: info.Subnet, Gateway: info.Gateway})
+	o := d.cfg.Sandbox.CheckBox(ctx, BoxProbe{Box: box, Host: host, Dir: BoxFolder(d.cfg.Workspace, box), Place: info.Place})
 	o.By = level.Engine
 	if o.Event != level.CheckPassed && o.Event != level.CheckFailed {
 		o.Event = level.CheckNotRun

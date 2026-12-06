@@ -412,17 +412,8 @@ func clip(s string) string {
 
 func boxOf(b session.BoxInfo) boxJSON {
 	out := boxJSON{Box: b.Box, State: b.State, Recipe: b.Recipe, Host: b.Host, Facts: b.Facts}
-	if b.Engine.IsValid() {
-		out.Engine = b.Engine.String()
-	}
-	if b.Agent.IsValid() {
-		out.Agent = b.Agent.String()
-	}
-	if b.Gateway.IsValid() {
-		out.Gateway = b.Gateway.String()
-	}
-	if b.Subnet.IsValid() {
-		out.Subnet = b.Subnet.String()
+	if p, ok := ParsePlace(b.Place); ok {
+		out.Engine, out.Agent, out.Gateway, out.Subnet = p.Engine.String(), p.Agent.String(), p.Gateway.String(), p.Subnet.String()
 	}
 	if out.Facts == nil {
 		out.Facts = []string{}

@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
-	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -203,12 +202,12 @@ func (s *Server) previewServe(w http.ResponseWriter, r *http.Request, proxy *htt
 		previewSay(w, http.StatusForbidden, saidPreviewWorker)
 		return
 	}
-	proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), previewKey{}, target.Addr)))
+	proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), previewKey{}, target)))
 }
 
 func previewRewrite(pr *httputil.ProxyRequest) {
-	addr, _ := pr.In.Context().Value(previewKey{}).(netip.AddrPort)
-	pr.SetURL(&url.URL{Scheme: "http", Host: addr.String()})
+	target, _ := pr.In.Context().Value(previewKey{}).(session.PreviewTarget)
+	pr.SetURL(&url.URL{Scheme: "http", Host: target.Dial})
 	pr.Out.Host = pr.In.Host
 	pr.Out.Header.Del("Cookie")
 	kept := []string{}
@@ -226,13 +225,13 @@ func previewRewrite(pr *httputil.ProxyRequest) {
 }
 
 func (s *Server) previewFailed(w http.ResponseWriter, r *http.Request, err error) {
-	addr, _ := r.Context().Value(previewKey{}).(netip.AddrPort)
+	target, _ := r.Context().Value(previewKey{}).(session.PreviewTarget)
 	if op, ok := errors.AsType[*net.OpError](err); ok && op.Op == "dial" {
-		previewSay(w, http.StatusBadGateway, "Nothing answers on port "+strconv.Itoa(int(addr.Port()))+" in the session. Start the app on that port and listen on all addresses (for Vite: --host).")
+		previewSay(w, http.StatusBadGateway, "Nothing answers on port "+strconv.Itoa(target.Port)+" in the session. Start the app on that port and listen on all addresses (for Vite: --host).")
 		return
 	}
 	if r.Context().Err() != nil {
 		return
 	}
-	previewSay(w, http.StatusBadGateway, "The app on port "+strconv.Itoa(int(addr.Port()))+" in the session stopped answering.")
+	previewSay(w, http.StatusBadGateway, "The app on port "+strconv.Itoa(target.Port)+" in the session stopped answering.")
 }

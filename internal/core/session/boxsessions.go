@@ -60,6 +60,7 @@ type BoxRoutes interface {
 	Host(box string) (Host, bool)
 	Info(box string) (BoxInfo, bool)
 	Routed() []BoxInfo
+	Reach(box string, port int) (string, bool)
 }
 
 type BoxFolders interface {
@@ -512,7 +513,7 @@ func (d *Dispatcher) upBox(ctx context.Context, box string, kind BoxKind) error 
 		shared.For(ctx, d.cfg.Logger).Warn("boxes", "event", "not-started", "box", box)
 		return boxError(err)
 	}
-	if info.Box != box || !info.Agent.IsValid() || !info.Engine.IsValid() || !info.Subnet.IsValid() {
+	if info.Box != box || info.Place == "" {
 		_ = d.cfg.Boxes.Stop(context.WithoutCancel(ctx), box)
 		return conflict("box", "The box helper answered with a container the engine can't use.")
 	}

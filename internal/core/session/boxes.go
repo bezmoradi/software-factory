@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"net/netip"
 )
 
 type BoxKind int
@@ -39,10 +38,8 @@ type Boxes interface {
 }
 
 type BoxInfo struct {
-	Box, State, Recipe, Host string
-	Engine, Agent, Gateway   netip.Addr
-	Subnet                   netip.Prefix
-	Facts                    []string
+	Box, State, Recipe, Host, Place string
+	Facts                           []string
 }
 
 var (

@@ -268,13 +268,13 @@ func reviewerInfo(ci containerInspectJSON, n *networkInspectJSON, run, recipe st
 	if !ok {
 		return info
 	}
-	info.Subnet, info.Gateway = subnet, gatewayOf(subnet)
+	gateway := gatewayOf(subnet)
 	if len(n.IPAM.Config) == 1 {
 		if g, err := netip.ParseAddr(n.IPAM.Config[0].Gateway); err == nil {
-			info.Gateway = g
+			gateway = g
 		}
 	}
-	info.Engine, info.Agent = engineOf(subnet), agentOf(subnet)
+	info.Place = placeOf(subnet, agentOf(subnet), engineOf(subnet), gateway)
 	info.Host = net.JoinHostPort(agentOf(subnet).String(), agentHostPort)
 	info.Facts = []string{"recipe=verified", "image=" + ci.Image, "address=" + agentOf(subnet).String(), "network-internal=" + strconv.FormatBool(n.Internal)}
 	return info

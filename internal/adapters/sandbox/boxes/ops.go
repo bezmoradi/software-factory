@@ -569,14 +569,13 @@ func (h *Helper) infoOf(ci containerInspectJSON, n *networkInspectJSON, box stri
 		facts = append(facts, "health="+ci.State.Health.Status)
 	}
 	if ok {
-		info.Subnet = subnet
-		info.Gateway = gatewayOf(subnet)
+		gateway := gatewayOf(subnet)
 		if len(n.IPAM.Config) == 1 {
 			if g, err := netip.ParseAddr(n.IPAM.Config[0].Gateway); err == nil {
-				info.Gateway = g
+				gateway = g
 			}
 		}
-		info.Engine, info.Agent = engineOf(subnet), agentOf(subnet)
+		info.Place = placeOf(subnet, agentOf(subnet), engineOf(subnet), gateway)
 		info.Host = net.JoinHostPort(agentOf(subnet).String(), agentHostPort)
 		facts = append(facts,
 			"network-internal="+strconv.FormatBool(n.Internal),

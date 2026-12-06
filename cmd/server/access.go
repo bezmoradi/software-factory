@@ -62,14 +62,14 @@ func (b *boxRoutes) grantLists() map[netip.Prefix]session.EgressList {
 		return out
 	}
 	b.mu.Lock()
-	entries := make([]session.BoxInfo, 0, len(b.hosts))
+	entries := make([]boxEntry, 0, len(b.hosts))
 	for _, e := range b.hosts {
-		entries = append(entries, e.info)
+		entries = append(entries, e)
 	}
 	b.mu.Unlock()
-	for _, info := range entries {
-		if l := g.ForBox(info.Box); len(l.Allow) > 0 || len(l.Ports) > 0 {
-			out[info.Subnet] = l
+	for _, e := range entries {
+		if l := g.ForBox(e.info.Box); len(l.Allow) > 0 || len(l.Ports) > 0 {
+			out[e.place.Subnet] = l
 		}
 	}
 	return out
@@ -99,7 +99,7 @@ func (b *boxRoutes) GrantsAt(subnet netip.Prefix) session.EgressList {
 	b.mu.Lock()
 	box := ""
 	for _, e := range b.hosts {
-		if e.info.Subnet == subnet {
+		if e.place.Subnet == subnet {
 			box = e.info.Box
 		}
 	}
@@ -132,7 +132,7 @@ func (b *boxRoutes) readRefusals(ctx context.Context) {
 	b.mu.Lock()
 	up := map[netip.Prefix]boxEntry{}
 	for _, e := range b.hosts {
-		up[e.info.Subnet] = e
+		up[e.place.Subnet] = e
 	}
 	b.mu.Unlock()
 	if g == nil || b.control == nil || len(up) == 0 {

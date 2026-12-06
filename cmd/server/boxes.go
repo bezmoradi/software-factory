@@ -31,9 +31,20 @@ const (
 )
 
 type boxEntry struct {
-	info session.BoxInfo
-	host agentHost
-	up   time.Time
+	info  session.BoxInfo
+	place boxes.Place
+	host  agentHost
+	up    time.Time
+}
+
+func placeIn(info session.BoxInfo) boxes.Place {
+	p, _ := boxes.ParsePlace(info.Place)
+	return p
+}
+
+func placeNet(place string) (netip.Prefix, netip.Addr, bool) {
+	p, ok := boxes.ParsePlace(place)
+	return p.Subnet, p.Gateway, ok
 }
 
 type boxRoutes struct {
@@ -122,14 +133,14 @@ func (b *boxRoutes) useListener(l *page.BoxListener) {
 	}
 	b.mu.Unlock()
 	for _, e := range entries {
-		l.Allow(e.info.Box, e.info.Engine, e.info.Agent)
+		l.Allow(e.info.Box, e.place.Engine, e.place.Agent)
 	}
 }
 
 func (b *boxRoutes) subnetsLocked() []netip.Prefix {
 	out := make([]netip.Prefix, 0, len(b.hosts))
 	for _, e := range b.hosts {
-		out = append(out, e.info.Subnet)
+		out = append(out, e.place.Subnet)
 	}
 	slices.SortFunc(out, func(x, y netip.Prefix) int { return x.Addr().Compare(y.Addr()) })
 	return out
@@ -152,7 +163,7 @@ func (b *boxRoutes) reviewerUp(ctx context.Context, run string, subnet netip.Pre
 	b.mu.Lock()
 	var stale []string
 	for box, e := range b.hosts {
-		if e.info.Subnet.Overlaps(subnet) {
+		if e.place.Subnet.Overlaps(subnet) {
 			stale = append(stale, box)
 		}
 	}
@@ -217,9 +228,10 @@ func (b *boxRoutes) Up(ctx context.Context, info session.BoxInfo) error {
 	if !session.ValidBox(info.Box) || info.Host == "" {
 		return errors.New("the box helper's answer names no agent-host")
 	}
-	if !boxes.InPool(b.pool, info.Subnet) {
+	place := placeIn(info)
+	if !boxes.InPool(b.pool, place.Subnet) {
 		b.logger.Warn("boxes", "event", "subnet-outside-pool", "box", info.Box)
-		return errors.New("the box helper put the session's container on " + info.Subnet.String() + ", outside SF_BOX_SUBNETS, so the engine doesn't route to it")
+		return errors.New("the box helper put the session's container on " + place.Subnet.String() + ", outside SF_BOX_SUBNETS, so the engine doesn't route to it")
 	}
 	client, err := agenthost.NewClient(info.Host)
 	if err != nil {
@@ -228,12 +240,12 @@ func (b *boxRoutes) Up(ctx context.Context, info session.BoxInfo) error {
 	b.mu.Lock()
 	var stale []string
 	for box, e := range b.hosts {
-		if box != info.Box && (e.info.Subnet.Overlaps(info.Subnet) || e.info.Agent == info.Agent) {
+		if box != info.Box && (e.place.Subnet.Overlaps(place.Subnet) || e.place.Agent == place.Agent) {
 			stale = append(stale, box)
 		}
 	}
 	for run, p := range b.reviews {
-		if p.Overlaps(info.Subnet) {
+		if p.Overlaps(place.Subnet) {
 			delete(b.reviews, run)
 		}
 	}
@@ -244,11 +256,11 @@ func (b *boxRoutes) Up(ctx context.Context, info session.BoxInfo) error {
 		b.Down(box)
 	}
 	b.mu.Lock()
-	b.hosts[info.Box] = boxEntry{info: info, host: withGateway(client, b.allow), up: time.Now()}
+	b.hosts[info.Box] = boxEntry{info: info, place: place, host: withGateway(client, b.allow), up: time.Now()}
 	l := b.listener
 	b.mu.Unlock()
 	if l != nil {
-		l.Allow(info.Box, info.Engine, info.Agent)
+		l.Allow(info.Box, place.Engine, place.Agent)
 	}
 	if err := b.sendSubnets(ctx); err != nil {
 		b.logger.Warn("boxes", "event", "egress-not-set", "box", info.Box)
@@ -305,6 +317,16 @@ func (b *boxRoutes) Info(box string) (session.BoxInfo, bool) {
 	defer b.mu.Unlock()
 	e, ok := b.hosts[box]
 	return e.info, ok
+}
+
+func (b *boxRoutes) Reach(box string, port int) (string, bool) {
+	b.mu.Lock()
+	e, ok := b.hosts[box]
+	b.mu.Unlock()
+	if !ok || !e.place.Agent.IsValid() {
+		return "", false
+	}
+	return netip.AddrPortFrom(e.place.Agent, uint16(port)).String(), true
 }
 
 func (b *boxRoutes) watch(ctx context.Context) {

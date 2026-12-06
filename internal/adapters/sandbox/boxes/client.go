@@ -193,7 +193,7 @@ func (c *Client) StartBox(ctx context.Context, box string, mode BoxMode) (sessio
 		return session.BoxInfo{}, fmt.Errorf("%w: its answer isn't one the engine reads", session.ErrBoxUnavailable)
 	}
 	info, ok := infoFrom(*a.Box)
-	if !ok || info.Box != box || !info.Agent.IsValid() {
+	if !ok || info.Box != box || info.Place == "" {
 		return session.BoxInfo{}, fmt.Errorf("%w: its answer isn't one the engine reads", session.ErrBoxUnavailable)
 	}
 	return info, nil
@@ -259,22 +259,23 @@ func infoFrom(b boxJSON) (session.BoxInfo, bool) {
 	if err != nil || !subnet.Addr().Is4() || subnet.Bits() != boxBits || subnet.Masked() != subnet {
 		return session.BoxInfo{}, false
 	}
-	addrs := []*netip.Addr{&info.Engine, &info.Agent, &info.Gateway}
+	var addrs [3]netip.Addr
 	for i, s := range []string{b.Engine, b.Agent, b.Gateway} {
 		a, err := netip.ParseAddr(s)
 		if err != nil || !subnet.Contains(a) {
 			return session.BoxInfo{}, false
 		}
-		*addrs[i] = a
+		addrs[i] = a
 	}
-	if info.Engine != engineOf(subnet) || info.Agent != agentOf(subnet) {
+	engine, agent, gateway := addrs[0], addrs[1], addrs[2]
+	if engine != engineOf(subnet) || agent != agentOf(subnet) {
 		return session.BoxInfo{}, false
 	}
 	host, port, err := net.SplitHostPort(b.Host)
-	if err != nil || host != info.Agent.String() || port != agentHostPort {
+	if err != nil || host != agent.String() || port != agentHostPort {
 		return session.BoxInfo{}, false
 	}
-	info.Subnet, info.Host = subnet, b.Host
+	info.Place, info.Host = placeOf(subnet, agent, engine, gateway), b.Host
 	return info, true
 }
 
@@ -302,7 +303,7 @@ func (c *Client) startReviewer(ctx context.Context, run, snapshot string) (sessi
 		return session.BoxInfo{}, fmt.Errorf("%w: its answer isn't one the engine reads", session.ErrBoxUnavailable)
 	}
 	info, ok := infoFrom(*a.Box)
-	if !ok || info.Box != run || !info.Agent.IsValid() {
+	if !ok || info.Box != run || info.Place == "" {
 		return session.BoxInfo{}, fmt.Errorf("%w: its answer isn't one the engine reads", session.ErrBoxUnavailable)
 	}
 	return info, nil
