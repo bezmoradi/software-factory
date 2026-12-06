@@ -174,6 +174,7 @@ type ForgesConfig struct {
 	PRComments func(name string) bool
 	Cards      ForgeCardStore
 	Commits    ChangeReader
+	Live       func() error
 }
 
 type forgeCard struct {

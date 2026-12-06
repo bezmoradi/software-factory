@@ -24,6 +24,7 @@ const (
 
 	lostSuperseded = "superseded"
 	lostExpired    = "expired"
+	lostFenced     = "fenced"
 )
 
 var (
@@ -87,11 +88,12 @@ type Lease struct {
 
 	stop     chan struct{}
 	done     chan struct{}
+	gone     chan struct{}
 	stopOnce sync.Once
 }
 
 func NewLease(records storage.Store, clock LeaseClock, notes LeaseNotes) *Lease {
-	return &Lease{store: records, clock: clock, notes: notes, holder: rand.Text(), stop: make(chan struct{}), done: make(chan struct{})}
+	return &Lease{store: records, clock: clock, notes: notes, holder: rand.Text(), stop: make(chan struct{}), done: make(chan struct{}), gone: make(chan struct{})}
 }
 
 func (l *Lease) Generation() int64 {
@@ -213,6 +215,8 @@ func (l *Lease) keep() {
 		select {
 		case <-l.stop:
 			return
+		case <-l.gone:
+			return
 		case <-l.clock.After(max(min(next.Sub(l.clock.Now()), until.Sub(l.clock.Now())), 0)):
 		}
 		if !l.clock.Now().Before(until) {
@@ -280,11 +284,16 @@ func (l *Lease) ours(item storage.Item) bool {
 	return json.Unmarshal(item.Value, &v) == nil && v.Holder == l.holder && v.Generation == l.generation && v.State == leaseHeld
 }
 
+func (l *Lease) Fenced() {
+	l.lose(lostFenced)
+}
+
 func (l *Lease) lose(why string) {
 	l.mu.Lock()
 	first := l.lost == ""
 	if first {
 		l.lost = why
+		close(l.gone)
 	}
 	l.mu.Unlock()
 	if first {

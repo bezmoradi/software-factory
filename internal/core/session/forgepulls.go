@@ -284,7 +284,10 @@ func (fl *Follows) Ready(ctx context.Context, sid string) error {
 	}
 	request := randomHex(16)
 	fl.auditKind(AuditPRReady, sid, ft.t, ft.repo, number, ByPage, ResultSending, request, "marking pull request #"+strconv.Itoa(number)+" ready for review, as the person asked on the page")
-	draft, err := fl.cfg.API.MarkReady(ctx, ft.repo, ps.NodeID)
+	draft := false
+	if err = f.holding(); err == nil {
+		draft, err = fl.cfg.API.MarkReady(ctx, ft.repo, ps.NodeID)
+	}
 	if err == nil && draft {
 		err = &ForgeError{Message: "GitHub answered, but the pull request is still a draft"}
 	}
@@ -323,6 +326,9 @@ func (f *Forges) afterCreated(sid string, t PushTarget, repo ForgeRepo, v ForgeV
 		word := kindWord(v.Kind)
 		request := randomHex(16)
 		login, err := fl.login(ctx, repo)
+		if err == nil {
+			err = f.holding()
+		}
 		if err == nil {
 			err = fl.cfg.API.AssignTo(ctx, repo, v.Number, login)
 		}

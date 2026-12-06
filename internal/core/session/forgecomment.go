@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -220,8 +221,12 @@ func (f *Forges) postComment(ctx context.Context, c *forgeCard, p PushedFacts) {
 	number := v.Number
 	request := randomHex(16)
 	f.commentAudit(p, v, request, ForgePosting, "commenting on pull request #"+strconv.Itoa(number)+" about commit "+shortSHA(p.Commit))
-	link, err := f.cfg.API.Comment(ctx, repo, number, v.Body)
-	stopped := err != nil && f.cfg.Base.Err() != nil
+	var link ForgeLink
+	err := f.holding()
+	if err == nil {
+		link, err = f.cfg.API.Comment(ctx, repo, number, v.Body)
+	}
+	stopped := err != nil && !errors.Is(err, errNotHolding) && f.cfg.Base.Err() != nil
 	unclear := forgeUnclear(err) || stopped
 	f.mu.Lock()
 	c.view.At = f.cfg.Now()

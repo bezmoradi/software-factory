@@ -61,6 +61,7 @@ type PageConfig struct {
 	Install      InstallConfig
 	Review       ReviewConfig
 	records      state.Base
+	live         func() error
 	workloads    *cloudWorkloads
 }
 
@@ -510,7 +511,7 @@ func pusher(base context.Context, cfg PageConfig, reg *session.Registry, d *sess
 	}
 	pc := session.PushesConfig{
 		Pusher: gitpush.Pusher{Reader: files.Reader{}, Client: client}, Heads: files.Reviews{}, History: files.Reader{}, Changes: files.Reader{},
-		Repos: repos, Audit: state.NewAudit(cfg.records), Targets: d.PushTarget, Doubled: d.Doubled, Held: d.HeldTarget, Level: reg.PushLevel, Show: reg.SetPush, Base: base, Logger: logger,
+		Repos: repos, Audit: state.NewAudit(cfg.records), Targets: d.PushTarget, Doubled: d.Doubled, Held: d.HeldTarget, Level: reg.PushLevel, Show: reg.SetPush, Base: base, Logger: logger, Live: cfg.live,
 		Tell: tellSession(reg), Note: reg.NoteFor("push"), Denials: state.NewDenials(cfg.records), Waiting: state.NewWaiting(cfg.records),
 		TurnBase: reg.TurnBase, Branch: files.Reader{}, Checks: reg.AgentChecks, Offers: session.PageOffers{Info: reg.Session},
 		ReviewerRuns: reg.RunLimits().InUse().ReviewerRuns,
@@ -621,6 +622,9 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) (err 
 	}
 	if cfg.records, err = opened.base(cfg.StateDir); err != nil {
 		return fmt.Errorf("state folder: %w", err)
+	}
+	if lease != nil {
+		cfg.records, cfg.live = lease.fence(cfg.records)
 	}
 	begun, err := startState(cfg, os.Getenv, logger)
 	if err != nil {

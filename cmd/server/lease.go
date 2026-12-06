@@ -77,6 +77,10 @@ func (e *engineLease) lostErr() error {
 	return lostLease(why)
 }
 
+func (e *engineLease) fence(records state.Base) (state.Base, func() error) {
+	return records.Fenced(e.lease.Generation(), e.lease.Fenced), e.lease.Live
+}
+
 func (e *engineLease) release() {
 	if e == nil {
 		return

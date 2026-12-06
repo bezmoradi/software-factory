@@ -37,9 +37,24 @@ type ForgeMatch struct {
 }
 
 var (
-	errNotLogged = &ForgeError{Message: "the engine couldn't write its audit log, so it sent nothing to the git host"}
-	errSettled   = errors.New("settled")
+	errNotLogged  = &ForgeError{Message: "the engine couldn't write its audit log, so it sent nothing to the git host"}
+	errNotHolding = &ForgeError{Message: "this engine no longer holds its lease, so it sent nothing to the git host"}
+	errSettled    = errors.New("settled")
 )
+
+func live(check func() error) error {
+	if check == nil {
+		return nil
+	}
+	return check()
+}
+
+func (f *Forges) holding() error {
+	if live(f.cfg.Live) != nil {
+		return errNotHolding
+	}
+	return nil
+}
 
 func (f *Forges) Close() {
 	f.mu.Lock()
@@ -53,7 +68,7 @@ func ForgeHash(title, body string) string {
 }
 
 func forgeUnclear(err error) bool {
-	if err == nil || errors.Is(err, errNotLogged) {
+	if err == nil || errors.Is(err, errNotLogged) || errors.Is(err, errNotHolding) {
 		return false
 	}
 	fe, ok := errors.AsType[*ForgeError](err)
@@ -70,7 +85,7 @@ func (f *Forges) sending(t PushTarget, v ForgeView) error {
 		f.cfg.Logger.Warn("forge", "event", "audit-not-written")
 		return errNotLogged
 	}
-	return nil
+	return f.holding()
 }
 
 func (f *Forges) expired(c *forgeCard) {

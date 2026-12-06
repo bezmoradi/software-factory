@@ -22,7 +22,7 @@ func forges(base context.Context, cfg PageConfig, reg *session.Registry, d *sess
 	fc := session.ForgesConfig{
 		API: github.API{Client: client, Expiry: reg.Limits().TokenExpiry}, Repos: repos, Targets: d.PushTarget, Doubled: d.Doubled, Held: d.HeldTarget, Show: reg.SetForge, Note: reg.NotesFor("forge"),
 		Audit: state.NewAudit(cfg.records), Base: base, Logger: logger, Version: Version,
-		Cards: state.NewForgeCards(cfg.records), Commits: files.Reader{},
+		Cards: state.NewForgeCards(cfg.records), Commits: files.Reader{}, Live: cfg.live,
 	}
 	if work != nil {
 		fc.PRComments = func(name string) bool { return work.Project(name).PRComment }
