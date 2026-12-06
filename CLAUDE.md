@@ -39,11 +39,13 @@ internal/
     git/keep/  # the engine's copy of each session's commits, and Restore branch
     http/page/  # the API server the page calls: routes, middleware, health probe
     signin/pagekey/  # the page key: issues it, ends it, and answers the Callers port
+    signin/introspection/  # SF_SIGNIN=introspection: asks an RFC 7662 endpoint about each bearer token (docs/signin.md)
     access/{sshsign,sts}/  # the engine's SSH signing and its AWS STS calls for access grants
     access/actions/  # engine-run actions: each run's spec in the actions volume, and the action container's runner and SSH agent
     agenthost/  # agent-host
     egress/  # the egress proxy
     store/sqlite/  # the storage port over a SQLite file: WAL, one writer, 0600 files the engine's user owns
+    store/dynamodb/  # the storage port over DynamoDB when SF_DYNAMODB_TABLE is set, with task-role credentials only
     loggers/slog/  # logging adapter (implements the logger port)
     telemetry/otel/  # OpenTelemetry: off until an OTLP endpoint is set (docs/telemetry.md)
 configs/  # loads .env into the process environment
