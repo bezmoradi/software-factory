@@ -50,7 +50,7 @@ type RunStore interface {
 
 const doubledMessage = "Another session on this engine holds this session's branch, so this one is read-only. Delete it to offer its unpushed commits, or keep working in the other session."
 
-const runsUnreadWhy = "The engine couldn't read its record of sessions (sessions.json) when it started, so it starts no new session: a new one would replace that record and leave every earlier session without it. Fix the file in the engine's state folder and restart the engine."
+const runsUnreadWhy = "The engine couldn't read its record of sessions when it started, so it starts no new session: a new one would replace that record and leave every earlier session without it. Fix or delete the record with the engine's store command and restart the engine."
 
 func (d *Dispatcher) OnRemoved(fn func(sid string)) {
 	d.mu.Lock()

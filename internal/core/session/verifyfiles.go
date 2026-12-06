@@ -93,7 +93,7 @@ func (v *Verifier) collect(ctx context.Context, run string) ([]VerifyAttachment,
 	}
 	cctx, cancel := context.WithTimeout(ctx, verifyCollectFor)
 	defer cancel()
-	body, err := v.cfg.Host.VerifierOut(cctx, run)
+	body, err := v.cfg.Workloads.WorkloadOut(cctx, WorkloadVerification, run)
 	if err != nil {
 		return nil, "The engine couldn't read the run's /out folder: " + cleanReason(errText(err))
 	}

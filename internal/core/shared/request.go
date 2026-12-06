@@ -37,7 +37,7 @@ func WithRequest(ctx context.Context, id string) context.Context {
 	if !ValidRequest(id) {
 		return ctx
 	}
-	return context.WithValue(ctx, requestKey{}, id)
+	return context.WithValue(telemetry().Remember(ctx, id), requestKey{}, id)
 }
 
 func RequestOf(ctx context.Context) string {
@@ -49,11 +49,24 @@ func RequestOf(ctx context.Context) string {
 }
 
 func CarryRequest(to, from context.Context) context.Context {
-	return WithRequest(to, RequestOf(from))
+	return WithRequest(Carry(to, from), RequestOf(from))
 }
 
 func For(ctx context.Context, l Logger) Logger {
-	return Tagged(l, RequestOf(ctx))
+	return Tagged(InContext(ctx, l), RequestOf(ctx))
+}
+
+func InContext(ctx context.Context, l Logger) Logger {
+	if l == nil || ctx == nil {
+		return l
+	}
+	if t, ok := l.(tagged); ok {
+		return tagged{Logger: InContext(ctx, t.Logger), id: t.id}
+	}
+	if c, ok := l.(ContextLogger); ok {
+		return c.InContext(ctx)
+	}
+	return l
 }
 
 func Tagged(l Logger, id string) Logger {

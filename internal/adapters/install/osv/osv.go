@@ -11,9 +11,13 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 const (
@@ -88,13 +92,13 @@ func sameOrigin(req *http.Request, via []*http.Request) error {
 }
 
 func NewClient() *http.Client {
-	return &http.Client{Timeout: lookupFor, CheckRedirect: sameOrigin, Transport: &http.Transport{
+	return &http.Client{Timeout: lookupFor, CheckRedirect: sameOrigin, Transport: traced(&http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
 		DialContext:           (&net.Dialer{Timeout: 15 * time.Second}).DialContext,
 		TLSHandshakeTimeout:   15 * time.Second,
 		ResponseHeaderTimeout: 30 * time.Second,
 		MaxIdleConnsPerHost:   1,
-	}}
+	})}
 }
 
 func call(ctx context.Context, client *http.Client, method, raw string, in, out any) error {
@@ -245,4 +249,24 @@ func heldID(ctx context.Context, client *http.Client, api, id string) (bool, err
 		return false, fmt.Errorf("OSV's answer isn't the JSON this engine reads")
 	}
 	return strings.EqualFold(v.ID, id) || slices.ContainsFunc(v.Aliases, func(a string) bool { return strings.EqualFold(a, id) }), nil
+}
+
+func traced(rt http.RoundTripper) http.RoundTripper {
+	return otelhttp.NewTransport(labeled{base: rt, peer: attribute.String("sf.peer", "osv")})
+}
+
+type labeled struct {
+	base http.RoundTripper
+	peer attribute.KeyValue
+}
+
+func (l labeled) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := l.base.RoundTrip(r)
+	if lab, ok := otelhttp.ClientLabelerFromContext(r.Context()); ok {
+		lab.Add(l.peer)
+		if err == nil {
+			lab.Add(attribute.String("sf.http.status_class", strconv.Itoa(resp.StatusCode/100)+"xx"))
+		}
+	}
+	return resp, err
 }

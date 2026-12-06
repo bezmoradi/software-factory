@@ -8,7 +8,7 @@ import (
 
 func (p engineParts) useLimits(reg *session.Registry, cfg PageConfig, ws *session.Workspace, logger shared.Logger) {
 	limits := reg.Limits()
-	lc := session.LimitsConfig{Store: state.NewCaps(cfg.StateDir), Audit: state.NewAudit(cfg.StateDir), Logger: logger}
+	lc := session.LimitsConfig{Store: state.NewCaps(cfg.records), Audit: state.NewAudit(cfg.records), Logger: logger}
 	if d := p.dispatcher; d != nil {
 		lc.Targets, lc.Doubled, lc.Stop, lc.Halt = d.PushTarget, d.Doubled, d.Stop, d.StopForCap
 		lc.Wake = d.WakeAtReset

@@ -7,16 +7,20 @@ import (
 	"time"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
+	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
-const updateFile = "update.json"
+var updateKey = storage.Key{Part: "settings", Sort: "update"}
 
 type UpdatePrefs struct {
-	Dir string
+	dir string
+	doc doc
 	mu  *sync.Mutex
 }
 
-func NewUpdatePrefs(dir string) UpdatePrefs { return UpdatePrefs{Dir: dir, mu: &sync.Mutex{}} }
+func NewUpdatePrefs(b Base) UpdatePrefs {
+	return UpdatePrefs{dir: b.Dir, doc: doc{store: b.records, key: updateKey}, mu: &sync.Mutex{}}
+}
 
 var _ session.UpdateStore = UpdatePrefs{}
 
@@ -43,22 +47,19 @@ func (u UpdatePrefs) lock() func() {
 
 func (u UpdatePrefs) Load() (session.UpdateSettings, error) {
 	defer u.lock()()
-	data, err := read(u.Dir, updateFile)
-	if err != nil {
+	data, found, err := u.doc.load()
+	if err != nil || !found {
 		return session.UpdateSettings{}, err
-	}
-	if data == nil {
-		return session.UpdateSettings{}, nil
 	}
 	var f updateFileJSON
 	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return session.UpdateSettings{}, errors.New("update.json isn't a record this engine reads")
+		return session.UpdateSettings{}, errors.New("the update settings' record isn't one this engine reads")
 	}
 	var out session.UpdateSettings
 	if f.Later != "" {
 		later, ok := session.ParseReleaseVersion(f.Later)
 		if !ok {
-			return session.UpdateSettings{}, errors.New("update.json names a release this engine can't read")
+			return session.UpdateSettings{}, errors.New("the update settings' record names a release this engine can't read")
 		}
 		out.Later = later
 	}
@@ -72,11 +73,11 @@ func (u UpdatePrefs) Load() (session.UpdateSettings, error) {
 }
 
 func (u UpdatePrefs) Save(s session.UpdateSettings) error {
-	owner := ownerIn(u.Dir)
+	owner := ownerIn(u.dir)
 	defer u.lock()()
 	f := updateFileJSON{Version: 1, Later: s.Later, Owner: owner}
 	if !s.Last.At.IsZero() {
 		f.Last = &updateLastJSON{At: s.Last.At.UTC(), Kind: s.Last.Kind, Release: s.Last.Version}
 	}
-	return write(u.Dir, updateFile, f)
+	return u.doc.save(f)
 }

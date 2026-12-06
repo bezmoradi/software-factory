@@ -29,14 +29,14 @@ func useGrants(base context.Context, cfg PageConfig, allow *session.Allowlist, d
 	}
 	acts := session.ActionsConfig{Base: base}
 	if host, ok := helper.(session.ActionHost); ok && cfg.Actions != "" {
-		acts = session.ActionsConfig{Store: state.NewActions(cfg.StateDir), Host: host, Files: actions.Files{Dir: cfg.Actions}, Net: routes, Base: base}
+		acts = session.ActionsConfig{Store: state.NewActions(cfg.records), Host: host, Files: actions.Files{Dir: cfg.Actions}, Net: routes, Base: base}
 	} else {
 		logger.Info("actions", "event", "off")
 	}
 	g, err := session.NewGrants(session.GrantsConfig{
-		Store: state.NewGrants(cfg.StateDir), Creds: state.NewCredentials(cfg.StateDir), Presets: state.NewPresets(cfg.StateDir), SSH: sshsign.Keys{}, AWS: sts.New(), Allow: allow,
+		Store: state.NewGrants(cfg.records), Creds: state.NewCredentials(cfg.records), Presets: state.NewPresets(cfg.records), SSH: sshsign.Keys{}, AWS: sts.New(), Allow: allow,
 		Session: d.GrantTarget, Targets: d.GrantTargets, InBox: d.BoxSession, Host: routes.handoverHost, Projects: projectNames(repos), HostTokens: repos.HostTokens, Stack: routes.ownNetworks, GitAddress: routes.known.GitHost, Apply: routes.syncGrants,
-		Show: reg.SetAccess, Note: reg.NotesFor("access"), Tell: tellSession(reg), Idle: func(sid string) bool { return reg.TurnSince(sid).IsZero() }, Actions: acts, Audit: state.NewAudit(cfg.StateDir), Logger: logger,
+		Show: reg.SetAccess, Note: reg.NotesFor("access"), Tell: tellSession(reg), Idle: func(sid string) bool { return reg.TurnSince(sid).IsZero() }, Actions: acts, Audit: state.NewAudit(cfg.records), Logger: logger,
 	})
 	if err != nil {
 		return nil, err
@@ -62,14 +62,14 @@ func (b *boxRoutes) grantLists() map[netip.Prefix]session.EgressList {
 		return out
 	}
 	b.mu.Lock()
-	entries := make([]session.BoxInfo, 0, len(b.hosts))
+	entries := make([]boxEntry, 0, len(b.hosts))
 	for _, e := range b.hosts {
-		entries = append(entries, e.info)
+		entries = append(entries, e)
 	}
 	b.mu.Unlock()
-	for _, info := range entries {
-		if l := g.ForBox(info.Box); len(l.Allow) > 0 || len(l.Ports) > 0 {
-			out[info.Subnet] = l
+	for _, e := range entries {
+		if l := g.ForBox(e.info.Box); len(l.Allow) > 0 || len(l.Ports) > 0 {
+			out[e.place.Subnet] = l
 		}
 	}
 	return out
@@ -99,7 +99,7 @@ func (b *boxRoutes) GrantsAt(subnet netip.Prefix) session.EgressList {
 	b.mu.Lock()
 	box := ""
 	for _, e := range b.hosts {
-		if e.info.Subnet == subnet {
+		if e.place.Subnet == subnet {
 			box = e.info.Box
 		}
 	}
@@ -132,7 +132,7 @@ func (b *boxRoutes) readRefusals(ctx context.Context) {
 	b.mu.Lock()
 	up := map[netip.Prefix]boxEntry{}
 	for _, e := range b.hosts {
-		up[e.info.Subnet] = e
+		up[e.place.Subnet] = e
 	}
 	b.mu.Unlock()
 	if g == nil || b.control == nil || len(up) == 0 {

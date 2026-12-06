@@ -460,14 +460,14 @@ func (a *Allowlist) EgressView() (EgressView, error) {
 		}
 	}
 	if broken {
-		return v, conflict("state", "The engine couldn't read egress.json, so it uses the starting list from SF_ALLOW and SF_EXTRA_ALLOW and saves no change. Move the file out of the engine's state folder to start again.")
+		return v, conflict("state", "The engine couldn't read its record of the allowlist, so it uses the starting list from SF_ALLOW and SF_EXTRA_ALLOW and saves no change. Delete the record with the engine's store command to start again.")
 	}
 	return v, nil
 }
 
 func (a *Allowlist) change(ctx context.Context, what, words string, edit func(*EgressSettings) error) error {
 	if a.broken {
-		return conflict("state", "The engine couldn't read egress.json, so it saves no change to the allowlist.")
+		return conflict("state", "The engine couldn't read its record of the allowlist, so it saves no change to it.")
 	}
 	a.mu.Lock()
 	s := a.current()
@@ -619,7 +619,7 @@ func (a *Allowlist) gatewayMayChange(ctx context.Context, next Gateway) error {
 	broken, was, keys := a.broken, a.current().Gateway, a.keys
 	a.mu.Unlock()
 	if broken {
-		return conflict("state", "The engine couldn't read egress.json, so it saves no change to the allowlist.")
+		return conflict("state", "The engine couldn't read its record of the allowlist, so it saves no change to it.")
 	}
 	if keys == nil {
 		return conflict("gateway", "This engine can't remove a key saved for Claude Code, so it doesn't change the gateway.")

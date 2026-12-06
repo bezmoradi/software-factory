@@ -15,6 +15,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 const (
@@ -49,7 +53,7 @@ func NewDocker(socket string) *Docker {
 		return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", socket)
 	}
 	return &Docker{
-		client: &http.Client{Timeout: dockerCallFor, Transport: &http.Transport{Proxy: nil, DialContext: dial, MaxIdleConns: 4, IdleConnTimeout: 30 * time.Second, MaxResponseHeaderBytes: 64 << 10}},
+		client: &http.Client{Timeout: dockerCallFor, Transport: tracedDocker(&http.Transport{Proxy: nil, DialContext: dial, MaxIdleConns: 4, IdleConnTimeout: 30 * time.Second, MaxResponseHeaderBytes: 64 << 10})},
 		stream: &http.Client{Transport: &http.Transport{Proxy: nil, DialContext: dial, DisableKeepAlives: true, MaxResponseHeaderBytes: 64 << 10}},
 	}
 }
@@ -282,4 +286,26 @@ func (d *Docker) logTailOf(ctx context.Context, id string, keep int, limit int64
 		out = out[len(out)-keep:]
 	}
 	return out, cut, nil
+}
+
+func tracedDocker(rt http.RoundTripper) http.RoundTripper {
+	return otelhttp.NewTransport(labeled{base: rt, peer: attribute.String("sf.peer", "docker")},
+		otelhttp.WithFilter(func(r *http.Request) bool { return trace.SpanContextFromContext(r.Context()).IsValid() }),
+	)
+}
+
+type labeled struct {
+	base http.RoundTripper
+	peer attribute.KeyValue
+}
+
+func (l labeled) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := l.base.RoundTrip(r)
+	if lab, ok := otelhttp.ClientLabelerFromContext(r.Context()); ok {
+		lab.Add(l.peer)
+		if err == nil {
+			lab.Add(attribute.String("sf.http.status_class", strconv.Itoa(resp.StatusCode/100)+"xx"))
+		}
+	}
+	return resp, err
 }

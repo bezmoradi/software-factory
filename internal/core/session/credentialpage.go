@@ -54,7 +54,7 @@ type CredentialsPage interface {
 var _ CredentialsPage = (*Grants)(nil)
 
 func credentialsUnread() error {
-	return conflict("credentials", "The engine couldn't read its credentials file, so it saves, deletes and hands over no credential. Move the file out of the engine's state folder and restart the engine.")
+	return conflict("credentials", "The engine couldn't read its saved credentials, so it saves, deletes and hands over no credential. Fix or delete the record with the engine's store command and restart the engine.")
 }
 
 func (g *Grants) CredentialsView() (CredentialsView, error) {

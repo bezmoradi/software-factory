@@ -49,12 +49,16 @@ type Proxy struct {
 	logs     *logGate
 	grants   *Grants
 	tried    *SubnetSeen
+	passes   *Passes
+	passMode bool
 }
 
 type tunnel struct {
 	host   string
 	port   string
 	subnet string
+	who    passCaller
+	passed bool
 	cancel context.CancelCauseFunc
 }
 
@@ -81,6 +85,16 @@ func (p *Proxy) WithGrants(g *Grants, tried *SubnetSeen) *Proxy {
 	return p
 }
 
+func (p *Proxy) WithPasses(passes *Passes) *Proxy {
+	p.passes = passes
+	return p
+}
+
+func (p *Proxy) RequirePasses() *Proxy {
+	p.passMode = true
+	return p
+}
+
 func (p *Proxy) check(policy Policy, subnet, host string) string {
 	if p.grants.only(subnet) {
 		policy = Policy{deny: policy.deny}
@@ -104,6 +118,8 @@ func (p *Proxy) sweep(ctx context.Context) {
 			p.mu.Lock()
 			for tn := range p.tunnels {
 				switch {
+				case tn.passed && !p.passes.holds(tn.who):
+					tn.cancel(errRevoked)
 				case tn.port != "":
 					if !p.grants.allowsPort(tn.subnet, tn.port) {
 						tn.cancel(errRevoked)
@@ -117,9 +133,10 @@ func (p *Proxy) sweep(ctx context.Context) {
 	}
 }
 
-func (p *Proxy) track(ctx context.Context, host, port, subnet string) (context.Context, func()) {
+func (p *Proxy) track(ctx context.Context, host, port string, conn net.Conn) (context.Context, func()) {
 	tctx, cancel := context.WithCancelCause(ctx)
-	tn := &tunnel{host: host, port: port, subnet: subnet, cancel: cancel}
+	who, passed := passedBy(conn)
+	tn := &tunnel{host: host, port: port, subnet: subnetOf(conn), who: who, passed: passed, cancel: cancel}
 	p.mu.Lock()
 	p.tunnels[tn] = struct{}{}
 	p.mu.Unlock()
@@ -159,6 +176,8 @@ func (p *Proxy) Serve(ctx context.Context, ln net.Listener) error {
 		default:
 			subnet := subnetOf(conn)
 			_ = conn.Close()
+			_, end := shared.Begin(ctx, shared.OpEgressDecision, p.marks.Side)
+			end(ReasonLimit)
 			p.refused(subnet, ReasonLimit, "")
 		}
 	}
@@ -168,30 +187,47 @@ func (p *Proxy) handle(ctx context.Context, conn net.Conn) {
 	defer func() { _ = conn.Close() }()
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
+	decide := p.decision(ctx)
+	defer decide(decisionUnfinished)
 	_ = conn.SetDeadline(time.Now().Add(p.limits.Header))
 	reader := bufio.NewReader(io.LimitReader(conn, maxHeaderBytes))
 	req, err := http.ReadRequest(reader)
 	if err != nil {
+		decide(ReasonBadRequest)
 		p.refuse(conn, http.StatusBadRequest, ReasonBadRequest, "")
 		return
 	}
 	mark := markOf(req)
 	tag := p.marks.requestTag(req, mark)
 	marks := p.marks.from(subnetOf(conn))
+	if given := req.Header.Values(ProxyAuthHeader); p.passes != nil && (len(given) > 0 || p.passMode) {
+		who, ok := p.passes.caller(subnetOf(conn), given, p.passMode)
+		if !ok {
+			decide(ReasonSessionPass)
+			requested, _, _ := net.SplitHostPort(req.RequestURI)
+			marks.note(mark, requestedTarget(req.RequestURI), "", ReasonSessionPass)
+			p.refuse(conn, http.StatusProxyAuthRequired, ReasonSessionPass, logged(requested), tag...)
+			return
+		}
+		conn = &callerConn{Conn: conn, who: who}
+		marks = p.marks.from(who.key)
+	}
 	if req.Method != http.MethodConnect {
 		marks.note(mark, requestedTarget(req.RequestURI), "", ReasonMethod)
 		if req.URL != nil {
 			p.marks.saw(logged(req.URL.Hostname()), ReasonMethod)
 		}
+		decide(ReasonMethod)
 		p.refuse(conn, http.StatusForbidden, ReasonMethod, "", tag...)
 		return
 	}
 	if target, host, ok := p.portGrant(req.RequestURI, subnetOf(conn)); ok {
-		p.forward(ctx, conn, reader, stop, target, host, subnetOf(conn), mark, marks, tag)
+		p.forward(ctx, conn, reader, stop, decide, target, host, subnetOf(conn), mark, marks, tag)
 		return
 	}
 	host, reason := p.target(req.RequestURI, subnetOf(conn))
 	if reason != "" {
+		decide(reason)
 		requested, _, _ := net.SplitHostPort(req.RequestURI)
 		marks.note(mark, requestedTarget(req.RequestURI), "", reason)
 		p.refuse(conn, http.StatusForbidden, reason, logged(requested), tag...)
@@ -200,6 +236,7 @@ func (p *Proxy) handle(ctx context.Context, conn net.Conn) {
 	target := net.JoinHostPort(host, "443")
 	upstream, status, reason := p.connect(ctx, host)
 	if reason != "" {
+		decide(reason)
 		marks.note(mark, target, "", reason)
 		p.refuse(conn, status, reason, host, tag...)
 		return
@@ -212,11 +249,13 @@ func (p *Proxy) handle(ctx context.Context, conn net.Conn) {
 	pending := bytes.NewReader(early)
 	hello, name, err := readClientHello(io.MultiReader(pending, conn))
 	if err != nil {
+		decide(helloReason(err))
 		marks.note(mark, target, "", helloReason(err))
 		p.refused(subnetOf(conn), helloReason(err), host, tag...)
 		return
 	}
 	if normalize(name) != host {
+		decide(ReasonSNIMismatch)
 		marks.note(mark, target, logged(name), ReasonSNIMismatch)
 		p.marks.saw(logged(name), ReasonSNIMismatch)
 		p.logRefused(subnetOf(conn), ReasonSNIMismatch, host, append([]any{"sni", logged(name)}, tag...)...)
@@ -230,8 +269,9 @@ func (p *Proxy) handle(ctx context.Context, conn net.Conn) {
 	if !stop() {
 		return
 	}
+	decide(decisionAllowed)
 	p.logger.Info("egress", append([]any{"event", "allowed", "host", host}, tag...)...)
-	tctx, done := p.track(ctx, host, "", subnetOf(conn))
+	tctx, done := p.track(ctx, host, "", conn)
 	defer done()
 	end := relay(tctx, conn, upstream, p.limits)
 	p.logger.Info("egress", append([]any{"event", "closed", "reason", end}, tag...)...)
@@ -253,9 +293,10 @@ func (p *Proxy) portGrant(authority, subnet string) (string, string, bool) {
 	return target, host, true
 }
 
-func (p *Proxy) forward(ctx context.Context, conn net.Conn, reader *bufio.Reader, stop func() bool, target, host, subnet, mark string, marks Marks, tag []any) {
+func (p *Proxy) forward(ctx context.Context, conn net.Conn, reader *bufio.Reader, stop func() bool, decide func(string), target, host, subnet, mark string, marks Marks, tag []any) {
 	upstream, status, reason := p.dialPort(ctx, subnet, target)
 	if reason != "" {
+		decide(reason)
 		marks.note(mark, target, "", reason)
 		p.refuse(conn, status, reason, logged(host), tag...)
 		return
@@ -273,8 +314,9 @@ func (p *Proxy) forward(ctx context.Context, conn net.Conn, reader *bufio.Reader
 	if !stop() {
 		return
 	}
+	decide(decisionAllowed)
 	p.logger.Info("egress", append([]any{"event", "allowed", "host", logged(host), "target", target}, tag...)...)
-	tctx, done := p.track(ctx, host, target, subnetOf(conn))
+	tctx, done := p.track(ctx, host, target, conn)
 	defer done()
 	end := relay(tctx, conn, upstream, p.limits)
 	p.logger.Info("egress", append([]any{"event", "closed", "reason", end}, tag...)...)
@@ -380,6 +422,22 @@ func helloReason(err error) string {
 		return ReasonNoSNI
 	default:
 		return ReasonNotTLS
+	}
+}
+
+const (
+	decisionAllowed    = "allowed"
+	decisionUnfinished = "unfinished"
+)
+
+func (p *Proxy) decision(ctx context.Context) func(string) {
+	_, end := shared.Begin(ctx, shared.OpEgressDecision, p.marks.Side)
+	decided := false
+	return func(outcome string) {
+		if !decided {
+			decided = true
+			end(outcome)
+		}
 	}
 }
 

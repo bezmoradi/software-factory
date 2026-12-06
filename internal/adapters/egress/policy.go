@@ -29,6 +29,7 @@ const (
 	ReasonECH            = "ech"
 	ReasonNotTLS         = "not_tls"
 	ReasonOwnNetwork     = "own_network"
+	ReasonSessionPass    = "session_pass"
 )
 
 var gitHosts = []string{"github.com", "githubusercontent.com", "githubcopilot.com", "ghe.com", "gitlab.com", "bitbucket.org"}

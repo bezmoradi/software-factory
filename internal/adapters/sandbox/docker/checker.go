@@ -47,6 +47,7 @@ type Config struct {
 	Repos    func() []string
 	Lists    Lists
 	Grants   GrantLists
+	Place    PlaceNet
 	Fixed    []string
 	Resolver Resolver
 	Client   *http.Client
@@ -61,6 +62,8 @@ type GrantLists interface {
 	GrantsAt(subnet netip.Prefix) session.EgressList
 	ResendGrants(ctx context.Context) error
 }
+
+type PlaceNet func(place string) (subnet netip.Prefix, gateway netip.Addr, ok bool)
 
 type Checker struct {
 	cfg Config
@@ -118,32 +121,45 @@ func (c *Checker) Check(ctx context.Context) level.Observation {
 	return level.Observation{By: level.Engine, Event: level.CheckPassed}
 }
 
+func (c *Checker) placeNet(place string) (netip.Prefix, netip.Addr) {
+	if c.cfg.Place == nil || place == "" {
+		return netip.Prefix{}, netip.Addr{}
+	}
+	subnet, gateway, ok := c.cfg.Place(place)
+	if !ok {
+		return netip.Prefix{}, netip.Addr{}
+	}
+	return subnet, gateway
+}
+
 func (c *Checker) CheckBox(ctx context.Context, b session.BoxProbe) level.Observation {
-	if b.Host == nil || b.Dir == "" || !b.Subnet.IsValid() || !b.Gateway.IsValid() {
+	subnet, gateway := c.placeNet(b.Place)
+	if b.Host == nil || b.Dir == "" || !subnet.IsValid() || !gateway.IsValid() {
 		return observation(level.CheckNotRun, []string{"the engine has no route to the session's container, so the probe couldn't run in it"})
 	}
 	return c.probed(ctx, b)
 }
 
 func (c *Checker) probed(ctx context.Context, b session.BoxProbe) level.Observation {
+	subnet, gateway := c.placeNet(b.Place)
 	var failed []string
 	parts, want, st := c.status(ctx)
 	failed = append(failed, parts...)
 	repos := c.repoHosts()
 	failed = append(failed, Uncovered(want.Allow, c.cfg.Deny, repos)...)
 	if len(parts) == 0 {
-		failed = append(failed, c.grantParts(ctx, b.Subnet, st, repos)...)
+		failed = append(failed, c.grantParts(ctx, subnet, st, repos)...)
 	}
 	cfg := c.probeConfig(ctx, repos, lasting(want))
 	cfg.Marker = newMarker()
 	cfg.Request = shared.RequestOf(ctx)
-	if b.Gateway.IsValid() {
-		cfg.Gateway = b.Gateway.String()
+	if gateway.IsValid() {
+		cfg.Gateway = gateway.String()
 	}
 	results, notRun := c.probe(ctx, b, cfg)
 	failed = append(failed, results...)
 	if len(failed) == 0 && notRun == "" {
-		failed = append(failed, c.confirm(ctx, cfg, b.Subnet)...)
+		failed = append(failed, c.confirm(ctx, cfg, subnet)...)
 	}
 	switch {
 	case len(failed) > 0:

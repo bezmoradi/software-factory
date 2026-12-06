@@ -8,11 +8,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
 	"github.com/bezmoradi/software-factory/internal/core/shared"
@@ -76,7 +82,7 @@ func NewClientFor(address string, longest time.Duration) (*Client, error) {
 		DisableCompression:     true,
 		MaxResponseHeaderBytes: maxHeaders,
 	}
-	return &Client{address: address, dialer: dialer, http: &http.Client{Transport: transport, Timeout: longest + clientSlack}}, nil
+	return &Client{address: address, dialer: dialer, http: &http.Client{Transport: traced(transport), Timeout: longest + clientSlack}}, nil
 }
 
 func (c *Client) WithKey(key string) *Client {
@@ -89,6 +95,13 @@ func (c *Client) GiveKey(ctx context.Context) error {
 		return &session.HostError{Code: "key", Message: "the engine has no key to give this agent-host"}
 	}
 	return c.call(ctx, http.MethodPost, KeyRoute, nil, nil)
+}
+
+func (c *Client) GiveBoxPass(ctx context.Context, pass string) error {
+	if !session.ValidBoxPass(pass) {
+		return &session.HostError{Code: "pass", Message: "the engine has no well-formed pass to give this agent-host"}
+	}
+	return c.callWith(ctx, http.MethodPost, BoxPassRoute, nil, nil, http.Header{BoxPassHeader: {pass}})
 }
 
 func hostError(status int, body []byte) error {
@@ -109,6 +122,10 @@ func clipText(s string, n int) string {
 }
 
 func (c *Client) call(ctx context.Context, method, path string, in, out any) error {
+	return c.callWith(ctx, method, path, in, out, nil)
+}
+
+func (c *Client) callWith(ctx context.Context, method, path string, in, out any, extra http.Header) error {
 	var body io.Reader
 	if in != nil {
 		data, err := json.Marshal(in)
@@ -130,6 +147,7 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 	if id := shared.RequestOf(ctx); id != "" {
 		req.Header.Set(shared.RequestHeader, id)
 	}
+	maps.Copy(req.Header, extra)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return err
@@ -368,4 +386,26 @@ func (c *Client) Exited(ctx context.Context, id string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+func traced(rt http.RoundTripper) http.RoundTripper {
+	return otelhttp.NewTransport(labeled{base: rt, peer: attribute.String("sf.peer", "agent-host")},
+		otelhttp.WithFilter(func(r *http.Request) bool { return trace.SpanContextFromContext(r.Context()).IsValid() }),
+	)
+}
+
+type labeled struct {
+	base http.RoundTripper
+	peer attribute.KeyValue
+}
+
+func (l labeled) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := l.base.RoundTrip(r)
+	if lab, ok := otelhttp.ClientLabelerFromContext(r.Context()); ok {
+		lab.Add(l.peer)
+		if err == nil {
+			lab.Add(attribute.String("sf.http.status_class", strconv.Itoa(resp.StatusCode/100)+"xx"))
+		}
+	}
+	return resp, err
 }

@@ -8,11 +8,14 @@ import (
 	"regexp"
 	"sync"
 	"time"
+
+	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
-const personFile = "person.json"
-
-var personID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+var (
+	personID  = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	personKey = storage.Key{Part: "meta", Sort: "person"}
+)
 
 type personJSON struct {
 	Version int       `json:"version"`
@@ -26,56 +29,42 @@ var (
 	local    string
 )
 
-func LocalPerson(dir string) (string, error) {
+func LocalPerson(b Base) (string, error) {
 	personMu.Lock()
 	defer personMu.Unlock()
-	if id, ok := persons[dir]; ok {
+	if id, ok := persons[b.Dir]; ok {
 		return id, nil
 	}
-	id, err := loadPerson(dir)
+	d := doc{store: b.records, key: personKey}
+	id, err := loadPerson(d)
 	if err != nil {
 		return "", err
 	}
 	if id == "" {
-		b := make([]byte, 16)
-		if _, err := rand.Read(b); err != nil {
+		raw := make([]byte, 16)
+		if _, err := rand.Read(raw); err != nil {
 			return "", errors.New("the engine couldn't make the local person's id")
 		}
-		id = hex.EncodeToString(b)
-		if err := write(dir, personFile, personJSON{Version: 1, ID: id, Made: time.Now().UTC()}); err != nil {
-			return "", errors.New("person.json couldn't be written")
+		id = hex.EncodeToString(raw)
+		if err := d.save(personJSON{Version: 1, ID: id, Made: time.Now().UTC()}); err != nil {
+			return "", errors.New("the local person's id couldn't be saved")
 		}
 	}
-	persons[dir] = id
+	persons[b.Dir] = id
 	if local == "" {
 		local = id
 	}
 	return id, nil
 }
 
-func adoptPerson(dir string) (string, string) {
-	id, err := loadPerson(dir)
-	if err != nil || id == "" {
-		return "", ""
-	}
-	personMu.Lock()
-	defer personMu.Unlock()
-	old := persons[dir]
-	persons[dir] = id
-	if local == "" || local == old {
-		local = id
-	}
-	return old, id
-}
-
-func loadPerson(dir string) (string, error) {
-	data, err := read(dir, personFile)
-	if err != nil || data == nil {
+func loadPerson(d doc) (string, error) {
+	data, found, err := d.load()
+	if err != nil || !found {
 		return "", err
 	}
 	var f personJSON
 	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 || !personID.MatchString(f.ID) {
-		return "", errors.New("person.json isn't a local person this engine reads")
+		return "", errors.New("the local person's record isn't one this engine reads")
 	}
 	return f.ID, nil
 }

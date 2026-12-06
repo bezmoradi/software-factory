@@ -67,7 +67,7 @@ func listenSocket(path, what string, conns int) (net.Listener, error) {
 	return netutil.LimitListener(ln, conns), nil
 }
 
-func Relay(engine string, logger shared.Logger) (http.Handler, error) {
+func Relay(engine string, logger shared.Logger, pass *BoxPass) (http.Handler, error) {
 	if _, _, err := net.SplitHostPort(engine); err != nil {
 		return nil, fmt.Errorf("agent-host: the engine's agent address must be host:port, got %q", engine)
 	}
@@ -91,6 +91,7 @@ func Relay(engine string, logger shared.Logger) (http.Handler, error) {
 			pr.Out.URL.RawPath = pr.In.URL.RawPath
 			pr.Out.URL.RawQuery = pr.In.URL.RawQuery
 			pr.Out.Host = pr.In.Host
+			pass.put(pr.Out.Header)
 		},
 		Transport: transport,
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {

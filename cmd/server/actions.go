@@ -34,7 +34,7 @@ func (b *boxRoutes) OpenAction(ctx context.Context, run string, subnet netip.Pre
 	}
 	b.mu.Lock()
 	for _, e := range b.hosts {
-		if e.info.Subnet.Overlaps(subnet) {
+		if e.place.Subnet.Overlaps(subnet) {
 			b.mu.Unlock()
 			return errors.New("the action container's network overlaps a session container's")
 		}

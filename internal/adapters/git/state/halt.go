@@ -7,16 +7,20 @@ import (
 	"sync"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
+	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
-const haltFile = "halt.json"
+var haltKey = storage.Key{Part: "settings", Sort: "halt"}
 
 type Halt struct {
-	Dir string
+	dir string
+	doc doc
 	mu  *sync.Mutex
 }
 
-func NewHalt(dir string) Halt { return Halt{Dir: dir, mu: &sync.Mutex{}} }
+func NewHalt(b Base) Halt {
+	return Halt{dir: b.Dir, doc: doc{store: b.records, key: haltKey}, mu: &sync.Mutex{}}
+}
 
 var _ session.HaltStore = Halt{}
 
@@ -30,13 +34,13 @@ type haltJSON struct {
 func (h Halt) Load() (session.HaltState, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	data, err := read(h.Dir, haltFile)
-	if err != nil || data == nil {
+	data, found, err := h.doc.load()
+	if err != nil || !found {
 		return session.HaltState{}, err
 	}
 	var f haltJSON
 	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return session.HaltState{}, errors.New("halt.json isn't a record of away mode this engine reads")
+		return session.HaltState{}, errors.New("the record of away mode isn't one this engine reads")
 	}
 	out := session.HaltState{AwayAll: f.AwayAll}
 	seen := map[string]bool{}
@@ -51,7 +55,7 @@ func (h Halt) Load() (session.HaltState, error) {
 }
 
 func (h Halt) Save(s session.HaltState) error {
-	owner := ownerIn(h.Dir)
+	owner := ownerIn(h.dir)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	f := haltJSON{Owner: owner, Version: 1, AwayAll: s.AwayAll, Away: []string{}}
@@ -61,5 +65,5 @@ func (h Halt) Save(s session.HaltState) error {
 		}
 	}
 	sort.Strings(f.Away)
-	return write(h.Dir, haltFile, f)
+	return h.doc.save(f)
 }

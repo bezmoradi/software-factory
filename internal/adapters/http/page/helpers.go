@@ -47,7 +47,7 @@ func (s *Server) helperCopy(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), helperFor)
 	defer cancel()
-	path, err := s.work.AddHelper(ctx, sid, ConnBox(r.Context()), name)
+	path, err := s.work.AddHelper(ctx, sid, callerBoxOf(r.Context()), name)
 	if err != nil {
 		s.agentError(w, r, err)
 		return
@@ -63,7 +63,7 @@ func (s *Server) helperRemove(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), helperFor)
 	defer cancel()
-	if err := s.work.RemoveHelper(ctx, sid, ConnBox(r.Context()), path); err != nil {
+	if err := s.work.RemoveHelper(ctx, sid, callerBoxOf(r.Context()), path); err != nil {
 		s.agentError(w, r, err)
 		return
 	}

@@ -15,6 +15,9 @@ import (
 	"strconv"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/attribute"
+
 	"github.com/bezmoradi/software-factory/internal/core/session"
 )
 
@@ -48,14 +51,14 @@ func sameOrigin(req *http.Request, via []*http.Request) error {
 }
 
 func NewClient() *http.Client {
-	return Harden(&http.Client{Transport: &http.Transport{
+	return Harden(&http.Client{Transport: traced(&http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
 		DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
 		TLSHandshakeTimeout:   5 * time.Second,
 		ResponseHeaderTimeout: 10 * time.Second,
 		MaxIdleConnsPerHost:   1,
 		IdleConnTimeout:       30 * time.Second,
-	}})
+	})})
 }
 
 func Harden(c *http.Client) *http.Client {
@@ -164,4 +167,24 @@ func (s Source) Release(ctx context.Context, tag string) (session.ReleaseNotes, 
 		return session.ReleaseNotes{}, err
 	}
 	return session.ReleaseNotes{Found: true, Tag: r.TagName, Draft: r.Draft, PreRelease: r.PreRelease}, nil
+}
+
+func traced(rt http.RoundTripper) http.RoundTripper {
+	return otelhttp.NewTransport(labeled{base: rt, peer: attribute.String("sf.peer", "releases")})
+}
+
+type labeled struct {
+	base http.RoundTripper
+	peer attribute.KeyValue
+}
+
+func (l labeled) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := l.base.RoundTrip(r)
+	if lab, ok := otelhttp.ClientLabelerFromContext(r.Context()); ok {
+		lab.Add(l.peer)
+		if err == nil {
+			lab.Add(attribute.String("sf.http.status_class", strconv.Itoa(resp.StatusCode/100)+"xx"))
+		}
+	}
+	return resp, err
 }

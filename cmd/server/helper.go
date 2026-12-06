@@ -17,6 +17,7 @@ import (
 	"github.com/bezmoradi/software-factory/internal/adapters/egress"
 	"github.com/bezmoradi/software-factory/internal/adapters/sandbox/boxes"
 	"github.com/bezmoradi/software-factory/internal/adapters/sandbox/docker"
+	"github.com/bezmoradi/software-factory/internal/adapters/telemetry/otel"
 	"github.com/bezmoradi/software-factory/internal/core/session"
 	"github.com/bezmoradi/software-factory/internal/core/shared"
 )
@@ -67,7 +68,7 @@ func helperKeyFile(v string) (string, error) {
 	return filepath.Clean(v), nil
 }
 
-func ServeHelper(ctx context.Context, args []string, logger shared.Logger) error {
+func ServeHelper(ctx context.Context, args []string, logger shared.Logger, tel *otel.Telemetry) error {
 	cfg, err := ParseHelperConfig(args, os.Getenv)
 	if err != nil {
 		return err
@@ -93,7 +94,8 @@ func ServeHelper(ctx context.Context, args []string, logger shared.Logger) error
 		return fmt.Errorf("box-helper: listen: %w", err)
 	}
 	srv := &http.Server{
-		Handler:           boxes.Handler(boxes.ServerConfig{Boxes: helper, Reviewers: helper, Verifiers: helper, Actions: helper, KeyFile: cfg.KeyFile, Base: ctx, Logger: logger, About: helper.About}),
+		Handler: tel.Handler(boxes.Handler(boxes.ServerConfig{Boxes: helper, Reviewers: helper, Verifiers: helper, Actions: helper, KeyFile: cfg.KeyFile, Base: ctx, Logger: logger, About: helper.About}),
+			otel.Server{Listener: "box-helper", Route: boxes.RouteOf, Skip: boxes.Health, Extract: true}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      4 * time.Minute,

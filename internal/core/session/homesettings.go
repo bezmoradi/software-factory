@@ -606,7 +606,7 @@ func (h *HomeSettings) Read(ctx context.Context, box string, reader HomeReader) 
 		return out
 	case loadErr != nil:
 		h.warn("home-settings-unread")
-		out.Problem = "The engine couldn't read its record of the agents' user settings (agent-settings.json in its state folder), so it can't tell whether they changed."
+		out.Problem = "The engine couldn't read its record of the agents' user settings, so it can't tell whether they changed."
 		return out
 	}
 	out.Entries, out.listed = entries, true

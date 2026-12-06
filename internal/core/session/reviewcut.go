@@ -17,7 +17,7 @@ func (l ReviewsLost) Item() string {
 	const holds = "; it can't tell which commits they held, so it holds every push that needs a review, and only the person's Allow with a reason pushes one"
 	switch {
 	case l.Unknown:
-		return of + "the engine couldn't read whether its review records (reviews.json) dropped such a block" + holds
+		return of + "the engine couldn't read whether its review records dropped such a block" + holds
 	case l.Blocks <= 0:
 		return ""
 	}
@@ -25,7 +25,7 @@ func (l ReviewsLost) Item() string {
 	if l.Blocks > 1 {
 		n = strconv.Itoa(l.Blocks) + " of them"
 	}
-	return of + "the engine's review records (reviews.json) reached the 4 MiB it reads with nothing left to drop but such blocks, so it dropped " + n + ", the first on " + l.Since.UTC().Format(time.DateOnly) + holds
+	return of + "the engine's review records reached the 4 MiB it reads with nothing left to drop but such blocks, so it dropped " + n + ", the first on " + l.Since.UTC().Format(time.DateOnly) + holds
 }
 
 func CutReviews(list []ReviewEntry, fits func([]ReviewEntry) bool) ([]ReviewEntry, int) {

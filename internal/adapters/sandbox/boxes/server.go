@@ -65,7 +65,7 @@ var _ BoxMaker = (*Helper)(nil)
 type ServerConfig struct {
 	Boxes     BoxMaker
 	Reviewers ReviewerMaker
-	Verifiers session.VerifierHost
+	Verifiers VerifierMaker
 	Actions   session.ActionHost
 	KeyFile   string
 	Base      context.Context
@@ -120,6 +120,17 @@ func Handler(cfg ServerConfig) http.Handler {
 
 type routed struct {
 	name, id, snapshot string
+}
+
+func RouteOf(r *http.Request) string {
+	if rt, ok := route(r.URL.Path); ok && r.URL.RawPath == "" {
+		return rt.name
+	}
+	return "other"
+}
+
+func Health(r *http.Request) bool {
+	return r.URL.Path == "/healthz"
 }
 
 func route(path string) (routed, bool) {
@@ -251,7 +262,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, r, refusal)
 		return
 	}
-	base := s.cfg.Base
+	base := shared.Carry(s.cfg.Base, r.Context())
 	if ids := r.Header.Values(shared.RequestHeader); len(ids) == 1 {
 		base = shared.WithRequest(base, ids[0])
 	}
@@ -401,17 +412,8 @@ func clip(s string) string {
 
 func boxOf(b session.BoxInfo) boxJSON {
 	out := boxJSON{Box: b.Box, State: b.State, Recipe: b.Recipe, Host: b.Host, Facts: b.Facts}
-	if b.Engine.IsValid() {
-		out.Engine = b.Engine.String()
-	}
-	if b.Agent.IsValid() {
-		out.Agent = b.Agent.String()
-	}
-	if b.Gateway.IsValid() {
-		out.Gateway = b.Gateway.String()
-	}
-	if b.Subnet.IsValid() {
-		out.Subnet = b.Subnet.String()
+	if p, ok := ParsePlace(b.Place); ok {
+		out.Engine, out.Agent, out.Gateway, out.Subnet = p.Engine.String(), p.Agent.String(), p.Gateway.String(), p.Subnet.String()
 	}
 	if out.Facts == nil {
 		out.Facts = []string{}

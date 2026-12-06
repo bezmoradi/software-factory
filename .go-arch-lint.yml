@@ -18,15 +18,20 @@ components:
   workflow:   { in: internal/core/workflow }
   level:      { in: internal/core/level }
   agent:      { in: internal/core/agent }
+  caller:     { in: internal/core/caller }
+  storage:    { in: internal/core/storage }
   engines:    { in: internal/adapters/engines/* }
   sandbox:    { in: internal/adapters/sandbox/* }
   install:    { in: internal/adapters/install/* }
   git:        { in: internal/adapters/git/* }
   http:       { in: internal/adapters/http/* }
   access:     { in: internal/adapters/access/* }
+  signin:     { in: internal/adapters/signin/* }
+  store:      { in: internal/adapters/store/* }
   agenthost:  { in: internal/adapters/agenthost }
   egress:     { in: internal/adapters/egress }
   loggers:    { in: internal/adapters/loggers/* }
+  telemetry:  { in: internal/adapters/telemetry/* }
   configs:    { in: configs }
   tools:      { in: tools }
   cmd-server: { in: cmd/server }
@@ -58,13 +63,18 @@ deps:
     mayDependOn: [shared, session, gate, review, push, workflow, level, agent]
     anyVendorDeps: true
   git:
-    mayDependOn: [shared, session, gate, review, push, workflow, level, agent]
+    mayDependOn: [shared, session, gate, review, push, workflow, level, agent, storage]
     anyVendorDeps: true
   http:
-    mayDependOn: [shared, session, gate, review, push, workflow, level, agent]
+    mayDependOn: [shared, session, gate, review, push, workflow, level, agent, caller]
     anyVendorDeps: true
   access:
     mayDependOn: [shared, session, gate, review, push, workflow, level, agent]
+    anyVendorDeps: true
+  signin:
+    mayDependOn: [shared, caller]
+  store:
+    mayDependOn: [shared, storage]
     anyVendorDeps: true
   agenthost:
     mayDependOn: [shared, session, gate, review, push, workflow, level, agent]
@@ -75,13 +85,16 @@ deps:
   loggers:
     mayDependOn: [shared]
     anyVendorDeps: true
+  telemetry:
+    mayDependOn: [shared]
+    anyVendorDeps: true
   configs:
     mayDependOn: [tools]
     anyVendorDeps: true
 
   cmd:
-    mayDependOn: [shared, session, gate, review, push, workflow, level, engines, sandbox, install, git, http, access, agenthost, egress, loggers, configs, tools, cmd-server, agent]
+    mayDependOn: [shared, session, gate, review, push, workflow, level, engines, sandbox, install, git, http, access, agenthost, egress, loggers, telemetry, configs, tools, cmd-server, agent]
     anyVendorDeps: true
   cmd-server:
-    mayDependOn: [shared, session, gate, review, push, workflow, level, engines, sandbox, install, git, http, access, agenthost, egress, loggers, configs, tools, agent]
+    mayDependOn: [shared, session, gate, review, push, workflow, level, engines, sandbox, install, git, http, access, signin, agenthost, egress, loggers, telemetry, configs, tools, agent, caller, store, storage]
     anyVendorDeps: true

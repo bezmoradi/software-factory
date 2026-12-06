@@ -1,0 +1,230 @@
+scenarios:
+  - id: RLM-001
+    name: "/api/run-limits reads the reviewer and verification run limits with their ceiling, saves new ones for the next start, refuses a limit above the ceiling or below 1 and a field it doesn't take, and saves the defaults back"
+    steps:
+      - id: before
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/run-limits"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read }
+        expect:
+          equal:
+            "$.status": 200
+            "$.headers.content-type": ["application/json; charset=utf-8"]
+            "$.body": { reviewerRuns: 8, verifyRuns: 2, ceiling: { reviewerRuns: 32, verifyRuns: 4 }, restart: false }
+        waive: { EXE-07: "/api/run-limits isn't a declared read, since its op decides between reading and saving, so Proctor counts this read as an act; it changes nothing, and no other read shows the run limits" }
+      - id: save
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/run-limits"
+          headers: { Origin: "${page.origin}" }
+          body: { op: save, reviewerRuns: 3, verifyRuns: 1 }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { reviewerRuns: 8, verifyRuns: 2, ceiling: { reviewerRuns: 32, verifyRuns: 4 }, saved: { reviewerRuns: 3, verifyRuns: 1 }, restart: true, message: "Saved. The engine uses these limits after its next restart.", tone: ok }
+        waive: { EXE-07: "/api/run-limits isn't a declared read, since its op decides between reading and saving, and no other read shows the run limits, so no step Proctor counts as a read can check this save; the op read steps after it assert the saved limits" }
+      - id: saved
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/run-limits"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { reviewerRuns: 8, verifyRuns: 2, ceiling: { reviewerRuns: 32, verifyRuns: 4 }, saved: { reviewerRuns: 3, verifyRuns: 1 }, restart: true }
+        save: { kept_reviewers: "$.body.saved.reviewerRuns", kept_verifies: "$.body.saved.verifyRuns" }
+        waive: { EXE-07: "/api/run-limits isn't a declared read, since its op decides between reading and saving, so Proctor counts this read as an act; it changes nothing, and no other read shows the run limits" }
+      - id: save-again
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/run-limits"
+          headers: { Origin: "${page.origin}" }
+          body: { op: save, reviewerRuns: 3, verifyRuns: 1 }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { reviewerRuns: 8, verifyRuns: 2, ceiling: { reviewerRuns: 32, verifyRuns: 4 }, saved: { reviewerRuns: 3, verifyRuns: 1 }, restart: true, message: "No change: these limits are already saved.", tone: warn }
+        waive: { EXE-07: "/api/run-limits isn't a declared read, since its op decides between reading and saving, and no other read shows the run limits, so no step Proctor counts as a read can check this save; the op read steps after it assert the saved limits" }
+      - id: reviewers-over-ceiling
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/run-limits"
+          headers: { Origin: "${page.origin}" }
+          body: { op: save, reviewerRuns: 33, verifyRuns: 1 }
+        expect:
+          equal:
+            "$.status": 400
+            "$.body": { error: range, field: reviewerRuns, message: "Needs a whole number from 1 to 32." }
+        waive: { EXE-07: "refused with 400 by the route's own check before RunLimitSettings.Save stores anything; /api/run-limits isn't a declared read, since its op decides between reading and saving, and no other read shows the run limits, so the later op read step still-saved, which expects the limits saved before it, is the check" }
+      - id: verifies-over-ceiling
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/run-limits"
+          headers: { Origin: "${page.origin}" }
+          body: { op: save, reviewerRuns: 4, verifyRuns: 5 }
+        expect:
+          equal:
+            "$.status": 400
+            "$.body": { error: range, field: verifyRuns, message: "Needs a whole number from 1 to 4." }
+        waive: { EXE-07: "refused with 400 by the route's own check before RunLimitSettings.Save stores anything; /api/run-limits isn't a declared read, since its op decides between reading and saving, and no other read shows the run limits, so the later op read step still-saved, which expects the limits saved before it, is the check" }
+      - id: reviewers-zero
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/run-limits"
+          headers: { Origin: "${page.origin}" }
+          body: { op: save, reviewerRuns: 0, verifyRuns: 1 }
+        expect:
+          equal:
+            "$.status": 400
+            "$.body": { error: range, field: reviewerRuns, message: "Needs a whole number from 1 to 32." }
+        waive: { EXE-07: "refused with 400 by the route's own check before RunLimitSettings.Save stores anything; /api/run-limits isn't a declared read, since its op decides between reading and saving, and no other read shows the run limits, so the later op read step still-saved, which expects the limits saved before it, is the check" }
+      - id: verifies-zero
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/run-limits"
+          headers: { Origin: "${page.origin}" }
+          body: { op: save, reviewerRuns: 4, verifyRuns: 0 }
+        expect:
+          equal:
+            "$.status": 400
+            "$.body": { error: range, field: verifyRuns, message: "Needs a whole number from 1 to 4." }
+        waive: { EXE-07: "refused with 400 by the route's own check before RunLimitSettings.Save stores anything; /api/run-limits isn't a declared read, since its op decides between reading and saving, and no other read shows the run limits, so the later op read step still-saved, which expects the limits saved before it, is the check" }
+      - id: reviewers-fraction
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/run-limits"
+          headers: { Origin: "${page.origin}" }
+          body: { op: save, reviewerRuns: 2.5, verifyRuns: 1 }
+        expect:
+          equal:
+            "$.status": 400
+            "$.body": { error: range, field: reviewerRuns, message: "Needs a whole number from 1 to 32." }
+        waive: { EXE-07: "refused with 400 by the route's own check before RunLimitSettings.Save stores anything; /api/run-limits isn't a declared read, since its op decides between reading and saving, and no other read shows the run limits, so the later op read step still-saved, which expects the limits saved before it, is the check" }
+      - id: reviewers-text
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/run-limits"
+          headers: { Origin: "${page.origin}" }
+          body: { op: save, reviewerRuns: "4", verifyRuns: 1 }
+        expect:
+          equal:
+            "$.status": 400
+            "$.body": { error: fields, message: "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again." }
+        waive: { EXE-07: "refused with 400 by the route's own check before RunLimitSettings.Save stores anything; /api/run-limits isn't a declared read, since its op decides between reading and saving, and no other read shows the run limits, so the later op read step still-saved, which expects the limits saved before it, is the check" }
+      - id: verifies-missing
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/run-limits"
+          headers: { Origin: "${page.origin}" }
+          body: { op: save, reviewerRuns: 4 }
+        expect:
+          equal:
+            "$.status": 400
+            "$.body": { error: fields, message: "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again." }
+        waive: { EXE-07: "refused with 400 by the route's own check before RunLimitSettings.Save stores anything; /api/run-limits isn't a declared read, since its op decides between reading and saving, and no other read shows the run limits, so the later op read step still-saved, which expects the limits saved before it, is the check" }
+      - id: save-extra
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/run-limits"
+          headers: { Origin: "${page.origin}" }
+          body: { op: save, reviewerRuns: 4, verifyRuns: 1, proctorUnknownField: true }
+        expect:
+          equal:
+            "$.status": 400
+            "$.body": { error: fields, message: "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again." }
+        waive: { EXE-07: "refused with 400 by the route's own check before RunLimitSettings.Save stores anything; /api/run-limits isn't a declared read, since its op decides between reading and saving, and no other read shows the run limits, so the later op read step still-saved, which expects the limits saved before it, is the check" }
+      - id: read-extra
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/run-limits"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read, proctorUnknownField: true }
+        expect:
+          equal:
+            "$.status": 400
+            "$.body": { error: fields, message: "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again." }
+        waive: { EXE-07: "refused with 400 by the route's own check before RunLimitSettings.Save stores anything; /api/run-limits isn't a declared read, since its op decides between reading and saving, and no other read shows the run limits, so the later op read step still-saved, which expects the limits saved before it, is the check" }
+      - id: other-op
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/run-limits"
+          headers: { Origin: "${page.origin}" }
+          body: { op: reset }
+        expect:
+          equal:
+            "$.status": 400
+            "$.body": { error: op, message: "That op isn't one this route takes. Reload the page and try again." }
+        waive: { EXE-07: "refused with 400 by the route's own check before RunLimitSettings.Save stores anything; /api/run-limits isn't a declared read, since its op decides between reading and saving, and no other read shows the run limits, so the later op read step still-saved, which expects the limits saved before it, is the check" }
+      - id: still-saved
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/run-limits"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.saved.reviewerRuns": "${kept_reviewers}"
+            "$.body.saved.verifyRuns": "${kept_verifies}"
+            "$.body.reviewerRuns": 8
+            "$.body.verifyRuns": 2
+        waive: { EXE-07: "/api/run-limits isn't a declared read, since its op decides between reading and saving, so Proctor counts this read as an act; it changes nothing, and no other read shows the run limits" }
+      - id: save-defaults
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/run-limits"
+          headers: { Origin: "${page.origin}" }
+          body: { op: save, reviewerRuns: 8, verifyRuns: 2 }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { reviewerRuns: 8, verifyRuns: 2, ceiling: { reviewerRuns: 32, verifyRuns: 4 }, saved: { reviewerRuns: 8, verifyRuns: 2 }, restart: false, message: "Saved. The engine already runs with these limits.", tone: ok }
+        waive: { EXE-07: "/api/run-limits isn't a declared read, since its op decides between reading and saving, and no other read shows the run limits, so no step Proctor counts as a read can check this save; the op read steps after it assert the saved limits" }
+      - id: defaults-saved
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/run-limits"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body": { reviewerRuns: 8, verifyRuns: 2, ceiling: { reviewerRuns: 32, verifyRuns: 4 }, saved: { reviewerRuns: 8, verifyRuns: 2 }, restart: false }
+        waive: { EXE-07: "/api/run-limits isn't a declared read, since its op decides between reading and saving, so Proctor counts this read as an act; it changes nothing, and no other read shows the run limits" }

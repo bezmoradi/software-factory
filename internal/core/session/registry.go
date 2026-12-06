@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
@@ -290,11 +291,13 @@ type Registry struct {
 	noteSaved   uint64
 	noteMu      sync.Mutex
 	halt        *Halt
+	runLimits   *RunLimitSettings
 	worktrees   *worktreeBook
 	limits      *Limits
 	work        *SessionWork
 	branchCopy  *Keep
 	firstSteps  FirstSteps
+	boxPasses   map[string][sha256.Size]byte
 }
 
 var (
@@ -342,6 +345,7 @@ func New(version string, now func() time.Time) *Registry {
 		compactions: newLimiter(compactNotes, compactWindow),
 	}
 	r.halt = newHalt(now, r.Notify)
+	r.runLimits = newRunLimitSettings()
 	r.limits = newLimits(r)
 	return r
 }
@@ -1016,12 +1020,10 @@ func (r *Registry) dropOtherBoxes(sid, box string) {
 	}
 }
 
-func (r *Registry) FromBox(given, push, box string) error {
+func (r *Registry) fromBoxLocked(given, push, box string) error {
 	if !ValidBox(box) {
 		return unauthorized()
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	fits := func(c *conn) bool {
 		if c.box != box {
 			return false
@@ -1053,6 +1055,7 @@ func (r *Registry) DropBox(box string) int {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	delete(r.boxPasses, box)
 	r.dropCheckers(func(c checker) bool { return c.box == box })
 	n := 0
 	for key, c := range r.conns {

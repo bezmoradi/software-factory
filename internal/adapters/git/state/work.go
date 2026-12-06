@@ -3,14 +3,17 @@ package state
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"regexp"
+	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
+	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
-
-const workFile = "work.json"
 
 var (
 	teamSHA  = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -19,13 +22,24 @@ var (
 )
 
 type Work struct {
-	Dir string
-	mu  *sync.Mutex
+	dir  string
+	rows rows
+	mu   *sync.Mutex
 }
 
-func NewWork(dir string) Work { return Work{Dir: dir, mu: &sync.Mutex{}} }
+func NewWork(b Base) Work {
+	return Work{dir: b.Dir, rows: rows{store: b.records, part: "work"}, mu: &sync.Mutex{}}
+}
 
 var _ session.WorkStore = Work{}
+
+const (
+	teamRow        = "team#"
+	projectRow     = "project#"
+	removedRow     = "removed#"
+	removedTeamRow = "removedteam#"
+	lockRow        = "lock#"
+)
 
 type teamJSON struct {
 	SHA        string    `json:"sha"`
@@ -82,14 +96,43 @@ type removedTeamJSON struct {
 	teamJSON
 }
 
-type workJSON struct {
-	Version      int                            `json:"version"`
-	Teams        map[string]teamJSON            `json:"teams"`
-	Projects     map[string]projectSettingsJSON `json:"projects"`
-	Removed      []removedSettingsJSON          `json:"removed,omitempty"`
-	RemovedTeams []removedTeamJSON              `json:"removedTeams,omitempty"`
-	Sessions     map[string]sessionWorkJSON     `json:"sessions,omitempty"`
+type teamRowJSON struct {
+	Version int    `json:"version"`
+	Project string `json:"project"`
+	teamJSON
 }
+
+type projectRowJSON struct {
+	Version int    `json:"version"`
+	Project string `json:"project"`
+	projectSettingsJSON
+}
+
+type removedRowJSON struct {
+	Version int   `json:"version"`
+	Order   int64 `json:"order"`
+	removedSettingsJSON
+}
+
+type removedTeamRowJSON struct {
+	Version int   `json:"version"`
+	Order   int64 `json:"order"`
+	removedTeamJSON
+}
+
+type sessionWorkRowJSON struct {
+	Version int    `json:"version"`
+	SID     string `json:"sid"`
+	sessionWorkJSON
+}
+
+type lockRowJSON struct {
+	Version int    `json:"version"`
+	SID     string `json:"sid"`
+	testLockJSON
+}
+
+var errWork = errors.New("the record of project settings isn't one this engine reads")
 
 func (s Work) lock() func() {
 	if s.mu == nil {
@@ -116,40 +159,100 @@ func projectSettingsJSONOf(p session.ProjectSettings, owner string) projectSetti
 	return projectSettingsJSON{Owner: owner, Rounds: p.Rounds, Type: p.Type, AutoFindings: p.Findings, PRComment: p.PRComment, Docker: p.Docker, Hold: holdJSONOf(p.Hold), Depth: depthJSONOf(p.Depth)}
 }
 
+func emptyWork() session.WorkState {
+	return session.WorkState{Teams: map[string]session.TeamApproval{}, Projects: map[string]session.ProjectSettings{}, Sessions: map[string]session.SavedWork{}}
+}
+
+func removedPrefix(prefix string, id session.ProjectID) string {
+	return prefix + idSort(id.Name, id.URL) + "#"
+}
+
+func removedSorts(prefix string, ids []session.ProjectID) []string {
+	seen := map[string]int{}
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		p := removedPrefix(prefix, id)
+		out = append(out, p+strconv.Itoa(seen[p]))
+		seen[p]++
+	}
+	return out
+}
+
+func sessionOfSort(sort string) (string, bool) {
+	rest, ok := strings.CutPrefix(sort, sessionRow)
+	if !ok {
+		rest, ok = strings.CutPrefix(sort, lockRow)
+	}
+	i := strings.LastIndexByte(rest, '#')
+	if !ok || i < 0 {
+		return "", false
+	}
+	return rest[:i], true
+}
+
+func workGroup(sort string) string {
+	if sid, ok := sessionOfSort(sort); ok {
+		return sessionRow + sid
+	}
+	return sort
+}
+
 func (s Work) Load() (session.WorkState, error) {
 	defer s.lock()()
-	out := session.WorkState{Teams: map[string]session.TeamApproval{}, Projects: map[string]session.ProjectSettings{}, Sessions: map[string]session.SavedWork{}}
-	data, err := read(s.Dir, workFile)
-	if err != nil || data == nil {
-		return out, err
+	items, err := s.rows.load()
+	if err != nil {
+		return emptyWork(), err
 	}
-	var f workJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return out, errors.New("work.json isn't a settings record this engine reads")
-	}
-	for name, t := range f.Teams {
-		if repoName.MatchString(name) && teamSHA.MatchString(t.SHA) {
-			out.Teams[name] = session.TeamApproval{SHA: t.SHA, At: t.ApprovedAt}
+	out := emptyWork()
+	var removed, removedTeams []storage.Item
+	var sids []string
+	groups := map[string][]storage.Item{}
+	for _, it := range items {
+		sort := it.Key.Sort
+		switch {
+		case strings.HasPrefix(sort, teamRow):
+			var t teamRowJSON
+			if err := json.Unmarshal(it.Value, &t); err != nil || t.Version != 1 || sort != keyFor(teamRow, t.Project) {
+				return emptyWork(), errWork
+			}
+			if repoName.MatchString(t.Project) && teamSHA.MatchString(t.SHA) {
+				out.Teams[t.Project] = session.TeamApproval{SHA: t.SHA, At: t.ApprovedAt}
+			}
+		case strings.HasPrefix(sort, projectRow):
+			var p projectRowJSON
+			if err := json.Unmarshal(it.Value, &p); err != nil || p.Version != 1 || sort != keyFor(projectRow, p.Project) {
+				return emptyWork(), errWork
+			}
+			if repoName.MatchString(p.Project) {
+				out.Projects[p.Project] = projectSettingsOf(p.projectSettingsJSON)
+			}
+		case strings.HasPrefix(sort, removedRow):
+			removed = append(removed, it)
+		case strings.HasPrefix(sort, removedTeamRow):
+			removedTeams = append(removedTeams, it)
+		default:
+			sid, ok := sessionOfSort(sort)
+			if !ok {
+				return emptyWork(), errWork
+			}
+			if _, had := groups[sid]; !had {
+				sids = append(sids, sid)
+			}
+			groups[sid] = append(groups[sid], it)
 		}
 	}
-	for name, p := range f.Projects {
-		if repoName.MatchString(name) {
-			out.Projects[name] = projectSettingsOf(p)
-		}
+	if err := s.loadRemoved(&out, removed, removedTeams); err != nil {
+		return emptyWork(), err
 	}
-	for _, r := range f.Removed {
-		id := session.ProjectID{Name: r.Project, URL: r.URL}
-		if repoName.MatchString(r.Project) && removedID(id) && session.RoomForRemoved(out.Removed, id) {
-			out.Removed = append(out.Removed, session.RemovedProject[session.ProjectSettings]{ID: id, Data: projectSettingsOf(r.projectSettingsJSON)})
+	slices.Sort(sids)
+	for _, sid := range sids {
+		w, found, err := sessionWorkIn(groups[sid], sid)
+		if err != nil {
+			return emptyWork(), err
 		}
-	}
-	for _, r := range f.RemovedTeams {
-		id := session.ProjectID{Name: r.Project, URL: r.URL}
-		if repoName.MatchString(r.Project) && teamSHA.MatchString(r.SHA) && removedID(id) && session.RoomForRemoved(out.RemovedTeams, id) {
-			out.RemovedTeams = append(out.RemovedTeams, session.RemovedProject[session.TeamApproval]{ID: id, Data: session.TeamApproval{SHA: r.SHA, At: r.ApprovedAt}})
+		if !found {
+			continue
 		}
-	}
-	for sid, w := range f.Sessions {
 		if v, ok := sessionWorkOf(sid, w); ok && len(out.Sessions) < maxSessions {
 			out.Sessions[sid] = v
 		}
@@ -157,32 +260,168 @@ func (s Work) Load() (session.WorkState, error) {
 	return out, nil
 }
 
+func (s Work) loadRemoved(out *session.WorkState, removed, removedTeams []storage.Item) error {
+	byOrder := ordered{s.rows}
+	removed, err := byOrder.inOrder(removed)
+	if err != nil {
+		return err
+	}
+	for _, it := range removed {
+		var r removedRowJSON
+		if err := json.Unmarshal(it.Value, &r); err != nil || r.Version != 1 {
+			return errWork
+		}
+		id := session.ProjectID{Name: r.Project, URL: r.URL}
+		if !strings.HasPrefix(it.Key.Sort, removedPrefix(removedRow, id)) {
+			return errWork
+		}
+		if repoName.MatchString(r.Project) && removedID(id) && session.RoomForRemoved(out.Removed, id) {
+			out.Removed = append(out.Removed, session.RemovedProject[session.ProjectSettings]{ID: id, Data: projectSettingsOf(r.projectSettingsJSON)})
+		}
+	}
+	removedTeams, err = byOrder.inOrder(removedTeams)
+	if err != nil {
+		return err
+	}
+	for _, it := range removedTeams {
+		var r removedTeamRowJSON
+		if err := json.Unmarshal(it.Value, &r); err != nil || r.Version != 1 {
+			return errWork
+		}
+		id := session.ProjectID{Name: r.Project, URL: r.URL}
+		if !strings.HasPrefix(it.Key.Sort, removedPrefix(removedTeamRow, id)) {
+			return errWork
+		}
+		if repoName.MatchString(r.Project) && teamSHA.MatchString(r.SHA) && removedID(id) && session.RoomForRemoved(out.RemovedTeams, id) {
+			out.RemovedTeams = append(out.RemovedTeams, session.RemovedProject[session.TeamApproval]{ID: id, Data: session.TeamApproval{SHA: r.SHA, At: r.ApprovedAt}})
+		}
+	}
+	return nil
+}
+
+func sessionWorkIn(items []storage.Item, sid string) (sessionWorkJSON, bool, error) {
+	data, found, err := blobOf(items, sessionRow+sid)
+	if err != nil {
+		return sessionWorkJSON{}, false, errWork
+	}
+	if !found {
+		return sessionWorkJSON{}, false, nil
+	}
+	var w sessionWorkRowJSON
+	if err := json.Unmarshal(data, &w); err != nil || w.Version != 1 || w.SID != sid {
+		return sessionWorkJSON{}, false, errWork
+	}
+	w.Lock = nil
+	data, found, err = blobOf(items, lockRow+sid)
+	if err != nil {
+		return sessionWorkJSON{}, false, errWork
+	}
+	if found {
+		var l lockRowJSON
+		if err := json.Unmarshal(data, &l); err != nil || l.Version != 1 || l.SID != sid {
+			return sessionWorkJSON{}, false, errWork
+		}
+		w.Lock = &l.testLockJSON
+	}
+	return w.sessionWorkJSON, true, nil
+}
+
 func (s Work) Save(st session.WorkState) error {
-	owner := ownerIn(s.Dir)
+	owner := ownerIn(s.dir)
 	defer s.lock()()
-	f := workJSON{Version: 1, Teams: map[string]teamJSON{}, Projects: map[string]projectSettingsJSON{}}
-	for name, t := range st.Teams {
-		f.Teams[name] = teamJSON{Owner: owner, SHA: t.SHA, ApprovedAt: t.At.UTC()}
+	current, err := s.rows.load()
+	if err != nil {
+		return err
 	}
-	for name, p := range st.Projects {
-		f.Projects[name] = projectSettingsJSONOf(p, owner)
+	var want []row
+	for _, name := range slices.Sorted(maps.Keys(st.Teams)) {
+		t := st.Teams[name]
+		if !repoName.MatchString(name) {
+			continue
+		}
+		r, err := newRow(keyFor(teamRow, name), teamRowJSON{Version: 1, Project: name, Owner: owner, SHA: t.SHA, ApprovedAt: t.At.UTC()})
+		if err != nil {
+			return err
+		}
+		want = append(want, r)
 	}
+	for _, name := range slices.Sorted(maps.Keys(st.Projects)) {
+		if !repoName.MatchString(name) {
+			continue
+		}
+		r, err := newRow(keyFor(projectRow, name), projectRowJSON{Version: 1, Project: name, projectSettingsJSON: projectSettingsJSONOf(st.Projects[name], owner)})
+		if err != nil {
+			return err
+		}
+		want = append(want, r)
+	}
+	placed, err := s.removedRows(current, st, owner)
+	if err != nil {
+		return err
+	}
+	want = append(want, placed...)
+	for _, sid := range slices.Sorted(maps.Keys(st.Sessions)) {
+		if !sessionID.MatchString(sid) {
+			continue
+		}
+		w := st.Sessions[sid]
+		v, err := encodeValue(sessionWorkRowJSON{Version: 1, SID: sid, Owner: owner, Repo: w.Repo, Type: w.Type, Chosen: w.Chosen,
+			Requirements: approvalJSONOf(w.Requirements), Plan: approvalJSONOf(w.Plan), Allowed: w.Allowed, Ran: w.Ran})
+		if err != nil {
+			return err
+		}
+		want = append(want, blobRows(sessionRow+sid, v)...)
+		if l := testLockJSONOf(w.Lock); l != nil {
+			v, err := encodeValue(lockRowJSON{Version: 1, SID: sid, testLockJSON: *l})
+			if err != nil {
+				return err
+			}
+			want = append(want, blobRows(lockRow+sid, v)...)
+		}
+	}
+	return s.rows.writeGroups(current, want, workGroup)
+}
+
+func (s Work) removedRows(current []storage.Item, st session.WorkState, owner string) ([]row, error) {
+	var ids []session.ProjectID
+	var list []removedRowJSON
 	for _, r := range st.Removed {
 		if repoName.MatchString(r.ID.Name) && removedID(r.ID) {
-			f.Removed = append(f.Removed, removedSettingsJSON{Project: r.ID.Name, URL: r.ID.URL, projectSettingsJSON: projectSettingsJSONOf(r.Data, owner)})
+			ids = append(ids, r.ID)
+			list = append(list, removedRowJSON{Version: 1, Project: r.ID.Name, URL: r.ID.URL, projectSettingsJSON: projectSettingsJSONOf(r.Data, owner)})
 		}
 	}
+	want := make([]orderedRow, 0, len(list))
+	for i, sort := range removedSorts(removedRow, ids) {
+		j := list[i]
+		want = append(want, orderedRow{sort: sort, encode: func(n int64) ([]byte, error) {
+			j.Order = n
+			return encodeValue(j)
+		}})
+	}
+	out, err := s.rows.placed(current, removedRow, want)
+	if err != nil {
+		return nil, err
+	}
+	ids = nil
+	var teams []removedTeamRowJSON
 	for _, r := range st.RemovedTeams {
 		if repoName.MatchString(r.ID.Name) && removedID(r.ID) {
-			f.RemovedTeams = append(f.RemovedTeams, removedTeamJSON{Project: r.ID.Name, URL: r.ID.URL, Owner: owner, SHA: r.Data.SHA, ApprovedAt: r.Data.At.UTC()})
+			ids = append(ids, r.ID)
+			teams = append(teams, removedTeamRowJSON{Version: 1, Project: r.ID.Name, URL: r.ID.URL, Owner: owner, SHA: r.Data.SHA, ApprovedAt: r.Data.At.UTC()})
 		}
 	}
-	if len(st.Sessions) > 0 {
-		f.Sessions = map[string]sessionWorkJSON{}
-		for sid, w := range st.Sessions {
-			f.Sessions[sid] = sessionWorkJSON{Owner: owner, Repo: w.Repo, Type: w.Type, Chosen: w.Chosen,
-				Requirements: approvalJSONOf(w.Requirements), Plan: approvalJSONOf(w.Plan), Allowed: w.Allowed, Lock: testLockJSONOf(w.Lock), Ran: w.Ran}
-		}
+	want = want[:0]
+	for i, sort := range removedSorts(removedTeamRow, ids) {
+		j := teams[i]
+		want = append(want, orderedRow{sort: sort, encode: func(n int64) ([]byte, error) {
+			j.Order = n
+			return encodeValue(j)
+		}})
 	}
-	return write(s.Dir, workFile, f)
+	more, err := s.rows.placed(current, removedTeamRow, want)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, more...), nil
 }

@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bezmoradi/software-factory/internal/core/shared"
 )
 
 const (
@@ -186,7 +188,7 @@ func (g *Grants) credentialRule(name string) (Credential, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.credsBroken {
-		return Credential{}, conflict("credentials", "The engine couldn't read its credentials file, so it hands over no credential. Move the file out of the engine's state folder and restart the engine.")
+		return Credential{}, conflict("credentials", "The engine couldn't read its saved credentials, so it hands over no credential. Fix or delete the record with the engine's store command and restart the engine.")
 	}
 	c, ok := g.credentialByName(name)
 	if !ok {
@@ -420,6 +422,13 @@ func agentHostWords(host string, err error) string {
 }
 
 func (g *Grants) Request(ctx context.Context, sid string, q AccessAsk) AccessAnswer {
+	ctx, end := shared.Begin(ctx, shared.OpGrant, "request")
+	answer := g.requestAccess(ctx, sid, q)
+	end(answerKind(answer.Result))
+	return answer
+}
+
+func (g *Grants) requestAccess(ctx context.Context, sid string, q AccessAsk) AccessAnswer {
 	refuse := func(why string) AccessAnswer { return AccessAnswer{Result: AccessRefused, Reason: why} }
 	t, ok := g.cfg.Session(sid)
 	if !ok || !t.Live {
@@ -595,7 +604,7 @@ func (g *Grants) AccessView(sid string) (AccessView, error) {
 		v.Grants = append(v.Grants, GrantView{Grant: gr, Own: gr.Scope == GrantSession, Who: who, Until: untilWords(gr.Expires), DeliveryTag: shown[gr.ID].tag, Copy: shown[gr.ID].copy})
 	}
 	if broken {
-		return v, conflict("state", "The engine couldn't read grants.json, so it makes and takes back no grant. Move the file out of the engine's state folder and restart the engine.")
+		return v, conflict("state", "The engine couldn't read its record of access grants, so it makes and takes back no grant. Fix or delete the record with the engine's store command and restart the engine.")
 	}
 	return v, nil
 }
@@ -698,7 +707,7 @@ func (g *Grants) clashLocked(c Credential, project string, now time.Time) error 
 
 func (g *Grants) makeGrant(ctx context.Context, t GrantTarget, m grantMaking) (Grant, error) {
 	if g.broken {
-		return Grant{}, conflict("state", "The engine couldn't read grants.json, so it makes no grant.")
+		return Grant{}, conflict("state", "The engine couldn't read its record of access grants, so it makes no grant.")
 	}
 	if !grantChoice(GrantScopes, m.scope) {
 		return Grant{}, onField("scope", invalid("scope", "Choose this session or this project."))
@@ -797,6 +806,13 @@ func madeNote(c Credential, gr Grant) string {
 }
 
 func (g *Grants) AllowAccess(ctx context.Context, sid string, q AccessChoice) (string, error) {
+	ctx, end := shared.Begin(ctx, shared.OpGrant, "allow")
+	said, err := g.allowAccess(ctx, sid, q)
+	end(outcomeOf(err))
+	return said, err
+}
+
+func (g *Grants) allowAccess(ctx context.Context, sid string, q AccessChoice) (string, error) {
 	t, err := g.target(sid)
 	if err != nil {
 		return "", err
@@ -915,6 +931,13 @@ func (g *Grants) ruledTarget(m grantMaking) (accessTarget, error) {
 }
 
 func (g *Grants) RefuseAccess(ctx context.Context, sid, id string) (string, error) {
+	ctx, end := shared.Begin(ctx, shared.OpGrant, "refuse")
+	said, err := g.refuseAccess(ctx, sid, id)
+	end(outcomeOf(err))
+	return said, err
+}
+
+func (g *Grants) refuseAccess(ctx context.Context, sid, id string) (string, error) {
 	t, err := g.target(sid)
 	if err != nil {
 		return "", err
@@ -972,7 +995,7 @@ func (g *Grants) takeBack(ctx context.Context, sid string, pick func(Grant) bool
 		return nil, err
 	}
 	if g.broken {
-		return nil, conflict("state", "The engine couldn't read grants.json, so it takes back no grant.")
+		return nil, conflict("state", "The engine couldn't read its record of access grants, so it takes back no grant.")
 	}
 	now := g.cfg.Now()
 	g.mu.Lock()
@@ -1041,6 +1064,13 @@ func (g *Grants) takenBackWords(taken []Grant) string {
 }
 
 func (g *Grants) TakeBack(ctx context.Context, sid, id string) (string, error) {
+	ctx, end := shared.Begin(ctx, shared.OpGrant, "take-back")
+	said, err := g.takeBackGrant(ctx, sid, id)
+	end(outcomeOf(err))
+	return said, err
+}
+
+func (g *Grants) takeBackGrant(ctx context.Context, sid, id string) (string, error) {
 	taken, err := g.takeBack(ctx, sid, func(x Grant) bool { return x.ID == id })
 	if err != nil {
 		return "", err

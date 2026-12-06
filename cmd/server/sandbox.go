@@ -98,7 +98,7 @@ func sandboxChecker(cfg PageConfig, hosts func() []string) (session.Sandbox, err
 	sb := cfg.Sandbox
 	return docker.New(docker.Config{
 		Probe: []string{cfg.AgentBinary, "sandbox-probe"},
-		Proxy: sb.Proxy, Status: sb.Status, Side: AgentsSide, Allow: sb.Allow, Deny: sb.Deny, Outside: sb.Outside, Repos: hosts, Lists: listsOf(sb), Grants: sb.Grants, TLS: sb.TLS,
+		Proxy: sb.Proxy, Status: sb.Status, Side: AgentsSide, Allow: sb.Allow, Deny: sb.Deny, Outside: sb.Outside, Repos: hosts, Lists: listsOf(sb), Place: placeNet, Grants: sb.Grants, TLS: sb.TLS,
 	})
 }
 
@@ -127,8 +127,8 @@ func egressLists(cfg PageConfig, repos *session.Repos, logger shared.Logger) (*s
 		return nil, nil, nil, err
 	}
 	allow, err := session.NewAllowlist(session.AllowlistConfig{
-		Store: state.NewEgress(cfg.StateDir), Control: control, Base: sb.Allow, Deny: sb.Deny, Outside: sb.Outside,
-		Repos: gitHostsOf(repos), Audit: state.NewAudit(cfg.StateDir), Logger: logger,
+		Store: state.NewEgress(cfg.records), Control: control, Base: sb.Allow, Deny: sb.Deny, Outside: sb.Outside,
+		Repos: gitHostsOf(repos), Audit: state.NewAudit(cfg.records), Logger: logger,
 	})
 	return allow, tc, control, err
 }

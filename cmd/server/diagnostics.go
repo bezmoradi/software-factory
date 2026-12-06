@@ -31,12 +31,15 @@ var (
 		{"SF_SANDBOX_CHECK", oneOf("on", "off")},
 		{"SF_UMASK", octalUmask},
 		{"SF_DEV_SKIP_SIGNIN", oneOf("1")},
-		{"SF_DEV_STATE_VERSION", oneOf("2")},
 		{"SF_DEV_AUDIT_ROTATE", numberWithin(1024, 32<<20)},
 		{devReviewMinutes, numberWithin(1, 19)},
+		{"OTEL_SDK_DISABLED", oneOf("true", "false")},
+		{"OTEL_EXPORTER_OTLP_PROTOCOL", oneOf("grpc", "http/protobuf")},
 	}
 	namedSettings = []string{"SF_PAGE_HOST", "SF_PAGE_NAME", "SF_CLIENT_ORIGIN", "SF_COMPOSE_PROJECT", "SF_REVIEWS", "SF_REVIEWER_PROXY", "SF_HELPER", "SF_BOX_SUBNETS", "SF_EGRESS_PROXY", "SF_EGRESS_STATUS",
-		"SF_EGRESS_KEY_FILE", "EGRESS_ALLOW", "EGRESS_DENY", "SF_NPM_REGISTRY", "SF_DEV_ACP_AGENT", "SF_DEV_GIT_CA", "SF_DEV_OSV", "SF_DEV_ADVISORY_PIN", "SF_DEV_REVIEWER", devUpdateAPI, devKnackpackURL}
+		"SF_EGRESS_KEY_FILE", "EGRESS_ALLOW", "EGRESS_DENY", "SF_NPM_REGISTRY", "SF_DEV_ACP_AGENT", "SF_DEV_GIT_CA", "SF_DEV_OSV", "SF_DEV_ADVISORY_PIN", "SF_DEV_REVIEWER", devUpdateAPI, devKnackpackURL,
+		"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+		"OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_TRACES_HEADERS", "OTEL_EXPORTER_OTLP_METRICS_HEADERS", "OTEL_EXPORTER_OTLP_LOGS_HEADERS"}
 	digits     = regexp.MustCompile(`^[0-9]{1,9}$`)
 	umaskDigit = regexp.MustCompile(`^0?[0-7]{3}$`)
 )
@@ -172,9 +175,9 @@ func versionsShown(helper session.Boxes, pins *npm.Plugins) func(ctx context.Con
 	}
 }
 
-func diagnosticsPage(parts engineParts, reg *session.Registry, updates session.UpdatesPage, logger shared.Logger) session.DiagnosticsPage {
+func diagnosticsPage(parts engineParts, reg *session.Registry, updates session.UpdatesPage, signin signinConfig, logger shared.Logger) session.DiagnosticsPage {
 	shown := settingsShown(os.Getenv)
-	settings := func() []session.DiagFact { return append(shown(), updateFacts(updates)...) }
+	settings := func() []session.DiagFact { return slices.Concat(shown(), signinFacts(signin), updateFacts(updates)) }
 	cfg := session.DiagnosticsConfig{Version: Version, Versions: versionsShown(parts.boxes, parts.plugins), Settings: settings, Sessions: reg.Sessions, Usage: reg.Limits().UsageFacts}
 	if parts.repos != nil {
 		cfg.Projects = parts.repos.List

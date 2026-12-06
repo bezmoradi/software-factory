@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bezmoradi/software-factory/internal/core/caller"
 	"github.com/bezmoradi/software-factory/internal/core/push"
 	"github.com/bezmoradi/software-factory/internal/core/session"
 	"github.com/bezmoradi/software-factory/internal/core/shared"
@@ -32,6 +33,7 @@ const (
 )
 
 type Config struct {
+	AgentAddresses bool
 	PublicPort     int
 	ClientOrigin   string
 	Version        string
@@ -60,13 +62,22 @@ type Config struct {
 	Exceptions     session.ExceptionsPage
 	HelperDown     func() bool
 	Diagnostics    session.DiagnosticsPage
+	Callers        caller.Callers
+	Issuer         Issuer
+	Want           caller.Principal
+}
+
+type Issuer interface {
+	Issue() string
+	Expire(streams int) bool
 }
 
 type Server struct {
 	cfg       Config
 	reg       *session.Registry
 	logger    shared.Logger
-	keys      *keys
+	callers   caller.Callers
+	issuer    Issuer
 	host      string
 	origin    string
 	client    string
@@ -113,6 +124,12 @@ func New(cfg Config, reg *session.Registry, logger shared.Logger) (*Server, erro
 	if cfg.PublicPort < 1 || cfg.PublicPort > 65535 {
 		return nil, fmt.Errorf("page: the public port must be between 1 and 65535")
 	}
+	if cfg.Callers == nil {
+		return nil, fmt.Errorf("page: no caller check is configured, so no request could be signed in")
+	}
+	if cfg.Want.User == "" {
+		return nil, fmt.Errorf("page: no caller is configured to accept, so no request could be signed in")
+	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
@@ -127,7 +144,8 @@ func New(cfg Config, reg *session.Registry, logger shared.Logger) (*Server, erro
 		cfg:      cfg,
 		reg:      reg,
 		logger:   logger,
-		keys:     newKeys(cfg.Now),
+		callers:  cfg.Callers,
+		issuer:   cfg.Issuer,
 		host:     host,
 		origin:   "http://" + host,
 		client:   cfg.ClientOrigin,
@@ -142,7 +160,7 @@ func (s *Server) PrintLink() {
 
 func (s *Server) Tick() {
 	s.reg.Tick()
-	if s.keys.expire(s.reg.Streams()) {
+	if s.issuer != nil && s.issuer.Expire(s.reg.Streams()) {
 		s.reg.DetachAll()
 		s.logger.Info("page signed out", "why", "expired")
 	}
@@ -183,6 +201,7 @@ var pageRoutes = map[string]bool{
 	reviewRoute: true, pushPageRoute: true, answerRoute: true, expectRoute: true, loginRoute: true, trustRoute: true, overrideRoute: true, handoffRoute: true, forgeAnswerRoute: true, findingsRoute: true,
 	uploadRoute: true, testListRoute: true, reviewerAgentsRoute: true, packsRoute: true, identityRoute: true, "/api/files": true, "/api/file": true, "/api/file-check": true, "/api/file-match": true,
 	haltRoute:        true,
+	runLimitsRoute:   true,
 	limitsRoute:      true,
 	egressRoute:      true,
 	accessRoute:      true,
@@ -211,11 +230,17 @@ var pageRoutes = map[string]bool{
 	pushRecordRoute:  true,
 }
 
+func (s *Server) known(p string) bool {
+	return (p == signinRoute && s.issuer != nil) || pageRoutes[p] || workflowRoutes[p]
+}
+
+func (s *Server) PageRoute(r *http.Request) string {
+	return s.pageRoute(r)
+}
+
 func (s *Server) pageRoute(r *http.Request) string {
-	p := r.URL.Path
-	switch {
-	case p == signinRoute || pageRoutes[p] || workflowRoutes[p]:
-		return p
+	if s.known(r.URL.Path) {
+		return r.URL.Path
 	}
 	return "other"
 }
@@ -225,16 +250,43 @@ func (s *Server) reject(w http.ResponseWriter, r *http.Request, status int, why,
 	refuse(w, status, why, message)
 }
 
-func (s *Server) refuseKey(w http.ResponseWriter, r *http.Request) {
+func (s *Server) refuseKey(w http.ResponseWriter, r *http.Request, refusal caller.Refusal) {
+	if refusal == caller.Unavailable {
+		shared.For(r.Context(), s.logger).Warn("request refused", "side", "page", "why", signinCheck)
+		w.Header().Set("Retry-After", signinRetry)
+		refuse(w, http.StatusServiceUnavailable, signinCheck, saidSigninCheck)
+		return
+	}
 	shared.For(r.Context(), s.logger).Warn("request refused", "side", "page", "why", "token")
+	if s.issuer == nil {
+		s.refuseSignin(w, refusal)
+		return
+	}
 	body := map[string]string{"error": "token", "message": saidKey}
-	if given, ok := presentedKey(r); ok {
-		if why := s.keys.why(given); why != "" {
-			body["why"] = why
-			body["message"] = keyEnded(why)
-		}
+	if why := refusalWhy(refusal); why != "" {
+		body["why"] = why
+		body["message"] = keyEnded(why)
 	}
 	send(w, http.StatusUnauthorized, body)
+}
+
+func (s *Server) refuseSignin(w http.ResponseWriter, refusal caller.Refusal) {
+	body := map[string]string{"error": "token", "message": saidSignin}
+	if refusal == caller.Ended {
+		body["why"] = "ended"
+		body["message"] = saidSigninEnded
+	}
+	send(w, http.StatusUnauthorized, body)
+}
+
+func refusalWhy(refusal caller.Refusal) string {
+	switch refusal {
+	case caller.Replaced:
+		return "replaced"
+	case caller.Ended:
+		return "ended"
+	}
+	return ""
 }
 
 func siteAllowed(site []string) bool {
@@ -262,8 +314,7 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 		s.reject(w, r, http.StatusForbidden, "site", saidSite)
 		return
 	}
-	known := r.URL.Path == signinRoute || pageRoutes[r.URL.Path] || workflowRoutes[r.URL.Path]
-	if !known || !strings.HasPrefix(r.URL.Path, "/api/") {
+	if !s.known(r.URL.Path) || !strings.HasPrefix(r.URL.Path, "/api/") {
 		refuse(w, http.StatusNotFound, "route", saidRoute)
 		return
 	}
@@ -291,8 +342,8 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 		s.signin(w, r)
 		return
 	}
-	if !s.authorized(r) {
-		s.refuseKey(w, r)
+	if refusal := s.authorized(r); refusal != caller.Accepted {
+		s.refuseKey(w, r, refusal)
 		return
 	}
 	if r.URL.Path == "/api/events" {
@@ -447,6 +498,10 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 		s.halt(w, body)
 		return
 	}
+	if r.URL.Path == runLimitsRoute {
+		s.runLimits(w, r, body)
+		return
+	}
 	if viewRoutes[r.URL.Path] {
 		s.views(w, r, body)
 		return
@@ -518,9 +573,20 @@ func presentedKey(r *http.Request) (string, bool) {
 	return strings.TrimLeft(given, " "), true
 }
 
-func (s *Server) authorized(r *http.Request) bool {
+func (s *Server) authorized(r *http.Request) caller.Refusal {
 	given, ok := presentedKey(r)
-	return ok && s.keys.check(given)
+	if !ok {
+		return caller.Missing
+	}
+	ctx := r.Context()
+	if freshRoutes[r.URL.Path] {
+		ctx = caller.Fresh(ctx)
+	}
+	who, refusal := s.callers.Who(ctx, given)
+	if refusal == caller.Accepted && !caller.Accept(s.cfg.Want, who) {
+		return caller.Unknown
+	}
+	return refusal
 }
 
 func (s *Server) allowSignin() bool {
@@ -555,7 +621,7 @@ func (s *Server) signin(w http.ResponseWriter, r *http.Request) {
 		s.reject(w, r, http.StatusBadRequest, "body", "Signing in takes an empty JSON object. Reload the page.")
 		return
 	}
-	key := s.keys.issue()
+	key := s.issuer.Issue()
 	s.reg.DetachAll()
 	shared.For(r.Context(), s.logger).Info("page signed in")
 	send(w, http.StatusOK, map[string]any{"token": key})
@@ -571,8 +637,8 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.reg.Detach(id)
-	if !s.authorized(r) {
-		s.refuseKey(w, r)
+	if refusal := s.authorized(r); refusal != caller.Accepted {
+		s.refuseKey(w, r, refusal)
 		return
 	}
 	shared.For(r.Context(), s.logger).Info("page stream opened")
@@ -598,6 +664,10 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-sink.notify:
 		case <-keep.C:
+			if s.issuer == nil && s.authorized(r) != caller.Accepted {
+				shared.For(r.Context(), s.logger).Info("page stream closed", "why", "signin")
+				return
+			}
 			_ = rc.SetWriteDeadline(time.Now().Add(writeFor))
 			if _, err := io.WriteString(w, "\n"); err != nil {
 				return

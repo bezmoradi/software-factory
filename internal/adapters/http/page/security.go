@@ -75,6 +75,7 @@ const (
 	saidFields  = "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again."
 	saidServer  = "Something went wrong in the engine, and its log has the details. Try again."
 	saidKey     = "The page's key is missing or isn't one the engine issued. Reload the page to sign in."
+	saidSignin  = "The sign-in isn't one this engine accepts. Sign in again."
 	saidOp      = "That op isn't one this route takes. Reload the page and try again."
 	saidOffer   = "That isn't a choice the engine offered for this session's folder. Reload the page and try again."
 	saidMessage = "The message's parts aren't ones the engine reads. Reload the page and try again."
@@ -185,6 +186,18 @@ func browserHeaders(r *http.Request) bool {
 		}
 	}
 	return false
+}
+
+const (
+	signinCheck     = "signin-check"
+	signinRetry     = "10"
+	saidSigninCheck = "The engine couldn't check the sign-in. Try again in a minute."
+	saidSigninEnded = "The sign-in has expired. Sign in again."
+)
+
+var freshRoutes = map[string]bool{
+	pushPageRoute: true, answerRoute: true, allowFileRoute: true, allowCommitRoute: true, allowRulesRoute: true, accessRoute: true,
+	trustRoute: true, overrideRoute: true, egressRoute: true, "/api/answer": true, forgeAnswerRoute: true,
 }
 
 func keyEnded(why string) string {

@@ -39,7 +39,7 @@ var (
 	checkedKinds      = []string{UpdateNewer, UpdateCurrent, UpdateNoRelease, UpdateOwnVersion, UpdateOffline, UpdateTimeout, UpdateRefused, UpdateMalformed, UpdateUntrusted}
 
 	ErrUpdateForced     = errors.New("SF_NO_UPDATE_CHECK=1 turns the update check off for this engine, so the page can't change it")
-	ErrUpdateUnreadable = errors.New("the engine can't read its update settings (update.json), so it doesn't change them")
+	ErrUpdateUnreadable = errors.New("the engine can't read its update settings, so it doesn't change them")
 	ErrUpdateNotShown   = errors.New("that isn't the release the page shows")
 )
 

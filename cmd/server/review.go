@@ -117,7 +117,7 @@ func reviewSandbox(cfg PageConfig, hosts func() []string) (session.Sandbox, erro
 	sb := cfg.Sandbox
 	return docker.New(docker.Config{
 		Probe: []string{cfg.AgentBinary, "sandbox-probe"},
-		Proxy: cfg.Review.Proxy, Status: sb.Status, Side: ReviewersSide, Allow: sb.Allow, Deny: sb.Deny, Outside: sb.Outside, Repos: hosts, Lists: listsOf(sb), TLS: sb.TLS,
+		Proxy: cfg.Review.Proxy, Status: sb.Status, Side: ReviewersSide, Allow: sb.Allow, Deny: sb.Deny, Outside: sb.Outside, Repos: hosts, Lists: listsOf(sb), Place: placeNet, TLS: sb.TLS,
 	})
 }
 
@@ -125,7 +125,7 @@ func reviewerAgents(cfg PageConfig, repos *session.Repos, packs *session.Packs, 
 	if repos == nil {
 		return nil, nil
 	}
-	rc := session.ReviewerAgentsConfig{Store: state.NewReviewerAgents(cfg.StateDir), Repos: repos, Audit: state.NewAudit(cfg.StateDir), Logger: logger}
+	rc := session.ReviewerAgentsConfig{Store: state.NewReviewerAgents(cfg.records), Repos: repos, Audit: state.NewAudit(cfg.records), Logger: logger}
 	if packs != nil {
 		rc.Packs = packs
 	}
@@ -139,14 +139,17 @@ func (p engineParts) reviewerAgentsPage() session.ReviewerAgentsPage {
 	return p.agentFiles
 }
 
-func reviewer(base context.Context, cfg PageConfig, reg *session.Registry, source session.PluginSource, repos *session.Repos, expected *session.Expected, agentFiles *session.ReviewerAgents, makers boxes.ReviewerMaker, routes *boxRoutes, logger shared.Logger) (*session.Reviews, *reviewerHosts, error) {
-	if cfg.Review.Dir == "" || makers == nil || routes == nil || source == nil || repos == nil {
+func reviewer(base context.Context, cfg PageConfig, reg *session.Registry, source session.PluginSource, repos *session.Repos, expected *session.Expected, agentFiles *session.ReviewerAgents, workloads session.Workloads, routes *boxRoutes, logger shared.Logger) (*session.Reviews, *reviewerHosts, error) {
+	if cfg.Review.Dir == "" || workloads == nil || routes == nil || source == nil || repos == nil {
 		return nil, nil, nil
 	}
 	if err := os.Remove(filepath.Join(cfg.Review.Dir, oldHostKeyFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		logger.Warn("review", "event", "old-key-not-removed", "file", oldHostKeyFile)
 	}
-	hosts := newReviewerHosts(makers, routes, cfg.Sandbox.Allowlist, cfg.Review.Dev, logger)
+	hosts := newReviewerHosts(workloads, routes, cfg.Sandbox.Allowlist, cfg.Review.Dev, reg.RunLimits().InUse().ReviewerRuns, logger)
+	if cfg.workloads != nil {
+		hosts.refusal = cloudReviewRefusal
+	}
 	sb, err := reviewSandbox(cfg, gitHostsOf(repos))
 	if err != nil {
 		return nil, nil, err
@@ -168,9 +171,10 @@ func reviewsWith(base context.Context, cfg PageConfig, reg *session.Registry, so
 		logger.Warn("development reviewer switched on; reviews run a fake, not Claude Code", "variable", "SF_DEV_REVIEWER")
 	}
 	rc := session.ReviewsConfig{
-		Host: host, Snapshots: files.Reviews{Dir: cfg.Review.Dir}, Records: state.Reviews{Dir: cfg.StateDir}, Replies: state.Replies{Dir: cfg.StateDir}, Plugins: source, Mains: mains, History: files.Reader{},
+		Host: host, Snapshots: files.Reviews{Dir: cfg.Review.Dir}, Records: state.NewReviews(cfg.records), Replies: state.Replies{Dir: cfg.StateDir}, Plugins: source, Mains: mains, History: files.Reader{},
 		Dir: cfg.Review.SeenAs, Command: command, Base: base, Show: reg.SetReview, Logger: logger,
-		Expected: expected, ShowSignIn: func(si session.SignIn) { reg.Notify(page.ReviewerFrame(si)) }, Audit: state.NewAudit(cfg.StateDir),
+		Expected: expected, ShowSignIn: func(si session.SignIn) { reg.Notify(page.ReviewerFrame(si)) }, Audit: state.NewAudit(cfg.records),
+		MaxRuns: reg.RunLimits().InUse().ReviewerRuns,
 	}
 	timeout, err := devReviewFor(cfg.Review.DevMinutes, developmentImage(boxes.DevMarker), logger)
 	if err != nil {
@@ -180,7 +184,7 @@ func reviewsWith(base context.Context, cfg PageConfig, reg *session.Registry, so
 	if checker, ok := host.(session.SignInChecker); ok {
 		rc.SignIns = checker
 	}
-	rc.Walkthroughs = state.NewWalkthroughs(cfg.StateDir)
+	rc.Walkthroughs = state.NewWalkthroughs(cfg.records)
 	if agentFiles != nil {
 		rc.AgentFiles = agentFiles
 	}

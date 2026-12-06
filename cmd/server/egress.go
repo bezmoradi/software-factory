@@ -18,6 +18,7 @@ import (
 
 	"github.com/bezmoradi/software-factory/internal/adapters/egress"
 	"github.com/bezmoradi/software-factory/internal/adapters/sandbox/boxes"
+	"github.com/bezmoradi/software-factory/internal/adapters/telemetry/otel"
 	"github.com/bezmoradi/software-factory/internal/core/shared"
 )
 
@@ -38,13 +39,14 @@ type EgressConfig struct {
 	ReviewListen string
 	StatusListen string
 	KeyFile      string
+	PassCallers  bool
 	Allow        []string
 	Deny         []string
 	Pool         []netip.Prefix
 	Limits       egress.Limits
 }
 
-func ServeEgress(ctx context.Context, args []string, logger shared.Logger) error {
+func ServeEgress(ctx context.Context, args []string, logger shared.Logger, tel *otel.Telemetry) error {
 	cfg, err := ParseEgressConfig(args, os.Getenv)
 	if err != nil {
 		return err
@@ -80,11 +82,12 @@ func ServeEgress(ctx context.Context, args []string, logger shared.Logger) error
 	live := egress.NewLive(policy, AgentsSide, ReviewersSide)
 	subnets, reviewers := egress.NewSubnets(cfg.Pool), egress.NewSubnets(cfg.Pool)
 	grants, tried := egress.NewGrants(live.Side(AgentsSide), cfg.Pool), egress.NewSubnetSeen()
+	passes := egress.NewPasses(time.Now)
 	status := &http.Server{
-		Handler: egress.StatusHandler(egress.StatusConfig{
+		Handler: tel.Handler(egress.StatusHandler(egress.StatusConfig{
 			Live: live, Books: []*egress.Refusals{agentsBook, reviewersBook},
-			Seen: map[string]*egress.Seen{AgentsSide: agentsSeen, ReviewersSide: reviewersSeen}, KeyFile: cfg.KeyFile, Subnets: subnets, Reviewers: reviewers, Grants: grants, Tried: tried, Logger: logger,
-		}),
+			Seen: map[string]*egress.Seen{AgentsSide: agentsSeen, ReviewersSide: reviewersSeen}, KeyFile: cfg.KeyFile, Subnets: subnets, Reviewers: reviewers, Grants: grants, Tried: tried, Passes: passes, PassMode: cfg.PassCallers, Logger: logger,
+		}), otel.Server{Listener: "egress-control", Skip: statusProbe, Extract: true}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
@@ -121,8 +124,14 @@ func ServeEgress(ctx context.Context, args []string, logger shared.Logger) error
 	} else {
 		reviewErr <- nil
 	}
-	proxy := egress.New(live.Side(AgentsSide), cfg.Limits, net.DefaultResolver, &net.Dialer{}, sided{logger, AgentsSide}, egress.Marks{Book: agentsBook, Side: AgentsSide, Seen: agentsSeen}).WithGrants(grants, tried)
-	proxyErr := proxy.Serve(ctx, egress.AllowSubnets(proxyListener, subnets, dropCounter(logger, "agents", "a session container's")))
+	proxy := egress.New(live.Side(AgentsSide), cfg.Limits, net.DefaultResolver, &net.Dialer{}, sided{logger, AgentsSide}, egress.Marks{Book: agentsBook, Side: AgentsSide, Seen: agentsSeen}).WithGrants(grants, tried).WithPasses(passes)
+	agentsListener := egress.AllowSubnets(proxyListener, subnets, dropCounter(logger, "agents", "a session container's"))
+	if cfg.PassCallers {
+		proxy.RequirePasses()
+		agentsListener = proxyListener
+		logger.Warn("egress callers", "mode", egress.CallersPass, "means", "every request on the agents' proxy needs a session's pass, and the sessions' network must reach only the engine and egress")
+	}
+	proxyErr := proxy.Serve(ctx, agentsListener)
 	cancel()
 	if err := <-reviewErr; err != nil && proxyErr == nil {
 		proxyErr = err
@@ -135,6 +144,10 @@ func ServeEgress(ctx context.Context, args []string, logger shared.Logger) error
 		return fmt.Errorf("egress: status: %w", err)
 	}
 	return proxyErr
+}
+
+func statusProbe(r *http.Request) bool {
+	return r.URL.Path == "/status"
 }
 
 func ParseEgressConfig(args []string, getenv func(string) string) (EgressConfig, error) {
@@ -154,6 +167,7 @@ func ParseEgressConfig(args []string, getenv func(string) string) (EgressConfig,
 	maxConns := fs.String("max-conns", env("EGRESS_MAX_CONNS", "256"), "maximum concurrent connections")
 	idle := fs.String("idle-timeout", env("EGRESS_IDLE_TIMEOUT", "5m"), "close a tunnel after this long with no bytes either way")
 	total := fs.String("max-duration", env("EGRESS_MAX_DURATION", "1h"), "close a tunnel after this long")
+	callers := fs.String("callers", env("SF_EGRESS_CALLERS", egress.CallersAddress), "how the agents' proxy knows a session's request: address, by its container's address with any pass it brings checked, or pass, by its pass alone")
 	if err := fs.Parse(args); err != nil {
 		return EgressConfig{}, err
 	}
@@ -177,7 +191,14 @@ func ParseEgressConfig(args []string, getenv func(string) string) (EgressConfig,
 	if err != nil {
 		return EgressConfig{}, fmt.Errorf("egress: %w", err)
 	}
+	if *callers != egress.CallersAddress && *callers != egress.CallersPass {
+		return EgressConfig{}, fmt.Errorf("egress: SF_EGRESS_CALLERS must be %s or %s, got %q", egress.CallersAddress, egress.CallersPass, *callers)
+	}
+	if *callers == egress.CallersPass && *keyFile == "" {
+		return EgressConfig{}, errors.New("egress: SF_EGRESS_CALLERS=pass needs the control channel (EGRESS_CONTROL_KEY_FILE), since the sessions' passes come only through it")
+	}
 	return EgressConfig{
+		PassCallers:  *callers == egress.CallersPass,
 		Listen:       *listen,
 		ReviewListen: *reviewListen,
 		StatusListen: *statusListen,

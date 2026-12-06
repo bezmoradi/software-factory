@@ -176,7 +176,7 @@ func (g *Grants) SavePreset(ctx context.Context, d PresetDraft) (string, error) 
 	g.mu.Lock()
 	if g.presetsBroken {
 		g.mu.Unlock()
-		return "", conflict("state", "The engine couldn't read presets.json, so it saves no preset. Move the file out of the engine's state folder and restart the engine.")
+		return "", conflict("state", "The engine couldn't read its record of access presets, so it saves no preset. Fix or delete the record with the engine's store command and restart the engine.")
 	}
 	if slices.ContainsFunc(g.presets, func(x Preset) bool { return strings.EqualFold(x.Name, name) }) {
 		g.mu.Unlock()
@@ -203,7 +203,7 @@ func (g *Grants) DeletePreset(ctx context.Context, id string) (string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.presetsBroken {
-		return "", conflict("state", "The engine couldn't read presets.json, so it deletes no preset.")
+		return "", conflict("state", "The engine couldn't read its record of access presets, so it deletes no preset.")
 	}
 	i := slices.IndexFunc(g.presets, func(p Preset) bool { return p.ID == id })
 	if i < 0 {

@@ -2,7 +2,6 @@ package session
 
 import (
 	"crypto/subtle"
-	"net/netip"
 	"strconv"
 	"sync"
 	"time"
@@ -23,7 +22,8 @@ type PreviewOffer struct {
 }
 
 type PreviewTarget struct {
-	Addr    netip.AddrPort
+	Dial    string
+	Port    int
 	Allowed bool
 	Stopped bool
 }
@@ -57,15 +57,11 @@ func previewOff(i Info) string {
 	return ""
 }
 
-func (d *Dispatcher) boxAddr(box string) (netip.Addr, bool) {
+func (d *Dispatcher) boxReach(box string, port int) (string, bool) {
 	if !d.boxed() || box == "" {
-		return netip.Addr{}, false
+		return "", false
 	}
-	info, ok := d.cfg.Routes.Info(box)
-	if !ok || !info.Agent.IsValid() {
-		return netip.Addr{}, false
-	}
-	return info.Agent, true
+	return d.cfg.Routes.Reach(box, port)
 }
 
 func (d *Dispatcher) portBase(sid string) int {
@@ -80,7 +76,7 @@ func (p *Previews) offer(sid string, port int) (PreviewOffer, error) {
 	if !ok {
 		return PreviewOffer{}, notFound("session", "The engine has no session of that id.")
 	}
-	if _, up := p.d.boxAddr(box); !up {
+	if _, up := p.d.boxReach(box, 0); !up {
 		return PreviewOffer{}, conflict("stopped", saidPreviewStopped)
 	}
 	base := p.d.portBase(sid)
@@ -165,11 +161,11 @@ func (p *Previews) Target(host string, cookies []string) PreviewTarget {
 		target.Stopped = true
 		return target
 	}
-	addr, up := p.d.boxAddr(box)
+	dial, up := p.d.boxReach(box, port)
 	if !up {
 		target.Stopped = true
 		return target
 	}
-	target.Addr = netip.AddrPortFrom(addr, uint16(port))
+	target.Dial, target.Port = dial, port
 	return target
 }

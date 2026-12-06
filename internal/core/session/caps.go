@@ -285,8 +285,8 @@ func (l *Limits) stateLocked() CapsState {
 }
 
 const (
-	capsUnreadTurn = "The engine couldn't read its caps (caps.json), so it counts every cap as reached and doesn't pass on new messages. Fix the file in the engine's state folder and restart the engine."
-	capsUnreadHeld = "the engine couldn't read its caps (caps.json), so it counts every cap as reached and starts no automatic review and no automatic Send findings; the person can still press Review"
+	capsUnreadTurn = "The engine couldn't read its caps, so it counts every cap as reached and doesn't pass on new messages. Fix or delete the record with the engine's store command and restart the engine."
+	capsUnreadHeld = "the engine couldn't read its caps, so it counts every cap as reached and starts no automatic review and no automatic Send findings; the person can still press Review"
 )
 
 func (l *Limits) unreadLocked() bool {

@@ -31,9 +31,21 @@ const (
 )
 
 type boxEntry struct {
-	info session.BoxInfo
-	host agentHost
-	up   time.Time
+	info   session.BoxInfo
+	place  boxes.Place
+	host   agentHost
+	client *agenthost.Client
+	up     time.Time
+}
+
+func placeIn(info session.BoxInfo) boxes.Place {
+	p, _ := boxes.ParsePlace(info.Place)
+	return p
+}
+
+func placeNet(place string) (netip.Prefix, netip.Addr, bool) {
+	p, ok := boxes.ParsePlace(place)
+	return p.Subnet, p.Gateway, ok
 }
 
 type boxRoutes struct {
@@ -122,14 +134,14 @@ func (b *boxRoutes) useListener(l *page.BoxListener) {
 	}
 	b.mu.Unlock()
 	for _, e := range entries {
-		l.Allow(e.info.Box, e.info.Engine, e.info.Agent)
+		l.Allow(e.info.Box, e.place.Engine, e.place.Agent)
 	}
 }
 
 func (b *boxRoutes) subnetsLocked() []netip.Prefix {
 	out := make([]netip.Prefix, 0, len(b.hosts))
 	for _, e := range b.hosts {
-		out = append(out, e.info.Subnet)
+		out = append(out, e.place.Subnet)
 	}
 	slices.SortFunc(out, func(x, y netip.Prefix) int { return x.Addr().Compare(y.Addr()) })
 	return out
@@ -152,7 +164,7 @@ func (b *boxRoutes) reviewerUp(ctx context.Context, run string, subnet netip.Pre
 	b.mu.Lock()
 	var stale []string
 	for box, e := range b.hosts {
-		if e.info.Subnet.Overlaps(subnet) {
+		if e.place.Subnet.Overlaps(subnet) {
 			stale = append(stale, box)
 		}
 	}
@@ -197,13 +209,18 @@ func (b *boxRoutes) sendSubnets(ctx context.Context) error {
 	b.mu.Lock()
 	subnets, reviews := b.subnetsLocked(), b.reviewSubnetsLocked()
 	acts, lists := b.actionSubnetsLocked()
+	placed := make(map[string]netip.Prefix, len(b.hosts))
+	for box, e := range b.hosts {
+		placed[box] = e.place.Subnet
+	}
 	b.mu.Unlock()
+	passes := b.passEntries(placed)
 	grants := b.grantLists()
 	sent := maps.Clone(grants)
 	maps.Copy(grants, lists)
 	sctx, cancel := context.WithTimeout(ctx, subnetsFor)
 	defer cancel()
-	if err := b.control.SetBoxes(sctx, subnets, reviews, acts, grants, b.ownNetworks(), b.gitNames()); err != nil {
+	if err := b.control.SetBoxes(sctx, subnets, reviews, acts, grants, b.ownNetworks(), b.gitNames(), passes); err != nil {
 		return err
 	}
 	grants = sent
@@ -213,13 +230,29 @@ func (b *boxRoutes) sendSubnets(ctx context.Context) error {
 	return nil
 }
 
-func (b *boxRoutes) Up(ctx context.Context, info session.BoxInfo) error {
+func (b *boxRoutes) passEntries(placed map[string]netip.Prefix) []docker.BoxPassEntry {
+	if b.reg == nil {
+		return nil
+	}
+	digests := b.reg.BoxPassDigests()
+	out := make([]docker.BoxPassEntry, 0, len(placed))
+	for box, subnet := range placed {
+		if d, ok := digests[box]; ok {
+			out = append(out, docker.BoxPassEntry{Box: box, Subnet: subnet, Digest: d})
+		}
+	}
+	slices.SortFunc(out, func(x, y docker.BoxPassEntry) int { return strings.Compare(x.Box, y.Box) })
+	return out
+}
+
+func (b *boxRoutes) Up(ctx context.Context, info session.BoxInfo, pass string) error {
 	if !session.ValidBox(info.Box) || info.Host == "" {
 		return errors.New("the box helper's answer names no agent-host")
 	}
-	if !boxes.InPool(b.pool, info.Subnet) {
+	place := placeIn(info)
+	if !boxes.InPool(b.pool, place.Subnet) {
 		b.logger.Warn("boxes", "event", "subnet-outside-pool", "box", info.Box)
-		return errors.New("the box helper put the session's container on " + info.Subnet.String() + ", outside SF_BOX_SUBNETS, so the engine doesn't route to it")
+		return errors.New("the box helper put the session's container on " + place.Subnet.String() + ", outside SF_BOX_SUBNETS, so the engine doesn't route to it")
 	}
 	client, err := agenthost.NewClient(info.Host)
 	if err != nil {
@@ -228,12 +261,12 @@ func (b *boxRoutes) Up(ctx context.Context, info session.BoxInfo) error {
 	b.mu.Lock()
 	var stale []string
 	for box, e := range b.hosts {
-		if box != info.Box && (e.info.Subnet.Overlaps(info.Subnet) || e.info.Agent == info.Agent) {
+		if box != info.Box && (e.place.Subnet.Overlaps(place.Subnet) || e.place.Agent == place.Agent) {
 			stale = append(stale, box)
 		}
 	}
 	for run, p := range b.reviews {
-		if p.Overlaps(info.Subnet) {
+		if p.Overlaps(place.Subnet) {
 			delete(b.reviews, run)
 		}
 	}
@@ -243,16 +276,38 @@ func (b *boxRoutes) Up(ctx context.Context, info session.BoxInfo) error {
 		b.logger.Warn("boxes", "event", "stale-route-evicted", "box", box, "by", info.Box)
 		b.Down(box)
 	}
+	if err := client.GiveBoxPass(ctx, pass); err != nil {
+		b.logger.Warn("boxes", "event", "pass-not-given", "box", info.Box)
+		return errors.New("its agent-host didn't take the pass the engine made for it: " + err.Error())
+	}
 	b.mu.Lock()
-	b.hosts[info.Box] = boxEntry{info: info, host: withGateway(client, b.allow), up: time.Now()}
+	b.hosts[info.Box] = boxEntry{info: info, place: place, host: withGateway(client, b.allow), client: client, up: time.Now()}
 	l := b.listener
 	b.mu.Unlock()
 	if l != nil {
-		l.Allow(info.Box, info.Engine, info.Agent)
+		l.Allow(info.Box, place.Engine, place.Agent)
 	}
 	if err := b.sendSubnets(ctx); err != nil {
 		b.logger.Warn("boxes", "event", "egress-not-set", "box", info.Box)
 		return errors.New("egress didn't take the session container's network: " + err.Error())
+	}
+	return nil
+}
+
+func (b *boxRoutes) Repass(ctx context.Context, box, pass string) error {
+	b.mu.Lock()
+	e, ok := b.hosts[box]
+	b.mu.Unlock()
+	if !ok || e.client == nil {
+		return errors.New("the engine has no route to the session's container")
+	}
+	if err := e.client.GiveBoxPass(ctx, pass); err != nil {
+		b.logger.Warn("boxes", "event", "pass-not-given", "box", box)
+		return errors.New("its agent-host didn't take the pass the engine made for it: " + err.Error())
+	}
+	if err := b.sendSubnets(ctx); err != nil {
+		b.logger.Warn("boxes", "event", "egress-not-set", "box", box)
+		return errors.New("egress didn't take the session container's new pass: " + err.Error())
 	}
 	return nil
 }
@@ -305,6 +360,16 @@ func (b *boxRoutes) Info(box string) (session.BoxInfo, bool) {
 	defer b.mu.Unlock()
 	e, ok := b.hosts[box]
 	return e.info, ok
+}
+
+func (b *boxRoutes) Reach(box string, port int) (string, bool) {
+	b.mu.Lock()
+	e, ok := b.hosts[box]
+	b.mu.Unlock()
+	if !ok || !e.place.Agent.IsValid() {
+		return "", false
+	}
+	return netip.AddrPortFrom(e.place.Agent, uint16(port)).String(), true
 }
 
 func (b *boxRoutes) watch(ctx context.Context) {

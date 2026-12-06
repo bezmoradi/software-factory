@@ -20,6 +20,26 @@ x-egress-lists: &egress-lists
   EGRESS_ALLOW: ${SF_ALLOW:-api.anthropic.com,claude.ai,claude.com,platform.claude.com},${SF_EXTRA_ALLOW:-}
   EGRESS_DENY: ${SF_EXTRA_DENY:-}
 
+x-telemetry: &telemetry
+  OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+  OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:-}
+  OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: ${OTEL_EXPORTER_OTLP_LOGS_ENDPOINT:-}
+  OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-}
+  OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+  OTEL_EXPORTER_OTLP_INSECURE: ${OTEL_EXPORTER_OTLP_INSECURE:-}
+  OTEL_EXPORTER_OTLP_CERTIFICATE: ${OTEL_EXPORTER_OTLP_CERTIFICATE:-}
+  OTEL_EXPORTER_OTLP_TIMEOUT: ${OTEL_EXPORTER_OTLP_TIMEOUT:-}
+  OTEL_EXPORTER_OTLP_COMPRESSION: ${OTEL_EXPORTER_OTLP_COMPRESSION:-}
+  OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-}
+  OTEL_METRICS_EXPORTER: ${OTEL_METRICS_EXPORTER:-}
+  OTEL_LOGS_EXPORTER: ${OTEL_LOGS_EXPORTER:-}
+  OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-}
+  OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-}
+  OTEL_METRIC_EXPORT_INTERVAL: ${OTEL_METRIC_EXPORT_INTERVAL:-}
+  OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-}
+
 services:
   engine:
     <<: [*image, *hardening]
@@ -28,7 +48,7 @@ services:
       target: runtime
     user: engine
     environment:
-      <<: *egress-lists
+      <<: [*egress-lists, *telemetry]
       PORT: "8080"
       GOMEMLIMIT: 800MiB
       SF_PAGE_HOST: 0.0.0.0
@@ -99,6 +119,7 @@ services:
     group_add: ["${SF_DOCKER_GID:-0}"]
     command: ["box-helper"]
     environment:
+      <<: *telemetry
       GOMEMLIMIT: 48MiB
       SF_HELPER_LISTEN: ":8099"
       SF_HELPER_KEY_FILE: /run/sf-helper/key
@@ -135,7 +156,7 @@ services:
     user: egress
     command: ["egress"]
     environment:
-      <<: *egress-lists
+      <<: [*egress-lists, *telemetry]
       EGRESS_LISTEN: 0.0.0.0:3130
       EGRESS_REVIEW_LISTEN: 0.0.0.0:3128
       EGRESS_STATUS_LISTEN: egress-control:3129

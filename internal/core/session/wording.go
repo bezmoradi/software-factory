@@ -186,6 +186,7 @@ var egressReason = map[string]string{
 	"not_allowlisted": "not on the allowlist", "git_host": "a git host, always refused", "port": "a port other than 443", "method": "plain HTTP, not HTTPS",
 	"ip_literal": "an IP address, not a name", "sni_mismatch": "a TLS name sent through another host", "private_address": "a private address",
 	"resolve_failed": "the name didn’t resolve", "dial_failed": "the host didn’t answer", "no_sni": "no TLS name", "ech": "encrypted TLS hello", "not_tls": "not TLS", "invalid_host": "not a host name",
+	"session_pass": "a session pass egress doesn’t take",
 }
 
 func EgressReasonLabel(reason string) string {

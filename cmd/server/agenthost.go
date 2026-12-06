@@ -17,6 +17,7 @@ import (
 	"golang.org/x/net/netutil"
 
 	"github.com/bezmoradi/software-factory/internal/adapters/agenthost"
+	"github.com/bezmoradi/software-factory/internal/adapters/telemetry/otel"
 	"github.com/bezmoradi/software-factory/internal/core/session"
 	"github.com/bezmoradi/software-factory/internal/core/shared"
 )
@@ -98,9 +99,10 @@ func ServeAgentHost(ctx context.Context, args []string, logger shared.Logger) er
 	if err != nil {
 		return err
 	}
+	pass := agenthost.NewBoxPass()
 	host, err := agenthost.New(agenthost.Config{
 		Workspace: cfg.Workspace, AgentsBin: cfg.AgentsBin, PluginSocket: cfg.PluginSocket, Git: cfg.Git, MaxProcesses: cfg.MaxProcesses,
-		Review: cfg.Review, Environ: os.Environ(), Logger: logger,
+		Review: cfg.Review, Environ: os.Environ(), Pass: pass, Logger: logger,
 	})
 	if err != nil {
 		return err
@@ -114,7 +116,7 @@ func ServeAgentHost(ctx context.Context, args []string, logger shared.Logger) er
 	defer cancel()
 	errs := make(chan error, 3)
 	if cfg.PluginSocket != "" {
-		relay, err := agenthost.Relay(cfg.Engine, logger)
+		relay, err := agenthost.Relay(cfg.Engine, logger, pass)
 		if err != nil {
 			_ = ln.Close()
 			return err
@@ -126,7 +128,7 @@ func ServeAgentHost(ctx context.Context, args []string, logger shared.Logger) er
 		}
 		defer func() { _ = os.Remove(cfg.PluginSocket) }()
 		go func() { errs <- agenthost.ServeRelay(ctx, sock, relay) }()
-		signer, err := agenthost.SSHAgent(cfg.Engine, logger)
+		signer, err := agenthost.SSHAgent(cfg.Engine, logger, pass)
 		if err != nil {
 			_ = ln.Close()
 			return err
@@ -138,9 +140,14 @@ func ServeAgentHost(ctx context.Context, args []string, logger shared.Logger) er
 		}
 		defer func() { _ = os.Remove(session.SSHAgentSocket) }()
 		go func() { errs <- agenthost.ServeSSHAgent(ctx, keys, signer) }()
+		if front, err := agenthost.ListenEgressFront(); err != nil {
+			logger.Warn("egress front", "event", "not-listening", "address", session.EgressFrontAt)
+		} else {
+			go func() { _ = agenthost.NewEgressFront(session.PortProxy, pass, logger).Serve(ctx, front) }()
+		}
 	}
 	srv := &http.Server{
-		Handler:           bodyDeadline(host.Handler()),
+		Handler:           otel.Extracting(bodyDeadline(host.Handler())),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       time.Minute,
 		MaxHeaderBytes:    16 << 10,

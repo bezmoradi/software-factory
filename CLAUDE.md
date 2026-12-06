@@ -26,20 +26,28 @@ internal/
   core/
     shared/    # cross-cutting contracts: the logger port
     session/ gate/ review/ push/ workflow/ level/ agent/  # core areas
+    caller/    # who is calling: the Callers port the page server asks about each request's bearer
+    storage/   # the storage port: get, list one partition, apply up to 100 writes all or nothing, a counter; Check holds its limits
   adapters/  # implement the ports; the only place third-party libs live
     engines/acp/  # the ACP client, for the development agent (Claude Code runs through the plugin and agent-host)
     sandbox/docker/  # the sandbox check and its probe
     sandbox/boxes/   # the box helper: Docker's Engine API over its socket, the sessions' and reviewer containers' recipes, its HTTPS API and the engine's client
+    sandbox/controlplane/  # the engine's client of a control plane's workload API, for reviewer and verification runs (SF_WORKLOADS_URL)
     install/npm/  # agent installs from npm at pinned versions, and knackpack from git at the head of its main
     install/releases/  # the update check's anonymous calls to GitHub's REST API for the newest release
     git/{files,push,remote,state,workspace}/  # reading .git files and writing review snapshots; pushing; cloning and fetching; the repository record, host tokens and review records; the workspace volume's free space and worktree sizes
     git/keep/  # the engine's copy of each session's commits, and Restore branch
     http/page/  # the API server the page calls: routes, middleware, health probe
+    signin/pagekey/  # the page key: issues it, ends it, and answers the Callers port
+    signin/introspection/  # SF_SIGNIN=introspection: asks an RFC 7662 endpoint about each bearer token (docs/signin.md)
     access/{sshsign,sts}/  # the engine's SSH signing and its AWS STS calls for access grants
     access/actions/  # engine-run actions: each run's spec in the actions volume, and the action container's runner and SSH agent
     agenthost/  # agent-host
     egress/  # the egress proxy
+    store/sqlite/  # the storage port over a SQLite file: WAL, one writer, 0600 files the engine's user owns
+    store/dynamodb/  # the storage port over DynamoDB when SF_DYNAMODB_TABLE is set, with task-role credentials only
     loggers/slog/  # logging adapter (implements the logger port)
+    telemetry/otel/  # OpenTelemetry: off until an OTLP endpoint is set (docs/telemetry.md)
 configs/  # loads .env into the process environment
 tools/  # small project-root helpers
 .env  # configuration — see .claude/rules/environment-variables.md

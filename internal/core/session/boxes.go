@@ -3,9 +3,9 @@ package session
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"net/netip"
 )
 
 type BoxKind int
@@ -39,10 +39,8 @@ type Boxes interface {
 }
 
 type BoxInfo struct {
-	Box, State, Recipe, Host string
-	Engine, Agent, Gateway   netip.Addr
-	Subnet                   netip.Prefix
-	Facts                    []string
+	Box, State, Recipe, Host, Place string
+	Facts                           []string
 }
 
 var (
@@ -74,4 +72,26 @@ func NewBox() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(b), nil
+}
+
+const (
+	BoxPassHeader = "X-SF-Box-Pass"
+	BoxPassLength = 43
+	boxPassBytes  = 32
+)
+
+func NewBoxPass() (string, error) {
+	b := make([]byte, boxPassBytes)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+func ValidBoxPass(s string) bool {
+	if len(s) != BoxPassLength {
+		return false
+	}
+	b, err := base64.RawURLEncoding.Strict().DecodeString(s)
+	return err == nil && len(b) == boxPassBytes
 }

@@ -14,8 +14,6 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/shared"
 )
 
-var _ session.VerifierHost = (*Client)(nil)
-
 const (
 	minVerifyLimit = time.Minute
 	maxVerifyLimit = maxVerifyMinutes * time.Minute
@@ -53,49 +51,49 @@ func timeOf(ms int64) time.Time {
 	return time.UnixMilli(ms)
 }
 
-func (c *Client) StartVerifier(ctx context.Context, run, digest string, browser bool) (session.VerifierInfo, error) {
+func (c *Client) startVerifier(ctx context.Context, run, digest string, browser bool) (session.Workload, error) {
 	if digest == "" {
-		return session.VerifierInfo{}, fmt.Errorf("%w: a verification run needs its image's digest", session.ErrBoxRefused)
+		return session.Workload{}, fmt.Errorf("%w: a verification run needs its image's digest", session.ErrBoxRefused)
 	}
 	p, err := verifierPath(run, digest)
 	if err != nil {
-		return session.VerifierInfo{}, err
+		return session.Workload{}, err
 	}
 	if browser {
 		p += "/" + browserSeg
 	}
 	data, err := c.do(ctx, http.MethodPut, p, maxBoxAnswer, startFor+30*time.Second)
 	if err != nil {
-		return session.VerifierInfo{}, err
+		return session.Workload{}, err
 	}
 	v, err := verifierFrom(data, run)
 	if err != nil {
-		return session.VerifierInfo{}, err
+		return session.Workload{}, err
 	}
 	if v.Digest != digest || v.Recipe == "" {
-		return session.VerifierInfo{}, fmt.Errorf("%w: its answer names another image than the one asked for", session.ErrBoxUnavailable)
+		return session.Workload{}, fmt.Errorf("%w: its answer names another image than the one asked for", session.ErrBoxUnavailable)
 	}
-	return session.VerifierInfo{Run: v.Run, Image: v.Image, Digest: v.Digest, Limit: time.Duration(v.LimitSeconds) * time.Second, Recipe: v.Recipe}, nil
+	return session.Workload{Kind: session.WorkloadVerification, ID: v.Run, Image: v.Image, Digest: v.Digest, Limit: time.Duration(v.LimitSeconds) * time.Second, Recipe: v.Recipe}, nil
 }
 
-func (c *Client) VerifierState(ctx context.Context, run string) (session.VerifierState, error) {
+func (c *Client) verifierState(ctx context.Context, run string) (session.WorkloadState, error) {
 	p, err := verifierPath(run, "")
 	if err != nil {
-		return session.VerifierState{}, err
+		return session.WorkloadState{}, err
 	}
 	data, err := c.do(ctx, http.MethodGet, p, maxBoxAnswer, otherFor+30*time.Second)
 	if err != nil {
-		return session.VerifierState{}, err
+		return session.WorkloadState{}, err
 	}
 	v, err := verifierFrom(data, run)
 	if err != nil {
-		return session.VerifierState{}, err
+		return session.WorkloadState{}, err
 	}
-	return session.VerifierState{Run: v.Run, State: v.State, ExitCode: v.ExitCode, OOMKilled: v.OOMKilled, Error: oneLine(v.Error), StartedAt: timeOf(v.StartedAt),
+	return session.WorkloadState{Run: v.Run, State: v.State, ExitCode: v.ExitCode, OOMKilled: v.OOMKilled, Error: oneLine(v.Error), StartedAt: timeOf(v.StartedAt),
 		FinishedAt: timeOf(v.FinishedAt), Image: v.Image, Digest: v.Digest, Limit: time.Duration(v.LimitSeconds) * time.Second}, nil
 }
 
-func (c *Client) VerifierLog(ctx context.Context, run string) (string, error) {
+func (c *Client) verifierLog(ctx context.Context, run string) (string, error) {
 	p, err := verifierPath(run, "")
 	if err != nil {
 		return "", err
@@ -111,7 +109,7 @@ func (c *Client) VerifierLog(ctx context.Context, run string) (string, error) {
 	return l.Log, nil
 }
 
-func (c *Client) RemoveVerifier(ctx context.Context, run string) error {
+func (c *Client) removeVerifier(ctx context.Context, run string) error {
 	p, err := verifierPath(run, "")
 	if err != nil {
 		return err
@@ -120,7 +118,7 @@ func (c *Client) RemoveVerifier(ctx context.Context, run string) error {
 	return err
 }
 
-func (c *Client) ListVerifiers(ctx context.Context) ([]session.BoxInfo, error) {
+func (c *Client) listVerifiers(ctx context.Context) ([]session.BoxInfo, error) {
 	data, err := c.do(ctx, http.MethodGet, "/v1/verifiers", maxListAnswer, otherFor+30*time.Second)
 	if err != nil {
 		return nil, err
@@ -152,7 +150,7 @@ func (b cancelBody) Close() error {
 	return err
 }
 
-func (c *Client) VerifierOut(ctx context.Context, run string) (io.ReadCloser, error) {
+func (c *Client) verifierOut(ctx context.Context, run string) (io.ReadCloser, error) {
 	p, err := verifierPath(run, "")
 	if err != nil {
 		return nil, err

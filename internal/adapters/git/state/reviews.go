@@ -6,19 +6,37 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bezmoradi/software-factory/internal/core/review"
 	"github.com/bezmoradi/software-factory/internal/core/session"
+	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
 const (
-	reviewsFile    = "reviews.json"
-	reviewsVersion = 2
+	reviewsFile         = "reviews.json"
+	reviewsPart         = "reviews"
+	reviewsMetaPart     = "reviews-meta"
+	importedReviewsPart = "imported-reviews"
+	lostSort            = "lost"
+	reviewsVersion      = 2
 )
 
 type Reviews struct {
-	Dir string
+	dir  string
+	rows ordered
+	lost *doc
+}
+
+func NewReviews(b Base) Reviews {
+	return Reviews{dir: b.Dir, rows: ordered{rows{store: b.records, part: reviewsPart}}, lost: &doc{store: b.records, key: storage.Key{Part: reviewsMetaPart, Sort: lostSort}}}
+}
+
+func ImportedReviews(b Base) func() ([]session.ReviewEntry, error) {
+	return Reviews{dir: b.Dir, rows: ordered{rows{store: b.records, part: importedReviewsPart}}}.Load
 }
 
 var _ session.ReviewRecords = Reviews{}
@@ -88,72 +106,132 @@ type lostJSON struct {
 	Since  time.Time `json:"since"`
 }
 
-func (s Reviews) Load() ([]session.ReviewEntry, error) {
-	data, err := read(s.Dir, reviewsFile)
-	if err != nil || data == nil {
-		return []session.ReviewEntry{}, err
+type reviewRowJSON struct {
+	Version int   `json:"version"`
+	Order   int64 `json:"order"`
+	reviewJSON
+}
+
+type lostRowJSON struct {
+	Version int `json:"version"`
+	lostJSON
+}
+
+var errReviews = errors.New("the review records aren't ones this engine reads")
+
+func reviewKeyOf(r reviewJSON) review.Key {
+	return review.Key{Commit: r.Commit, Branch: r.Branch, Agent: r.Agent}.AtRun(r.Run)
+}
+
+func reviewSort(k review.Key) string {
+	parts := []string{k.Commit, k.Branch, k.Agent}
+	id := strings.Join(append(parts, strconv.Itoa(k.Number())), "#")
+	if slices.ContainsFunc(parts, func(p string) bool { return strings.Contains(p, "#") }) || !utf8.ValidString(id) || strings.ContainsRune(id, 0) || len(id) > storage.MaxSort {
+		return "#" + idSort(append(parts, strconv.Itoa(k.Number()))...)
 	}
-	var f reviewsJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version < 1 || f.Version > reviewsVersion {
-		return nil, errors.New("reviews.json isn't a review record this engine reads")
+	return id
+}
+
+func (s Reviews) read() ([]reviewJSON, *lostJSON, []storage.Item, error) {
+	items, err := s.rows.rows.load()
+	if err != nil {
+		return nil, nil, nil, err
 	}
-	out := make([]session.ReviewEntry, 0, len(f.Reviews))
+	if items, err = s.rows.inOrder(items); err != nil {
+		return nil, nil, nil, errReviews
+	}
+	list := make([]reviewJSON, 0, len(items))
+	for _, it := range items {
+		var row reviewRowJSON
+		if err := json.Unmarshal(it.Value, &row); err != nil || row.Version != 1 || it.Key.Sort != reviewSort(reviewKeyOf(row.reviewJSON)) {
+			return nil, nil, nil, errReviews
+		}
+		list = append(list, row.reviewJSON)
+	}
+	if s.lost == nil {
+		return list, nil, items, nil
+	}
+	data, found, err := s.lost.load()
+	if err != nil || !found {
+		return list, nil, items, err
+	}
+	var l lostRowJSON
+	if err := json.Unmarshal(data, &l); err != nil || l.Version != 1 {
+		return nil, nil, nil, errReviews
+	}
+	l.Blocks = max(l.Blocks, 1)
+	return list, &l.lostJSON, items, nil
+}
+
+func pickReviews(list []reviewJSON) ([]reviewJSON, int) {
+	out := make([]reviewJSON, 0, len(list))
+	skipped := 0
 	at := map[review.Key]int{}
-	for _, r := range f.Reviews {
-		stays := review.State(r.State) == review.Block && r.Override == ""
+	stays := func(r reviewJSON) bool { return review.State(r.State) == review.Block && r.Override == "" }
+	for _, r := range list {
 		if !session.ValidReviewChoice(r.RunModel, r.RunEffort) {
-			if !stays {
+			if !stays(r) {
+				skipped++
 				continue
 			}
 			r.RunModel, r.RunEffort = "", ""
 		}
-		if f.Version == 1 {
-			r.Run, r.Advisory = 0, false
-		}
 		if r.Run < 0 || r.Run > review.MaxRuns {
-			if !stays {
+			if !stays(r) {
+				skipped++
 				continue
 			}
 			r.Run = min(max(r.Run, 0), review.MaxRuns)
 		}
-		e := session.ReviewEntry{
-			Key:  review.Key{Commit: r.Commit, Branch: r.Branch, Agent: r.Agent}.AtRun(r.Run),
-			Role: review.Role(r.Role),
-			Record: review.Record{Provider: r.Provider, State: review.State(r.State), Verdict: r.Verdict,
-				Channel: review.Channel(r.Channel), Override: r.Override, Shaped: r.Shaped, Advisory: r.Advisory},
-			Cited: citedOf(r),
-			Base:  r.Base, Since: r.Since, Covers: r.Covers, Message: r.Message, Reason: r.Reason, CostUSD: max(r.CostUSD, 0), StartedAt: r.StartedAt, EndedAt: r.EndedAt,
-			Clipped: r.Clipped, Auto: r.Auto, PluginCommit: matching(r.PluginCommit, commitID), ClaudeCode: matching(r.ClaudeCode, versionText),
-			Models: matchingAll(r.Models, modelName, maxModels), RunModel: r.RunModel, RunEffort: r.RunEffort, Turns: inRange(r.Turns, 0, maxTurns), Denied: matchingAll(r.Denied, toolName, maxDenied),
-			Failure: matching(r.Failure, failureKind), Attempt: max(inRange(r.Attempt, 1, maxAttempt), 1), AutoAttempts: inRange(r.AutoAttempts, 0, maxAttempt),
-			Approved: matching(r.Approved, approvalDigest), Team: matching(r.Team, approvalDigest),
-			Pack: matching(r.Pack, packName), PackVersion: matching(r.PackVersion, packVersion), PackDigest: matching(r.PackDigest, approvalDigest),
-			ReqIDs: requirementIDs(r.ReqIDs),
-		}
-		i, seen := at[e.Key]
+		k := reviewKeyOf(r)
+		i, seen := at[k]
 		switch {
 		case !seen:
-			at[e.Key] = len(out)
-			out = append(out, e)
-		case stays || out[i].Record.State != review.Block || out[i].Record.Override != "":
-			out[i] = e
+			at[k] = len(out)
+			out = append(out, r)
+		case stays(r) || !stays(out[i]):
+			out[i] = r
 		}
+	}
+	return out, skipped
+}
+
+func reviewEntryOf(r reviewJSON) session.ReviewEntry {
+	return session.ReviewEntry{
+		Key:  reviewKeyOf(r),
+		Role: review.Role(r.Role),
+		Record: review.Record{Provider: r.Provider, State: review.State(r.State), Verdict: r.Verdict,
+			Channel: review.Channel(r.Channel), Override: r.Override, Shaped: r.Shaped, Advisory: r.Advisory},
+		Cited: citedOf(r),
+		Base:  r.Base, Since: r.Since, Covers: r.Covers, Message: r.Message, Reason: r.Reason, CostUSD: max(r.CostUSD, 0), StartedAt: r.StartedAt, EndedAt: r.EndedAt,
+		Clipped: r.Clipped, Auto: r.Auto, PluginCommit: matching(r.PluginCommit, commitID), ClaudeCode: matching(r.ClaudeCode, versionText),
+		Models: matchingAll(r.Models, modelName, maxModels), RunModel: r.RunModel, RunEffort: r.RunEffort, Turns: inRange(r.Turns, 0, maxTurns), Denied: matchingAll(r.Denied, toolName, maxDenied),
+		Failure: matching(r.Failure, failureKind), Attempt: max(inRange(r.Attempt, 1, maxAttempt), 1), AutoAttempts: inRange(r.AutoAttempts, 0, maxAttempt),
+		Approved: matching(r.Approved, approvalDigest), Team: matching(r.Team, approvalDigest),
+		Pack: matching(r.Pack, packName), PackVersion: matching(r.PackVersion, packVersion), PackDigest: matching(r.PackDigest, approvalDigest),
+		ReqIDs: requirementIDs(r.ReqIDs),
+	}
+}
+
+func (s Reviews) Load() ([]session.ReviewEntry, error) {
+	list, _, _, err := s.read()
+	if err != nil {
+		return nil, err
+	}
+	picked, _ := pickReviews(list)
+	out := make([]session.ReviewEntry, 0, len(picked))
+	for _, r := range picked {
+		out = append(out, reviewEntryOf(r))
 	}
 	return out, nil
 }
 
 func (s Reviews) Lost() (session.ReviewsLost, error) {
-	data, err := read(s.Dir, reviewsFile)
-	if err != nil || data == nil {
+	_, lost, _, err := s.read()
+	if err != nil {
 		return session.ReviewsLost{}, err
 	}
-	var f struct {
-		Lost *lostJSON `json:"lost"`
-	}
-	if err := json.Unmarshal(data, &f); err != nil {
-		return session.ReviewsLost{}, errors.New("reviews.json isn't a review record this engine reads")
-	}
-	return lostOf(f.Lost), nil
+	return lostOf(lost), nil
 }
 
 func lostOf(l *lostJSON) session.ReviewsLost {
@@ -164,11 +242,11 @@ func lostOf(l *lostJSON) session.ReviewsLost {
 }
 
 func (s Reviews) Save(list []session.ReviewEntry) error {
-	before, lost, err := reviewsBefore(s.Dir)
+	before, lost, current, err := s.read()
 	if err != nil {
-		return fmt.Errorf("reviews.json can't be read, so the engine doesn't write over it: %w", err)
+		return fmt.Errorf("the review records can't be read, so the engine doesn't write over them: %w", err)
 	}
-	owner := ownerIn(s.Dir)
+	owner := ownerIn(s.dir)
 	worst := &lostJSON{Blocks: 1 << 40, Since: time.Now().UTC()}
 	var failed error
 	fits := func(l []session.ReviewEntry) bool {
@@ -189,12 +267,50 @@ func (s Reviews) Save(list []session.ReviewEntry) error {
 		}
 		lost.Blocks = min(lost.Blocks+dropped, 1<<40)
 	}
-	data, err := encode(reviewsFileOf(kept, owner, lost))
+	picked, skipped := pickReviews(reviewsFileOf(kept, owner, nil).Reviews)
+	want := make([]orderedRow, 0, len(picked))
+	for _, r := range picked {
+		row := reviewRowJSON{Version: 1, reviewJSON: r}
+		want = append(want, orderedRow{sort: reviewSort(reviewKeyOf(r)), encode: func(n int64) ([]byte, error) {
+			row.Order = n
+			return encodeValue(row)
+		}})
+	}
+	placed, err := s.rows.placed(current, "", want)
 	if err != nil {
 		return err
 	}
-	noteDropped(s.Dir, reviewsFile, reviewsGone(before, kept)+len(list)-len(kept))
-	return writeBytes(s.Dir, reviewsFile, data)
+	puts, deletes, err := s.rows.diff(current, placed)
+	if err != nil {
+		return err
+	}
+	if lost != nil && s.lost != nil {
+		value, err := encodeValue(lostRowJSON{Version: 1, lostJSON: *lost})
+		if err != nil {
+			return err
+		}
+		op, err := s.lost.put(value)
+		if err != nil {
+			return err
+		}
+		puts = append(op, puts...)
+	}
+	noteDropped(s.rows.store, reviewsFile, reviewsGone(before, kept)+len(list)-len(kept)+skipped)
+	return applyOps(s.rows.store, puts, deletes)
+}
+
+func reviewsGone(before []reviewJSON, kept []session.ReviewEntry) int {
+	keep := make(map[review.Key]bool, len(kept))
+	for _, e := range kept {
+		keep[review.Key{Commit: e.Key.Commit, Branch: e.Key.Branch, Agent: e.Key.Agent}] = true
+	}
+	gone := 0
+	for _, r := range before {
+		if !keep[review.Key{Commit: r.Commit, Branch: r.Branch, Agent: r.Agent}] {
+			gone++
+		}
+	}
+	return gone
 }
 
 func reviewsFileOf(list []session.ReviewEntry, owner string, lost *lostJSON) reviewsJSON {

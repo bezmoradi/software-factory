@@ -12,22 +12,26 @@ import (
 
 const (
 	grantsFile    = "grants.json"
-	grantsVersion = 4
 	maxGrantField = 200
 )
 
 var grantID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 type Grants struct {
-	Dir string
-	mu  *sync.Mutex
+	dir  string
+	rows ordered
+	mu   *sync.Mutex
 }
 
-func NewGrants(dir string) Grants { return Grants{Dir: dir, mu: &sync.Mutex{}} }
+func NewGrants(b Base) Grants {
+	return Grants{dir: b.Dir, rows: ordered{rows{store: b.records, part: "grants"}}, mu: &sync.Mutex{}}
+}
 
 var _ session.GrantStore = Grants{}
 
 type grantJSON struct {
+	Version    int      `json:"version"`
+	Order      int64    `json:"order"`
 	ID         string   `json:"id"`
 	Host       string   `json:"host,omitempty"`
 	Port       int      `json:"port,omitempty"`
@@ -46,12 +50,7 @@ type grantJSON struct {
 	Owner      string   `json:"owner,omitempty"`
 }
 
-type grantsJSON struct {
-	Version int         `json:"version"`
-	Grants  []grantJSON `json:"grants"`
-}
-
-var errGrantsFile = errors.New("grants.json isn't a list of grants this engine reads")
+var errGrants = errors.New("the saved grants aren't a list this engine reads")
 
 func (s Grants) lock() func() {
 	if s.mu == nil {
@@ -102,22 +101,22 @@ func grantOf(j grantJSON) (session.Grant, bool) {
 
 func (s Grants) Load() ([]session.Grant, error) {
 	defer s.lock()()
-	data, err := read(s.Dir, grantsFile)
+	items, err := s.rows.load()
 	if err != nil {
 		return nil, err
 	}
-	if data == nil {
-		return []session.Grant{}, nil
+	if len(items) > session.MaxGrants {
+		return nil, errGrants
 	}
-	var f grantsJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version < 1 || f.Version > grantsVersion || len(f.Grants) > session.MaxGrants {
-		return nil, errGrantsFile
-	}
-	out := make([]session.Grant, 0, len(f.Grants))
-	for _, j := range f.Grants {
+	out := make([]session.Grant, 0, len(items))
+	for _, it := range items {
+		var j grantJSON
+		if err := json.Unmarshal(it.Value, &j); err != nil || j.Version != 1 || j.ID != it.Key.Sort {
+			return nil, errGrants
+		}
 		g, ok := grantOf(j)
 		if !ok {
-			return nil, errGrantsFile
+			return nil, errGrants
 		}
 		out = append(out, g)
 	}
@@ -125,16 +124,19 @@ func (s Grants) Load() ([]session.Grant, error) {
 }
 
 func (s Grants) Save(list []session.Grant) error {
-	owner := ownerIn(s.Dir)
+	owner := ownerIn(s.dir)
 	defer s.lock()()
-	f := grantsJSON{Version: grantsVersion, Grants: make([]grantJSON, 0, len(list))}
+	want := make([]orderedRow, 0, len(list))
 	for _, g := range list {
-		j := grantJSON{ID: g.ID, Host: g.Host, Port: g.Port, Credential: g.Credential, Name: g.Name, Bound: g.Bound, Delivery: g.Delivery, Scope: g.Scope, Session: g.Session, Project: g.Project,
+		j := grantJSON{Version: 1, ID: g.ID, Host: g.Host, Port: g.Port, Credential: g.Credential, Name: g.Name, Bound: g.Bound, Delivery: g.Delivery, Scope: g.Scope, Session: g.Session, Project: g.Project,
 			Reason: g.Reason, AskedBy: g.AskedBy, Preset: g.Preset, Made: g.Made.Unix(), Owner: owner}
 		if !g.Expires.IsZero() {
 			j.Expires = g.Expires.Unix()
 		}
-		f.Grants = append(f.Grants, j)
+		want = append(want, orderedRow{sort: g.ID, encode: func(n int64) ([]byte, error) {
+			j.Order = n
+			return encodeValue(j)
+		}})
 	}
-	return write(s.Dir, grantsFile, f)
+	return s.rows.saveEach(want)
 }

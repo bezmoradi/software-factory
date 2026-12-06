@@ -20,44 +20,44 @@ const (
 var noteSource = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 
 type Notes struct {
-	Dir string
-	mu  *sync.Mutex
+	rows rows
+	mu   *sync.Mutex
 }
 
-func NewNotes(dir string) Notes { return Notes{Dir: dir, mu: &sync.Mutex{}} }
+func NewNotes(b Base) Notes {
+	return Notes{rows: rows{store: b.records, part: "notes"}, mu: &sync.Mutex{}}
+}
 
 var _ session.NoteStore = Notes{}
 
 type noteJSON struct {
-	SID    string `json:"sid"`
-	Source string `json:"source"`
-	Text   string `json:"text"`
-}
-
-type notesJSON struct {
-	Version int        `json:"version"`
-	Notes   []noteJSON `json:"notes"`
+	Version int    `json:"version"`
+	SID     string `json:"sid"`
+	Source  string `json:"source"`
+	Text    string `json:"text"`
 }
 
 func noteOf(n noteJSON) bool {
 	return sessionID.MatchString(n.SID) && noteSource.MatchString(n.Source) && n.Text != "" && utf8.ValidString(n.Text) && len(n.Text) <= session.NoteCap(n.Source)
 }
 
+func noteSort(sid, source string) string { return sid + "#" + source }
+
 func (n Notes) Load() (map[string]map[string]string, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	data, err := read(n.Dir, notesFile)
-	if err != nil || data == nil {
+	items, err := n.rows.load()
+	if err != nil || len(items) == 0 {
 		return nil, err
-	}
-	var f notesJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return nil, errors.New("notes.json isn't a record of notes to agents this engine reads")
 	}
 	out := map[string]map[string]string{}
 	count := 0
-	for _, e := range f.Notes {
-		if !noteOf(e) || count >= maxNotes || len(out[e.SID]) >= maxNoteSources {
+	for _, it := range items {
+		var e noteJSON
+		if err := json.Unmarshal(it.Value, &e); err != nil || e.Version != 1 {
+			return nil, errors.New("the record of notes to agents isn't one this engine reads")
+		}
+		if it.Key.Sort != noteSort(e.SID, e.Source) || !noteOf(e) || count >= maxNotes || len(out[e.SID]) >= maxNoteSources {
 			continue
 		}
 		if out[e.SID] == nil {
@@ -75,24 +75,32 @@ func (n Notes) Load() (map[string]map[string]string, error) {
 func (n Notes) Save(all map[string]map[string]string) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	f := notesJSON{Version: 1, Notes: []noteJSON{}}
+	var list []noteJSON
 	for sid, sources := range all {
 		for source, text := range sources {
-			e := noteJSON{SID: sid, Source: source, Text: text}
+			e := noteJSON{Version: 1, SID: sid, Source: source, Text: text}
 			if noteOf(e) {
-				f.Notes = append(f.Notes, e)
+				list = append(list, e)
 			}
 		}
 	}
-	sort.Slice(f.Notes, func(i, j int) bool {
-		if f.Notes[i].SID != f.Notes[j].SID {
-			return f.Notes[i].SID < f.Notes[j].SID
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].SID != list[j].SID {
+			return list[i].SID < list[j].SID
 		}
-		return f.Notes[i].Source < f.Notes[j].Source
+		return list[i].Source < list[j].Source
 	})
-	if len(f.Notes) > maxNotes {
-		noteDropped(n.Dir, notesFile, len(f.Notes)-maxNotes)
-		f.Notes = f.Notes[:maxNotes]
+	if len(list) > maxNotes {
+		noteDropped(n.rows.store, notesFile, len(list)-maxNotes)
+		list = list[:maxNotes]
 	}
-	return write(n.Dir, notesFile, f)
+	want := make([]row, 0, len(list))
+	for _, e := range list {
+		r, err := newRow(noteSort(e.SID, e.Source), e)
+		if err != nil {
+			return err
+		}
+		want = append(want, r)
+	}
+	return n.rows.saveEach(want)
 }

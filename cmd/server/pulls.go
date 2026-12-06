@@ -21,9 +21,9 @@ func usePulls(base context.Context, srv *page.Server, reg *session.Registry, par
 		return
 	}
 	fc := session.FollowsConfig{
-		API: github.API{Client: client, Expiry: reg.Limits().TokenExpiry, Rates: github.NewRates()}, Forges: parts.forges, Store: state.NewPRFollows(cfg.StateDir),
+		API: github.API{Client: client, Expiry: reg.Limits().TokenExpiry, Rates: github.NewRates()}, Forges: parts.forges, Store: state.NewPRFollows(cfg.records),
 		Tell: tellSession(reg), SignIn: parts.dispatcher.SessionSignIn, Sessions: reg.Sessions, Show: reg.SetFollow, Note: reg.NotesFor("follow"),
-		Audit: state.NewAudit(cfg.StateDir), MainCommit: parts.repos.Main, Logger: logger,
+		Audit: state.NewAudit(cfg.records), MainCommit: parts.repos.Main, Logger: logger,
 	}
 	if parts.work != nil {
 		fc.Approved = parts.work.ApprovedRequirements

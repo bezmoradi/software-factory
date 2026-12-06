@@ -1008,7 +1008,7 @@ func (w *Work) VerifyKinds(project string) []string {
 	return slices.Clone(w.setupFor(project).setup.Verify)
 }
 
-const workUnreadItem = "project settings the engine can read: it couldn't read them (work.json), so it can't tell this project's push hold, review rounds or work type"
+const workUnreadItem = "project settings the engine can read: it couldn't read them, so it can't tell this project's push hold, review rounds or work type"
 
 func lfsRefusal(paths []string) string {
 	if len(paths) == 0 {

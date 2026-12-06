@@ -20,7 +20,7 @@ func packParts(cfg PageConfig, pins *npm.Plugins, repos *session.Repos, logger s
 	if err != nil {
 		return nil, nil, err
 	}
-	packs, err := session.NewPacks(session.PacksConfig{Store: state.NewPacks(cfg.StateDir), Files: stored, Repos: repos, Audit: state.NewAudit(cfg.StateDir), Logger: logger})
+	packs, err := session.NewPacks(session.PacksConfig{Store: state.NewPacks(cfg.records), Files: stored, Repos: repos, Audit: state.NewAudit(cfg.records), Logger: logger})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -54,7 +54,7 @@ func prunePacks(ctx context.Context, parts engineParts, logger shared.Logger) {
 		keep = append(keep, parts.dispatcher.SessionPacks()...)
 	}
 	if err != nil {
-		logger.Warn("pack", "event", "prune-skipped", "why", "packs.json couldn't be read, so the engine can't tell which pack folders projects still use")
+		logger.Warn("pack", "event", "prune-skipped", "why", "the record of packs couldn't be read, so the engine can't tell which pack folders projects still use")
 		return
 	}
 	pctx, cancel := context.WithTimeout(ctx, time.Minute)

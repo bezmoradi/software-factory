@@ -9,21 +9,21 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/session"
 )
 
-const (
-	presetsFile    = "presets.json"
-	presetsVersion = 3
-)
-
 type Presets struct {
-	Dir string
-	mu  *sync.Mutex
+	dir  string
+	rows ordered
+	mu   *sync.Mutex
 }
 
-func NewPresets(dir string) Presets { return Presets{Dir: dir, mu: &sync.Mutex{}} }
+func NewPresets(b Base) Presets {
+	return Presets{dir: b.Dir, rows: ordered{rows{store: b.records, part: "presets"}}, mu: &sync.Mutex{}}
+}
 
 var _ session.PresetStore = Presets{}
 
 type presetJSON struct {
+	Version    int    `json:"version"`
+	Order      int64  `json:"order"`
 	ID         string `json:"id"`
 	Name       string `json:"name"`
 	Host       string `json:"host,omitempty"`
@@ -37,12 +37,7 @@ type presetJSON struct {
 	Owner      string `json:"owner,omitempty"`
 }
 
-type presetsJSON struct {
-	Version int          `json:"version"`
-	Presets []presetJSON `json:"presets"`
-}
-
-var errPresetsFile = errors.New("presets.json isn't a list of presets this engine reads")
+var errPresets = errors.New("the saved presets aren't a list this engine reads")
 
 func (s Presets) lock() func() {
 	if s.mu == nil {
@@ -67,22 +62,22 @@ func presetOf(j presetJSON) (session.Preset, bool) {
 
 func (s Presets) Load() ([]session.Preset, error) {
 	defer s.lock()()
-	data, err := read(s.Dir, presetsFile)
+	items, err := s.rows.load()
 	if err != nil {
 		return nil, err
 	}
-	if data == nil {
-		return []session.Preset{}, nil
+	if len(items) > session.MaxPresets {
+		return nil, errPresets
 	}
-	var f presetsJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version < 1 || f.Version > presetsVersion || len(f.Presets) > session.MaxPresets {
-		return nil, errPresetsFile
-	}
-	out := make([]session.Preset, 0, len(f.Presets))
-	for _, j := range f.Presets {
+	out := make([]session.Preset, 0, len(items))
+	for _, it := range items {
+		var j presetJSON
+		if err := json.Unmarshal(it.Value, &j); err != nil || j.Version != 1 || j.ID != it.Key.Sort {
+			return nil, errPresets
+		}
 		p, ok := presetOf(j)
 		if !ok {
-			return nil, errPresetsFile
+			return nil, errPresets
 		}
 		out = append(out, p)
 	}
@@ -90,11 +85,15 @@ func (s Presets) Load() ([]session.Preset, error) {
 }
 
 func (s Presets) Save(list []session.Preset) error {
-	owner := ownerIn(s.Dir)
+	owner := ownerIn(s.dir)
 	defer s.lock()()
-	f := presetsJSON{Version: presetsVersion, Presets: make([]presetJSON, 0, len(list))}
+	want := make([]orderedRow, 0, len(list))
 	for _, p := range list {
-		f.Presets = append(f.Presets, presetJSON{ID: p.ID, Name: p.Name, Host: p.Host, Port: p.Port, Credential: p.Credential, Scope: p.Scope, Expires: p.Expires, Project: p.Project, Auto: p.Auto, Made: p.Made.Unix(), Owner: owner})
+		j := presetJSON{Version: 1, ID: p.ID, Name: p.Name, Host: p.Host, Port: p.Port, Credential: p.Credential, Scope: p.Scope, Expires: p.Expires, Project: p.Project, Auto: p.Auto, Made: p.Made.Unix(), Owner: owner}
+		want = append(want, orderedRow{sort: p.ID, encode: func(n int64) ([]byte, error) {
+			j.Order = n
+			return encodeValue(j)
+		}})
 	}
-	return write(s.Dir, presetsFile, f)
+	return s.rows.saveEach(want)
 }

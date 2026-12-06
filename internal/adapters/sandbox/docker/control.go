@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	StatusVersion     = "2"
+	StatusVersion     = "3"
 	ControlKeyHeader  = "X-SF-Control-Key"
 	maxSides          = 4
 	maxSideEntries    = session.MaxEgressEntries
@@ -226,10 +226,26 @@ type boxesJSON struct {
 	Grants    map[string]sideJSON `json:"grants"`
 	Stack     []string            `json:"stack,omitempty"`
 	Git       []string            `json:"git,omitempty"`
+	Passes    []passJSON          `json:"passes"`
 }
 
-func (c *Control) SetBoxes(ctx context.Context, subnets, reviewers, actions []netip.Prefix, grants map[netip.Prefix]session.EgressList, stack []netip.Prefix, git []string) error {
-	q := boxesJSON{Version: StatusVersion, Subnets: make([]string, 0, len(subnets)), Reviewers: make([]string, 0, len(reviewers)), Grants: map[string]sideJSON{}, Git: git[:min(len(git), maxSideEntries)]}
+type passJSON struct {
+	Box    string `json:"box"`
+	Subnet string `json:"subnet"`
+	Digest string `json:"digest"`
+}
+
+type BoxPassEntry struct {
+	Box    string
+	Subnet netip.Prefix
+	Digest string
+}
+
+func (c *Control) SetBoxes(ctx context.Context, subnets, reviewers, actions []netip.Prefix, grants map[netip.Prefix]session.EgressList, stack []netip.Prefix, git []string, passes []BoxPassEntry) error {
+	q := boxesJSON{Version: StatusVersion, Subnets: make([]string, 0, len(subnets)), Reviewers: make([]string, 0, len(reviewers)), Grants: map[string]sideJSON{}, Git: git[:min(len(git), maxSideEntries)], Passes: make([]passJSON, 0, len(passes))}
+	for _, e := range passes {
+		q.Passes = append(q.Passes, passJSON{Box: e.Box, Subnet: e.Subnet.String(), Digest: e.Digest})
+	}
 	for _, p := range stack {
 		q.Stack = append(q.Stack, p.String())
 	}

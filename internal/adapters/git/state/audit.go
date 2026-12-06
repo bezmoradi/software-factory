@@ -1,30 +1,32 @@
 package state
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
-	"errors"
-	"io"
-	"os"
-	"path/filepath"
+	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
+	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
 const (
 	auditFile      = "audit.jsonl"
+	auditPart      = "audit"
+	auditMetaPart  = "audit-meta"
 	maxAudit       = 32 << 20
+	auditWindow    = 8 << 20
 	maxPassedRoles = 50
 )
 
 type Audit struct {
-	Dir string
-	mu  *sync.Mutex
+	dir   string
+	store storage.Store
+	mu    *sync.Mutex
 }
 
 var (
@@ -37,15 +39,15 @@ var (
 	audits   = map[string]*sync.Mutex{}
 )
 
-func NewAudit(dir string) Audit {
+func NewAudit(b Base) Audit {
 	auditsMu.Lock()
 	defer auditsMu.Unlock()
-	mu := audits[dir]
+	mu := audits[b.Dir]
 	if mu == nil {
 		mu = &sync.Mutex{}
-		audits[dir] = mu
+		audits[b.Dir] = mu
 	}
-	return Audit{Dir: dir, mu: mu}
+	return Audit{dir: b.Dir, store: b.records, mu: mu}
 }
 
 type auditJSON struct {
@@ -85,14 +87,25 @@ type auditJSON struct {
 	AllPassed    bool      `json:"allPassed,omitempty"`
 }
 
+type auditRowJSON struct {
+	Version int `json:"version"`
+	auditJSON
+}
+
+type auditBytesJSON struct {
+	Version int   `json:"version"`
+	Bytes   int64 `json:"bytes"`
+}
+
+var (
+	auditSeq   = storage.Key{Part: auditMetaPart, Sort: "seq"}
+	auditBytes = storage.Key{Part: auditMetaPart, Sort: "bytes"}
+)
+
+func auditSort(n int64) string { return fmt.Sprintf("%020d", n) }
+
 func (a Audit) Append(e session.AuditEntry) error {
-	if a.mu != nil {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-	}
-	if !ownDir(a.Dir) {
-		return errDir
-	}
+	defer locked(a.mu)()
 	missing := e.Missing
 	if missing == nil {
 		missing = []string{}
@@ -101,91 +114,164 @@ func (a Audit) Append(e session.AuditEntry) error {
 	if kind == "" {
 		kind = session.AuditPush
 	}
-	line, err := json.Marshal(auditJSON{Time: e.Time.UTC(), Session: e.Session, Repository: e.Repository, ProjectURL: projectURL(a.Dir, e.Repository, e.ProjectURL), Branch: e.Branch, Commit: e.Commit,
+	value, err := json.Marshal(auditRowJSON{Version: 1, Time: e.Time.UTC(), Session: e.Session, Repository: e.Repository, ProjectURL: projectURL(a.store, e.Repository, e.ProjectURL), Branch: e.Branch, Commit: e.Commit,
 		Remote: e.Remote, By: e.By, Result: e.Result, Reason: e.Reason, Missing: missing, PersonReason: e.PersonReason,
 		Kind: kind, Title: e.Title, Number: e.Number, Reviewer: e.Reviewer, Verdict: e.Verdict, Path: e.Path, Blobs: e.Blobs, Request: e.Request, Hash: e.Hash, Agent: e.Agent,
-		PluginCommit: e.PluginCommit, ClaudeCode: e.ClaudeCode, Models: e.Models, Req: e.Req, Person: personOf(a.Dir, e.Person), FormerPerson: matching(e.FormerPerson, personID),
+		PluginCommit: e.PluginCommit, ClaudeCode: e.ClaudeCode, Models: e.Models, Req: e.Req, Person: personOf(a.dir, e.Person), FormerPerson: matching(e.FormerPerson, personID),
 		Box: e.Box, From: e.From, FromRef: e.FromRef, Source: e.Source, Passed: e.Passed, AllPassed: e.AllPassed})
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(a.Dir, auditFile)
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o600)
+	ctx := context.Background()
+	total, meta, err := a.total(ctx)
 	if err != nil {
-		return errors.New("audit.jsonl can't be opened")
+		return err
 	}
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || !ownedByMe(info) || info.Mode().Perm()&0o077 != 0 {
-		_ = f.Close()
-		return errors.New("audit.jsonl isn't a 0600 file this user owns")
+	seq, err := a.next(ctx)
+	if err != nil {
+		return err
 	}
-	if info.Size() > auditLimit() {
-		_ = f.Close()
-		noteDropped(a.Dir, auditFile, countLines(filepath.Join(a.Dir, "audit.1.jsonl")))
-		if err := os.Rename(path, filepath.Join(a.Dir, "audit.1.jsonl")); err != nil {
-			return errors.New("audit.jsonl couldn't be rotated")
+	total += int64(len(value)) + 1
+	put, err := a.bytesOp(total, meta)
+	if err != nil {
+		return err
+	}
+	key := storage.Key{Part: auditPart, Sort: auditSort(seq)}
+	if err := a.store.Apply(ctx, []storage.Op{{Action: storage.Put, Key: key, Value: value, Expect: storage.Absent}, put}); err != nil {
+		return err
+	}
+	if total > 2*auditLimit() {
+		a.sweep(ctx, key.Sort)
+	}
+	return nil
+}
+
+func (a Audit) total(ctx context.Context) (int64, storage.Expect, error) {
+	item, found, err := a.store.Get(ctx, auditBytes)
+	if err != nil {
+		return 0, storage.Absent, err
+	}
+	if !found {
+		return 0, storage.Absent, nil
+	}
+	var m auditBytesJSON
+	if json.Unmarshal(item.Value, &m) != nil || m.Version != 1 || m.Bytes < 0 {
+		return 0, storage.Exactly(item.Version), nil
+	}
+	return m.Bytes, storage.Exactly(item.Version), nil
+}
+
+func (a Audit) bytesOp(total int64, expect storage.Expect) (storage.Op, error) {
+	value, err := encodeValue(auditBytesJSON{Version: 1, Bytes: max(total, 0)})
+	return storage.Op{Action: storage.Put, Key: auditBytes, Value: value, Expect: expect}, err
+}
+
+func (a Audit) next(ctx context.Context) (int64, error) {
+	n, err := a.store.Next(ctx, auditSeq)
+	if err != nil {
+		return 0, err
+	}
+	page, err := a.store.List(ctx, auditPart, storage.Query{Newest: true, Limit: 1})
+	if err != nil {
+		return 0, err
+	}
+	for _, it := range page.Items {
+		if last, err := strconv.ParseInt(it.Key.Sort, 10, 64); err == nil && last >= n {
+			n = last + 1
 		}
-		return a.appendNew(path, line)
 	}
-	return finish(f, line)
+	return n, nil
 }
 
-func (a Audit) appendNew(path string, line []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
-	if err != nil {
-		return errors.New("audit.jsonl can't be opened")
+func (a Audit) sweep(ctx context.Context, newest string) {
+	dropped := 0
+	defer func() { noteDropped(a.store, auditFile, dropped) }()
+	for {
+		total, meta, err := a.total(ctx)
+		if err != nil || total <= 2*auditLimit() {
+			return
+		}
+		page, err := a.store.List(ctx, auditPart, storage.Query{Limit: storage.MaxOps - 1})
+		if err != nil {
+			return
+		}
+		var ops []storage.Op
+		for _, it := range page.Items {
+			if total <= 2*auditLimit() || it.Key.Sort >= newest {
+				break
+			}
+			ops = append(ops, storage.Op{Action: storage.Delete, Key: it.Key, Expect: storage.Exactly(it.Version)})
+			total -= int64(len(it.Value)) + 1
+		}
+		if len(ops) == 0 {
+			return
+		}
+		put, err := a.bytesOp(total, meta)
+		if err != nil || a.store.Apply(ctx, append(ops, put)) != nil {
+			return
+		}
+		dropped += len(ops)
 	}
-	return finish(f, line)
 }
 
-func finish(f *os.File, line []byte) error {
-	_, err := f.Write(append(line, '\n'))
-	if err == nil {
-		err = f.Sync()
+func (a Audit) scan(visit func(auditJSON) bool) error {
+	ctx := context.Background()
+	q := storage.Query{Newest: true}
+	used := int64(0)
+	for {
+		page, err := a.store.List(ctx, auditPart, q)
+		if err != nil {
+			return err
+		}
+		for _, it := range page.Items {
+			if used += int64(len(it.Value)) + 1; used > auditWindow {
+				return nil
+			}
+			var row auditRowJSON
+			if json.Unmarshal(it.Value, &row) != nil || row.Version != 1 {
+				continue
+			}
+			if !visit(row.auditJSON) {
+				return nil
+			}
+		}
+		if page.Next == "" {
+			return nil
+		}
+		q.After = page.Next
 	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	return err
 }
 
-const auditTail = 4 << 20
+func auditKind(j auditJSON) string {
+	if j.Kind == "" {
+		return session.AuditPush
+	}
+	return j.Kind
+}
 
 func (a Audit) Read(repository, branch string, limit int) ([]session.AuditEntry, error) {
-	if a.mu != nil {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-	}
-	if !ownDir(a.Dir) {
-		return nil, errDir
-	}
+	defer locked(a.mu)()
 	var out []session.AuditEntry
-	for _, name := range []string{auditFile, "audit.1.jsonl"} {
-		lines, err := tail(filepath.Join(a.Dir, name))
-		if err != nil {
-			return nil, err
+	if limit <= 0 {
+		return out, nil
+	}
+	err := a.scan(func(j auditJSON) bool {
+		if j.Repository != repository {
+			return true
 		}
-		for i := len(lines) - 1; i >= 0 && len(out) < limit; i-- {
-			var j auditJSON
-			if json.Unmarshal(lines[i], &j) != nil || j.Repository != repository {
-				continue
-			}
-			kind := j.Kind
-			if kind == "" {
-				kind = session.AuditPush
-			}
-			if kind == session.AuditReview || (j.Branch != branch && !session.ProjectWideAudit(kind) && (j.Branch != "" || !session.ProjectLevelAudit(kind))) {
-				continue
-			}
-			e := entryOf(j, kind)
-			if e.Person == "" {
-				e.Person = ownerIn(a.Dir)
-			}
-			out = append(out, e)
+		kind := auditKind(j)
+		if kind == session.AuditReview || (j.Branch != branch && !session.ProjectWideAudit(kind) && (j.Branch != "" || !session.ProjectLevelAudit(kind))) {
+			return true
 		}
-		if len(out) >= limit {
-			break
+		e := entryOf(j, kind)
+		if e.Person == "" {
+			e.Person = ownerIn(a.dir)
 		}
+		out = append(out, e)
+		return len(out) < limit
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -220,9 +306,9 @@ var (
 	startRef   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
 )
 
-func projectURL(dir, name, given string) string {
+func projectURL(records storage.Store, name, given string) string {
 	if given == "" && name != "" {
-		if recs, err := (Repos{Dir: dir}).Load(); err == nil {
+		if recs, err := reposIn(records); err == nil {
 			if i := slices.IndexFunc(recs, func(r session.Record) bool { return r.Name == name }); i >= 0 {
 				given = recs[i].URL
 			}
@@ -243,40 +329,4 @@ func personOf(dir, given string) string {
 		return given
 	}
 	return ownerIn(dir)
-}
-
-func tail(path string) ([][]byte, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, errors.New(filepath.Base(path) + " can't be opened")
-	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || !ownedByMe(info) || info.Mode().Perm()&0o077 != 0 {
-		return nil, errors.New(filepath.Base(path) + " isn't a 0600 file this user owns")
-	}
-	from := max(info.Size()-auditTail, 0)
-	buf := make([]byte, info.Size()-from)
-	n, err := f.ReadAt(buf, from)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, errors.New(filepath.Base(path) + " can't be read")
-	}
-	buf = buf[:n]
-	if from > 0 {
-		if i := bytes.IndexByte(buf, '\n'); i >= 0 {
-			buf = buf[i+1:]
-		} else {
-			buf = nil
-		}
-	}
-	var lines [][]byte
-	for line := range bytes.SplitSeq(buf, []byte("\n")) {
-		if len(bytes.TrimSpace(line)) > 0 {
-			lines = append(lines, line)
-		}
-	}
-	return lines, nil
 }

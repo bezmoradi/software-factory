@@ -55,11 +55,13 @@ type BoxStore interface {
 }
 
 type BoxRoutes interface {
-	Up(ctx context.Context, info BoxInfo) error
+	Up(ctx context.Context, info BoxInfo, pass string) error
+	Repass(ctx context.Context, box, pass string) error
 	Down(box string)
 	Host(box string) (Host, bool)
 	Info(box string) (BoxInfo, bool)
 	Routed() []BoxInfo
+	Reach(box string, port int) (string, bool)
 }
 
 type BoxFolders interface {
@@ -392,7 +394,7 @@ func (d *Dispatcher) changeBoxes(change func([]BoxRecord) ([]BoxRecord, error)) 
 func (d *Dispatcher) recordBox(box, project, agent string) error {
 	return d.changeBoxes(func(list []BoxRecord) ([]BoxRecord, error) {
 		if len(list) >= MaxBoxRecords {
-			return nil, errors.New("boxes.json holds as many session containers as the engine records")
+			return nil, errors.New("the record of session containers holds as many as the engine records")
 		}
 		return append(list, BoxRecord{Box: box, Project: project, Agent: agent, Created: d.reg.now(), Pending: true}), nil
 	})
@@ -441,7 +443,7 @@ func (d *Dispatcher) recordKind(box string, kind BoxKind) error {
 			if !kind.Docker() {
 				return list, nil
 			}
-			return nil, errors.New("boxes.json doesn't record the session's container")
+			return nil, errors.New("the record of session containers doesn't hold the session's container")
 		}
 		list[i].Kind = kind
 		list[i].RanDocker = list[i].RanDocker || kind.Docker()
@@ -512,7 +514,7 @@ func (d *Dispatcher) upBox(ctx context.Context, box string, kind BoxKind) error 
 		shared.For(ctx, d.cfg.Logger).Warn("boxes", "event", "not-started", "box", box)
 		return boxError(err)
 	}
-	if info.Box != box || !info.Agent.IsValid() || !info.Engine.IsValid() || !info.Subnet.IsValid() {
+	if info.Box != box || info.Place == "" {
 		_ = d.cfg.Boxes.Stop(context.WithoutCancel(ctx), box)
 		return conflict("box", "The box helper answered with a container the engine can't use.")
 	}
@@ -527,7 +529,13 @@ func (d *Dispatcher) upBox(ctx context.Context, box string, kind BoxKind) error 
 		return conflict("state", "The engine couldn't record whether the session's container runs Docker, so it stopped it.")
 	}
 	d.forgetSeen()
-	if err := d.cfg.Routes.Up(ctx, info); err != nil {
+	pass, err := d.reg.IssueBoxPass(box)
+	if err != nil {
+		_ = d.cfg.Boxes.Stop(context.WithoutCancel(ctx), box)
+		shared.For(ctx, d.cfg.Logger).Warn("boxes", "event", "pass-not-made", "box", box)
+		return conflict("box", "The engine couldn't make the session's container a pass of its own, so it stopped it.")
+	}
+	if err := d.cfg.Routes.Up(ctx, info, pass); err != nil {
 		d.cfg.Routes.Down(box)
 		_ = d.cfg.Boxes.Stop(context.WithoutCancel(ctx), box)
 		shared.For(ctx, d.cfg.Logger).Warn("boxes", "event", "not-routed", "box", box)
@@ -553,7 +561,10 @@ func (d *Dispatcher) wakeAs(ctx context.Context, box string, kind BoxKind) error
 		d.forgetSeen()
 	} else if d.liveBox(box) {
 		err := d.ConfirmBox(ctx, box)
-		if err == nil || d.liveBox(box) {
+		if err == nil {
+			return d.repass(ctx, box)
+		}
+		if d.liveBox(box) {
 			return err
 		}
 	}
@@ -568,6 +579,19 @@ func (d *Dispatcher) wakeAs(ctx context.Context, box string, kind BoxKind) error
 	bctx, cancel := context.WithTimeout(ctx, boxCallFor)
 	defer cancel()
 	return d.upBox(bctx, box, kind)
+}
+
+func (d *Dispatcher) repass(ctx context.Context, box string) error {
+	pass, err := d.reg.IssueBoxPass(box)
+	if err == nil {
+		err = d.cfg.Routes.Repass(ctx, box, pass)
+	}
+	if err == nil {
+		return nil
+	}
+	shared.For(ctx, d.cfg.Logger).Warn("boxes", "event", "not-repassed", "box", box)
+	d.stopBox(ctx, box)
+	return conflict("box", "The engine couldn't give the session's container its new pass, so it stopped the container. Wake the session again.")
 }
 
 func (d *Dispatcher) stopBox(ctx context.Context, box string) bool {

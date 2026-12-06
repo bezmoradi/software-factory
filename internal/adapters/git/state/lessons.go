@@ -3,6 +3,7 @@ package state
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
+	"github.com/bezmoradi/software-factory/internal/core/storage"
 	"github.com/bezmoradi/software-factory/internal/core/workflow"
 )
 
@@ -23,11 +25,13 @@ var (
 )
 
 type Lessons struct {
-	Dir string
-	mu  *sync.Mutex
+	rows rows
+	mu   *sync.Mutex
 }
 
-func NewLessons(dir string) Lessons { return Lessons{Dir: dir, mu: &sync.Mutex{}} }
+func NewLessons(b Base) Lessons {
+	return Lessons{rows: rows{store: b.records, part: "lessons"}, mu: &sync.Mutex{}}
+}
 
 var _ session.LessonStore = Lessons{}
 
@@ -66,6 +70,20 @@ type lessonsJSON struct {
 	Projects map[string]lessonProjectJSON `json:"projects"`
 	Removed  []removedLessonJSON          `json:"removed,omitempty"`
 }
+
+type lessonProjectRowJSON struct {
+	Version int    `json:"version"`
+	Project string `json:"project"`
+	lessonProjectJSON
+}
+
+type removedLessonRowJSON struct {
+	Version int   `json:"version"`
+	Order   int64 `json:"order"`
+	removedLessonJSON
+}
+
+var errLessons = errors.New("the record of lessons from reviews isn't one this engine reads")
 
 func (l Lessons) lock() func() {
 	if l.mu == nil {
@@ -143,22 +161,42 @@ func halved(p lessonProjectJSON) (lessonProjectJSON, int) {
 func (l Lessons) Load() (session.LessonState, error) {
 	defer l.lock()()
 	out := session.LessonState{Projects: map[string]session.LessonProject{}}
-	data, err := read(l.Dir, lessonsFile)
-	if err != nil || data == nil {
+	items, err := l.rows.load()
+	if err != nil || len(items) == 0 {
 		return out, err
 	}
-	var f lessonsJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return session.LessonState{}, errors.New("lessons.json isn't a record of lessons from reviews this engine reads")
+	if slices.ContainsFunc(items, func(it storage.Item) bool {
+		return !strings.HasPrefix(it.Key.Sort, projectRow) && !strings.HasPrefix(it.Key.Sort, removedRow)
+	}) {
+		return session.LessonState{}, errLessons
 	}
-	for name, p := range f.Projects {
-		if !repoName.MatchString(name) || len(out.Projects) >= session.MaxLessonProjects {
+	projects, err := blobsUnder(items, projectRow)
+	if err != nil {
+		return session.LessonState{}, errLessons
+	}
+	for _, b := range projects {
+		var p lessonProjectRowJSON
+		if err := json.Unmarshal(b.data, &p); err != nil || p.Version != 1 || b.name != keyFor(projectRow, p.Project) {
+			return session.LessonState{}, errLessons
+		}
+		if !repoName.MatchString(p.Project) || len(out.Projects) >= session.MaxLessonProjects {
 			continue
 		}
-		out.Projects[name] = lessonProjectOf(p)
+		out.Projects[p.Project] = lessonProjectOf(p.lessonProjectJSON)
 	}
-	for _, r := range f.Removed {
+	removed, err := blobsInOrder(items, removedRow)
+	if err != nil {
+		return session.LessonState{}, errLessons
+	}
+	for _, b := range removed {
+		var r removedLessonRowJSON
+		if err := json.Unmarshal(b.data, &r); err != nil || r.Version != 1 {
+			return session.LessonState{}, errLessons
+		}
 		id := session.ProjectID{Name: r.Project, URL: r.URL}
+		if !strings.HasPrefix(b.name, removedPrefix(removedRow, id)) {
+			return session.LessonState{}, errLessons
+		}
 		if !repoName.MatchString(r.Project) || !removedID(id) || !session.RoomForRemoved(out.Removed, id) {
 			continue
 		}
@@ -203,11 +241,43 @@ func (l Lessons) Save(st session.LessonState) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := writeBytes(l.Dir, lessonsFile, data); err != nil {
+	if err := l.write(f); err != nil {
 		return 0, err
 	}
-	noteDropped(l.Dir, lessonsFile, dropped+removedDropped)
+	noteDropped(l.rows.store, lessonsFile, dropped+removedDropped)
 	return removedDropped, nil
 }
 
-func (l Lessons) Dropped(n int) { noteDropped(l.Dir, lessonsFile, n) }
+func (l Lessons) write(f lessonsJSON) error {
+	current, err := l.rows.load()
+	if err != nil {
+		return err
+	}
+	var want []row
+	for _, name := range slices.Sorted(maps.Keys(f.Projects)) {
+		v, err := encodeValue(lessonProjectRowJSON{Version: 1, Project: name, lessonProjectJSON: f.Projects[name]})
+		if err != nil {
+			return err
+		}
+		want = append(want, blobRows(keyFor(projectRow, name), v)...)
+	}
+	ids := make([]session.ProjectID, 0, len(f.Removed))
+	for _, r := range f.Removed {
+		ids = append(ids, session.ProjectID{Name: r.Project, URL: r.URL})
+	}
+	placing := make([]orderedRow, 0, len(f.Removed))
+	for i, sort := range removedSorts(removedRow, ids) {
+		j := removedLessonRowJSON{Version: 1, removedLessonJSON: f.Removed[i]}
+		placing = append(placing, orderedRow{sort: sort, encode: func(n int64) ([]byte, error) {
+			j.Order = n
+			return encodeValue(j)
+		}})
+	}
+	placed, err := blobsPlaced(current, removedRow, placing)
+	if err != nil {
+		return err
+	}
+	return l.rows.writeGroups(current, append(want, placed...), blobGroup)
+}
+
+func (l Lessons) Dropped(n int) { noteDropped(l.rows.store, lessonsFile, n) }

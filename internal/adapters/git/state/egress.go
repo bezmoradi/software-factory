@@ -7,16 +7,20 @@ import (
 	"time"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
+	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
-const egressFile = "egress.json"
+var egressKey = storage.Key{Part: "settings", Sort: "egress"}
 
 type Egress struct {
-	Dir string
+	dir string
+	doc doc
 	mu  *sync.Mutex
 }
 
-func NewEgress(dir string) Egress { return Egress{Dir: dir, mu: &sync.Mutex{}} }
+func NewEgress(b Base) Egress {
+	return Egress{dir: b.Dir, doc: doc{store: b.records, key: egressKey}, mu: &sync.Mutex{}}
+}
 
 var _ session.EgressStore = Egress{}
 
@@ -47,15 +51,15 @@ func (s Egress) lock() func() {
 	return s.mu.Unlock
 }
 
-var errEgressFile = errors.New("egress.json isn't an allowlist this engine reads")
+var errEgressFile = errors.New("the record of the allowlist isn't one this engine reads")
 
 func (s Egress) Load() (session.EgressSettings, bool, error) {
 	defer s.lock()()
-	data, err := read(s.Dir, egressFile)
+	data, found, err := s.doc.load()
 	if err != nil {
 		return session.EgressSettings{}, false, err
 	}
-	if data == nil {
+	if !found {
 		return session.EgressSettings{}, false, nil
 	}
 	var f egressJSON
@@ -91,7 +95,7 @@ func (s Egress) Load() (session.EgressSettings, bool, error) {
 }
 
 func (s Egress) Save(e session.EgressSettings) error {
-	owner := ownerIn(s.Dir)
+	owner := ownerIn(s.dir)
 	defer s.lock()()
 	f := egressJSON{Version: 1, Added: make([]addedHostJSON, 0, len(e.Added))}
 	for _, h := range e.Added {
@@ -107,5 +111,5 @@ func (s Egress) Save(e session.EgressSettings) error {
 	if e.Gateway.URL != "" {
 		f.Gateway = &gatewayJSON{Owner: owner, URL: e.Gateway.URL}
 	}
-	return write(s.Dir, egressFile, f)
+	return s.doc.save(f)
 }

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 const (
 	forwardDial     = 10 * time.Second
 	forwardMaxConns = 64
+	maxRefusalWord  = 64
 )
 
 type forward struct {
@@ -33,10 +35,11 @@ type forwards struct {
 	open  map[string]*forward
 	proxy string
 	log   shared.Logger
+	pass  *BoxPass
 }
 
-func newForwards(proxy string, log shared.Logger) *forwards {
-	return &forwards{open: map[string]*forward{}, proxy: proxy, log: log}
+func newForwards(proxy string, log shared.Logger, pass *BoxPass) *forwards {
+	return &forwards{open: map[string]*forward{}, proxy: proxy, log: log, pass: pass}
 }
 
 func (f *forwards) set(targets []string) int {
@@ -70,7 +73,7 @@ func (f *forwards) set(targets []string) int {
 		}
 		fw := &forward{target: t, ln: ln, conns: map[net.Conn]struct{}{}}
 		f.open[t] = fw
-		go fw.serve(f.proxy, f.log)
+		go fw.serve(f.proxy, f.log, f.pass)
 	}
 	if failed > 0 {
 		f.log.Warn("handover", "event", "forwards-not-open", "ports", failed)
@@ -107,7 +110,7 @@ func (fw *forward) drop(c net.Conn) {
 	_ = c.Close()
 }
 
-func (fw *forward) serve(proxy string, log shared.Logger) {
+func (fw *forward) serve(proxy string, log shared.Logger, pass *BoxPass) {
 	for {
 		c, err := fw.ln.Accept()
 		if err != nil {
@@ -119,7 +122,7 @@ func (fw *forward) serve(proxy string, log shared.Logger) {
 		}
 		go func() {
 			defer fw.drop(c)
-			up, err := connectThrough(proxy, fw.target)
+			up, err := connectThrough(proxy, fw.target, pass.proxyAuth())
 			if err != nil {
 				log.Warn("handover", "event", "forward-refused")
 				return
@@ -134,32 +137,49 @@ func (fw *forward) serve(proxy string, log shared.Logger) {
 	}
 }
 
-func connectThrough(proxy, target string) (net.Conn, error) {
+func connectThrough(proxy, target, auth string) (net.Conn, error) {
+	conn, status, _, err := connectAnswer(proxy, target, auth)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, errors.New("egress refused the forward")
+	}
+	return conn, nil
+}
+
+func connectAnswer(proxy, target, auth string) (net.Conn, int, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), forwardDial)
 	defer cancel()
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "tcp", proxy)
 	if err != nil {
-		return nil, err
+		return nil, 0, "", err
 	}
 	_ = conn.SetDeadline(time.Now().Add(forwardDial))
-	if _, err := io.WriteString(conn, "CONNECT "+target+" HTTP/1.1\r\nHost: "+target+"\r\n\r\n"); err != nil {
+	head := "CONNECT " + target + " HTTP/1.1\r\nHost: " + target + "\r\n"
+	if auth != "" {
+		head += proxyAuthField + ": " + auth + "\r\n"
+	}
+	if _, err := io.WriteString(conn, head+"\r\n"); err != nil {
 		_ = conn.Close()
-		return nil, err
+		return nil, 0, "", err
 	}
 	br := bufio.NewReader(conn)
 	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodConnect})
 	if err != nil {
 		_ = conn.Close()
-		return nil, err
+		return nil, 0, "", err
+	}
+	if resp.StatusCode != http.StatusOK {
+		said, _ := io.ReadAll(io.LimitReader(resp.Body, maxRefusalWord))
+		_ = resp.Body.Close()
+		_ = conn.Close()
+		return nil, resp.StatusCode, strings.TrimSpace(string(said)), nil
 	}
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		_ = conn.Close()
-		return nil, errors.New("egress refused the forward")
-	}
 	_ = conn.SetDeadline(time.Time{})
-	return &readAhead{Conn: conn, r: br}, nil
+	return &readAhead{Conn: conn, r: br}, http.StatusOK, "", nil
 }
 
 type readAhead struct {

@@ -9,30 +9,28 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/session"
 )
 
-const keyRoutesFile = "keyroutes.json"
-
 type KeyRoutes struct {
-	Dir string
-	mu  *sync.Mutex
+	dir  string
+	rows rows
+	mu   *sync.Mutex
 }
 
-func NewKeyRoutes(dir string) KeyRoutes { return KeyRoutes{Dir: dir, mu: &sync.Mutex{}} }
+func NewKeyRoutes(b Base) KeyRoutes {
+	return KeyRoutes{dir: b.Dir, rows: rows{store: b.records, part: "keyroutes"}, mu: &sync.Mutex{}}
+}
 
 var _ session.KeyRoutes = KeyRoutes{}
 
 type keyRouteJSON struct {
+	Version int    `json:"version"`
+	Side    string `json:"side"`
 	Saved   bool   `json:"saved"`
 	Gateway string `json:"gateway,omitempty"`
 	Before  string `json:"before,omitempty"`
 	Owner   string `json:"owner,omitempty"`
 }
 
-type keyRoutesJSON struct {
-	Version int                     `json:"version"`
-	Sides   map[string]keyRouteJSON `json:"sides"`
-}
-
-var errKeyRoutes = errors.New("keyroutes.json isn't a record of pasted keys this engine reads")
+var errKeyRoutes = errors.New("the record of pasted keys isn't one this engine reads")
 
 func (s KeyRoutes) lock() func() {
 	if s.mu == nil {
@@ -48,19 +46,20 @@ func keyTarget(target string) bool {
 
 func (s KeyRoutes) Load() (map[string]session.KeyRoute, error) {
 	defer s.lock()()
-	data, err := read(s.Dir, keyRoutesFile)
+	items, err := s.rows.load()
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]session.KeyRoute{}
-	if data == nil {
-		return out, nil
-	}
-	var f keyRoutesJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 || len(f.Sides) > session.MaxBoxRecords+2 {
+	if len(items) > session.MaxBoxRecords+2 {
 		return nil, errKeyRoutes
 	}
-	for target, k := range f.Sides {
+	out := map[string]session.KeyRoute{}
+	for _, it := range items {
+		var k keyRouteJSON
+		if err := json.Unmarshal(it.Value, &k); err != nil || k.Version != 1 || k.Side != it.Key.Sort {
+			return nil, errKeyRoutes
+		}
+		target := k.Side
 		gatewayOK := k.Gateway == "" || !strings.HasPrefix(k.Gateway, ".") && session.ValidAllowEntry(k.Gateway)
 		beforeOK := k.Before == "" || session.ValidExpect(session.Expect(k.Before))
 		if !keyTarget(target) && target != session.SideAgents || !gatewayOK || !beforeOK || !k.Saved && (k.Gateway != "" || k.Before != "") {
@@ -75,18 +74,22 @@ func (s KeyRoutes) Load() (map[string]session.KeyRoute, error) {
 }
 
 func (s KeyRoutes) Save(all map[string]session.KeyRoute) error {
-	owner := ownerIn(s.Dir)
+	owner := ownerIn(s.dir)
 	defer s.lock()()
-	f := keyRoutesJSON{Version: 1, Sides: map[string]keyRouteJSON{}}
+	want := make([]row, 0, len(all))
 	for target, k := range all {
 		if !keyTarget(target) {
 			continue
 		}
-		j := keyRouteJSON{Owner: owner, Saved: k.Saved}
+		j := keyRouteJSON{Version: 1, Side: target, Owner: owner, Saved: k.Saved}
 		if k.Saved {
 			j.Gateway, j.Before = k.Gateway, string(k.Before)
 		}
-		f.Sides[target] = j
+		r, err := newRow(target, j)
+		if err != nil {
+			return err
+		}
+		want = append(want, r)
 	}
-	return write(s.Dir, keyRoutesFile, f)
+	return s.rows.saveEach(want)
 }

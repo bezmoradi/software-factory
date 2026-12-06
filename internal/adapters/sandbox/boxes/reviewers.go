@@ -178,6 +178,7 @@ func (h *Helper) logReviewer(ctx context.Context, action, run, snapshot, recipe 
 		fields = append(fields, "recipe", recipe)
 	}
 	if err == nil {
+		shared.Mark(ctx, shared.OpBoxOperation, "reviewer."+action, shared.OutcomeOK)
 		shared.For(ctx, h.logger).Info("reviewer", append(fields, "outcome", "ok")...)
 		return
 	}
@@ -185,6 +186,7 @@ func (h *Helper) logReviewer(ctx context.Context, action, run, snapshot, recipe 
 	if r, ok := errors.AsType[*Refusal](err); ok {
 		reason = r.Reason
 	}
+	shared.Mark(ctx, shared.OpBoxOperation, "reviewer."+action, reason)
 	shared.For(ctx, h.logger).Warn("reviewer", append(fields, "outcome", "refused", "reason", reason, "message", message)...)
 }
 
@@ -266,13 +268,13 @@ func reviewerInfo(ci containerInspectJSON, n *networkInspectJSON, run, recipe st
 	if !ok {
 		return info
 	}
-	info.Subnet, info.Gateway = subnet, gatewayOf(subnet)
+	gateway := gatewayOf(subnet)
 	if len(n.IPAM.Config) == 1 {
 		if g, err := netip.ParseAddr(n.IPAM.Config[0].Gateway); err == nil {
-			info.Gateway = g
+			gateway = g
 		}
 	}
-	info.Engine, info.Agent = engineOf(subnet), agentOf(subnet)
+	info.Place = placeOf(subnet, agentOf(subnet), engineOf(subnet), gateway)
 	info.Host = net.JoinHostPort(agentOf(subnet).String(), agentHostPort)
 	info.Facts = []string{"recipe=verified", "image=" + ci.Image, "address=" + agentOf(subnet).String(), "network-internal=" + strconv.FormatBool(n.Internal)}
 	return info

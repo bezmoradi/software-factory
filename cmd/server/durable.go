@@ -48,7 +48,7 @@ func (p engineParts) waitSends(limit time.Duration) {
 }
 
 func (p engineParts) useHalt(reg *session.Registry, cfg PageConfig, logger shared.Logger) {
-	hc := session.HaltConfig{Store: state.NewHalt(cfg.StateDir), Audit: state.NewAudit(cfg.StateDir), Logger: logger}
+	hc := session.HaltConfig{Store: state.NewHalt(cfg.records), Audit: state.NewAudit(cfg.records), Logger: logger}
 	if p.dispatcher != nil {
 		hc.Targets, hc.Doubled, hc.Known = p.dispatcher.PushTarget, p.dispatcher.Doubled, p.dispatcher.Known
 	}

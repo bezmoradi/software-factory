@@ -53,7 +53,7 @@ func requestLogger(logger shared.Logger, side string, route func(*http.Request) 
 			r = r.WithContext(shared.WithRequest(r.Context(), id))
 			rec := &recorder{ResponseWriter: w, status: http.StatusOK}
 			next.ServeHTTP(rec, r)
-			logger.Info("request",
+			shared.InContext(r.Context(), logger).Info("request",
 				"side", side,
 				"method", method(r),
 				"route", route(r),

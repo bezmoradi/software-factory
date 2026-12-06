@@ -25,6 +25,7 @@ import (
 	"github.com/bezmoradi/software-factory/internal/adapters/http/page"
 	"github.com/bezmoradi/software-factory/internal/adapters/install/npm"
 	"github.com/bezmoradi/software-factory/internal/adapters/sandbox/boxes"
+	"github.com/bezmoradi/software-factory/internal/adapters/telemetry/otel"
 	"github.com/bezmoradi/software-factory/internal/core/push"
 	"github.com/bezmoradi/software-factory/internal/core/session"
 	"github.com/bezmoradi/software-factory/internal/core/shared"
@@ -59,6 +60,8 @@ type PageConfig struct {
 	Sandbox      SandboxConfig
 	Install      InstallConfig
 	Review       ReviewConfig
+	records      state.Base
+	workloads    *cloudWorkloads
 }
 
 func ParsePageConfig(getenv func(string) string) (PageConfig, error) {
@@ -236,6 +239,7 @@ type engineParts struct {
 	grants     *session.Grants
 	catalogs   *session.Catalogs
 	boxes      session.Boxes
+	workloads  session.Workloads
 
 	reviewerHosts *reviewerHosts
 }
@@ -325,8 +329,8 @@ func repositories(base context.Context, cfg PageConfig, reg *session.Registry, l
 	}
 	return session.NewRepos(session.ReposConfig{
 		Workspace: cfg.Workspace,
-		Records:   state.Repos{Dir: cfg.StateDir},
-		Tokens:    state.NewTokens(cfg.StateDir),
+		Records:   state.NewRepos(cfg.records),
+		Tokens:    state.NewTokens(cfg.records),
 		Remote:    remote.Remote{Workspace: cfg.Workspace, CAFile: cfg.DevGitCA, OpenBox: files.OpenBox},
 		Commits:   files.Reader{},
 		Checker:   checker,
@@ -381,13 +385,17 @@ func starter(base, sends context.Context, cfg PageConfig, reg *session.Registry,
 	if packs != nil {
 		source = packs
 	}
-	expected := &session.Expected{Store: state.NewExpectations(cfg.StateDir)}
+	expected := &session.Expected{Store: state.NewExpectations(cfg.records)}
 	agentFiles, err := reviewerAgents(cfg, repos, packs, logger)
 	if err != nil {
 		return engineParts{}, err
 	}
-	makers, _ := helper.(boxes.ReviewerMaker)
-	reviews, reviewerHosts, err := reviewer(base, cfg, reg, source, repos, expected, agentFiles, makers, routes, logger)
+	workloads, _ := helper.(session.Workloads)
+	if cfg.workloads != nil {
+		workloads = cfg.workloads.workloads()
+		logger.Info("workloads", "event", "control-plane", "host", cfg.workloads.host)
+	}
+	reviews, reviewerHosts, err := reviewer(base, cfg, reg, source, repos, expected, agentFiles, workloads, routes, logger)
 	if err != nil {
 		return engineParts{}, err
 	}
@@ -397,7 +405,7 @@ func starter(base, sends context.Context, cfg PageConfig, reg *session.Registry,
 		logger.Warn("development ACP agent switched on", "variable", "SF_DEV_ACP_AGENT")
 	}
 	devChecks := devCheckKeys(cfg.DevACPAgent, developmentImage(boxes.DevMarker), logger)
-	identity := session.NewIdentities(state.NewIdentity(cfg.StateDir), logger)
+	identity := session.NewIdentities(state.NewIdentity(cfg.records), logger)
 	var d *session.Dispatcher
 	catalogs := knackpackCatalog(pins, logger)
 	work, err := workflowParts(cfg, reg, repos, reviews, pins, packs, catalogs, func(sid string) (session.PushTarget, bool) { return d.PushTarget(sid) }, func(sid string) bool { return d.Doubled(sid) }, func(sid string) (session.PushTarget, bool) { return d.HeldTarget(sid) }, func(sid string) error { return d.HistoryOnly(sid) }, agentFiles, logger)
@@ -407,7 +415,7 @@ func starter(base, sends context.Context, cfg PageConfig, reg *session.Registry,
 	d = session.NewDispatcher(reg, session.DispatcherConfig{
 		Agents:       agents,
 		Boxes:        helper,
-		BoxStore:     state.NewBoxes(cfg.StateDir),
+		BoxStore:     state.NewBoxes(cfg.records),
 		Routes:       routes,
 		Folders:      boxFolders{workspace: cfg.Workspace, uploads: uploads, scratch: page.DocFiles{Workspace: cfg.Workspace, OpenBox: files.OpenBox, Folder: session.ScratchFolderName}},
 		Clones:       remote.Remote{Workspace: cfg.Workspace, CAFile: cfg.DevGitCA, OpenBox: files.OpenBox},
@@ -422,19 +430,19 @@ func starter(base, sends context.Context, cfg PageConfig, reg *session.Registry,
 		Installs:     installs,
 		Reviews:      reviews,
 		Startup:      files.Startup{},
-		Approvals:    state.NewApprovals(cfg.StateDir),
+		Approvals:    state.NewApprovals(cfg.records),
 		Expected:     expected,
 		Work:         work,
 		Packs:        sessionPacks(packs),
 		Workflow:     knackpackDir(pins),
 		Refused:      knackpackRefused(pins),
 		Workspace:    cfg.Workspace,
-		Runs:         state.NewSessions(cfg.StateDir),
+		Runs:         state.NewSessions(cfg.records),
 		Versions:     agentVersions,
 		Note:         reg.NoteFor("restart"),
-		Audit:        state.NewAudit(cfg.StateDir),
+		Audit:        state.NewAudit(cfg.records),
 		Identity:     identity,
-		KeyRoutes:    state.NewKeyRoutes(cfg.StateDir),
+		KeyRoutes:    state.NewKeyRoutes(cfg.records),
 		DevChecks:    devChecks,
 		Logger:       logger,
 	})
@@ -489,7 +497,7 @@ func starter(base, sends context.Context, cfg PageConfig, reg *session.Registry,
 	if grants != nil {
 		d.OnRemoved(func(string) { go grants.Tend(base) })
 	}
-	return engineParts{grants: grants, routes: routes, dispatcher: d, installer: inst, plugins: pins, packs: packs, packFiles: packFiles, reviews: reviews, repos: repos, pushes: pushes, work: work, forges: forged, agentFiles: agentFiles, identity: identity, allowlist: allow, catalogs: catalogs, boxes: helper, reviewerHosts: reviewerHosts}, nil
+	return engineParts{grants: grants, routes: routes, dispatcher: d, installer: inst, plugins: pins, packs: packs, packFiles: packFiles, reviews: reviews, repos: repos, pushes: pushes, work: work, forges: forged, agentFiles: agentFiles, identity: identity, allowlist: allow, catalogs: catalogs, boxes: helper, workloads: workloads, reviewerHosts: reviewerHosts}, nil
 }
 
 func pusher(base context.Context, cfg PageConfig, reg *session.Registry, d *session.Dispatcher, repos *session.Repos, reviews *session.Reviews, work *session.Work, agentFiles *session.ReviewerAgents, logger shared.Logger) (*session.Pushes, error) {
@@ -502,9 +510,10 @@ func pusher(base context.Context, cfg PageConfig, reg *session.Registry, d *sess
 	}
 	pc := session.PushesConfig{
 		Pusher: gitpush.Pusher{Reader: files.Reader{}, Client: client}, Heads: files.Reviews{}, History: files.Reader{}, Changes: files.Reader{},
-		Repos: repos, Audit: state.NewAudit(cfg.StateDir), Targets: d.PushTarget, Doubled: d.Doubled, Held: d.HeldTarget, Level: reg.PushLevel, Show: reg.SetPush, Base: base, Logger: logger,
-		Tell: tellSession(reg), Note: reg.NoteFor("push"), Denials: state.NewDenials(cfg.StateDir), Waiting: state.NewWaiting(cfg.StateDir),
+		Repos: repos, Audit: state.NewAudit(cfg.records), Targets: d.PushTarget, Doubled: d.Doubled, Held: d.HeldTarget, Level: reg.PushLevel, Show: reg.SetPush, Base: base, Logger: logger,
+		Tell: tellSession(reg), Note: reg.NoteFor("push"), Denials: state.NewDenials(cfg.records), Waiting: state.NewWaiting(cfg.records),
 		TurnBase: reg.TurnBase, Branch: files.Reader{}, Checks: reg.AgentChecks, Offers: session.PageOffers{Info: reg.Session},
+		ReviewerRuns: reg.RunLimits().InUse().ReviewerRuns,
 	}
 	if work != nil {
 		pc.Work = work
@@ -557,8 +566,27 @@ func httpServer(handler http.Handler, base context.Context) *http.Server {
 	}
 }
 
-func Serve(ctx context.Context, logger shared.Logger) error {
+func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error {
+	signin, err := parseSignin(os.Getenv, os.Unsetenv)
+	if err != nil {
+		return err
+	}
 	cfg, err := ParsePageConfig(os.Getenv)
+	if err != nil {
+		return err
+	}
+	tables, cloud, err := parseCloudTables(os.Getenv)
+	if err != nil {
+		return err
+	}
+	if cfg.workloads, err = parseWorkloads(os.Getenv, cfg.Helper); err != nil {
+		return err
+	}
+	var under session.LimitCeiling = boxes.Ceiling{}
+	if cfg.workloads != nil {
+		under = controlPlaneCeiling{}
+	}
+	ceiling, err := runCeiling(os.LookupEnv, under, logger)
 	if err != nil {
 		return err
 	}
@@ -570,6 +598,18 @@ func Serve(ctx context.Context, logger shared.Logger) error {
 		return fmt.Errorf("state folder lock: %w", err)
 	}
 	defer func() { _ = lock.Close() }()
+	opened, err := openStores(ctx, cfg.StateDir, tables, cloud, logger)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := opened.close(); err != nil {
+			logger.Warn("state folder", "event", "close-failed", "err", err.Error())
+		}
+	}()
+	if cfg.records, err = opened.base(cfg.StateDir); err != nil {
+		return fmt.Errorf("state folder: %w", err)
+	}
 	begun, err := startState(cfg, os.Getenv, logger)
 	if err != nil {
 		return err
@@ -593,7 +633,8 @@ func Serve(ctx context.Context, logger shared.Logger) error {
 		public = bound
 	}
 	reg := session.New(Version, nil)
-	reg.UseNotes(state.NewNotes(cfg.StateDir))
+	reg.RunLimits().Use(session.RunLimitsConfig{Store: state.NewRunLimits(cfg.records), Ceiling: ceiling, Logger: logger})
+	reg.UseNotes(state.NewNotes(cfg.records))
 	uploads, err := useUploads(reg, os.Getenv, logger)
 	if err != nil {
 		_ = pageLn.Close()
@@ -615,7 +656,12 @@ func Serve(ctx context.Context, logger shared.Logger) error {
 	}
 	updates := newUpdates(os.Getenv, cfg, logger)
 	go updates.Watch(sends)
-	srv, err := page.New(page.Config{PublicPort: public, ClientOrigin: cfg.ClientOrigin, Version: Version, Out: os.Stdout, Starter: parts.starter(), Reviews: parts.reviewing(), Repos: parts.admin(), Push: parts.requests(), Pushes: parts.pushing(), ReviewerSignIn: parts.reviewerSignIn(), Work: parts.workPage(), Workspace: cfg.Workspace, Audit: parts.auditPage(cfg), Logins: parts.logins(), Forge: parts.forging(), ReviewerAgents: parts.reviewerAgentsPage(), Packs: parts.packsPage(), Identity: parts.identities(), OpenTree: files.OpenTree, HelperDown: parts.helperDown(), Diagnostics: diagnosticsPage(parts, reg, updates, logger)}, reg, logger)
+	callers, err := signinFor(signin, logger)
+	if err != nil {
+		_ = pageLn.Close()
+		return err
+	}
+	srv, err := page.New(page.Config{AgentAddresses: true, PublicPort: public, ClientOrigin: cfg.ClientOrigin, Version: Version, Out: os.Stdout, Starter: parts.starter(), Reviews: parts.reviewing(), Repos: parts.admin(), Push: parts.requests(), Pushes: parts.pushing(), ReviewerSignIn: parts.reviewerSignIn(), Work: parts.workPage(), Workspace: cfg.Workspace, Audit: parts.auditPage(cfg), Logins: parts.logins(), Forge: parts.forging(), ReviewerAgents: parts.reviewerAgentsPage(), Packs: parts.packsPage(), Identity: parts.identities(), OpenTree: files.OpenTree, HelperDown: parts.helperDown(), Diagnostics: diagnosticsPage(parts, reg, updates, signin, logger), Callers: callers.callers, Issuer: callers.issuer, Want: callers.want}, reg, logger)
 	if err != nil {
 		_ = pageLn.Close()
 		return err
@@ -652,7 +698,7 @@ func Serve(ctx context.Context, logger shared.Logger) error {
 	if parts.plugins != nil {
 		_ = parts.plugins.VerifyInstalled(npm.Knackpack.ID)
 	}
-	go parts.settle(sends, state.NewAudit(cfg.StateDir))
+	go parts.settle(sends, state.NewAudit(cfg.records))
 	useAgentReports(sends, srv, parts, cfg, logger)
 	useViews(srv, parts, cfg, reg, ws, logger)
 	useSavedPrompts(srv, parts, cfg, logger)
@@ -702,7 +748,8 @@ func Serve(ctx context.Context, logger shared.Logger) error {
 
 	servers := []*http.Server{}
 	errs := make(chan error, 3)
-	pageServer := httpServer(srv.Page(), base)
+	tel.ObserveSessions(func() int { return runningSessions(reg) })
+	pageServer := httpServer(tel.Handler(srv.Page(), otel.Server{Listener: "page", Route: srv.PageRoute, Skip: untracedPage}), base)
 	servers = append(servers, pageServer)
 	go func() {
 		errs <- pageServer.Serve(page.LimitListener(pageListener, page.PageConns, nil))
@@ -710,7 +757,7 @@ func Serve(ctx context.Context, logger shared.Logger) error {
 	agentAddress := "off"
 	if agentLn != nil {
 		agentAddress = agentLn.Addr().String()
-		agentServer := httpServer(srv.Agent(), base)
+		agentServer := httpServer(tel.Handler(srv.Agent(), otel.Server{Listener: "agent", Route: srv.AgentRoute}), base)
 		agentServer.ConnContext = page.BoxContext
 		servers = append(servers, agentServer)
 		go func() {
@@ -804,6 +851,9 @@ func Serve(ctx context.Context, logger shared.Logger) error {
 		helperAddress = "off"
 	}
 	reviewerHost := "helper"
+	if cfg.workloads != nil {
+		reviewerHost = "control-plane"
+	}
 	if parts.reviews == nil {
 		reviewerHost = "off"
 	}
@@ -837,6 +887,20 @@ func Serve(ctx context.Context, logger shared.Logger) error {
 }
 
 const reviewsGrace = 5 * time.Second
+
+func untracedPage(r *http.Request) bool {
+	return r.URL.Path == "/healthz" || r.URL.Path == "/api/events"
+}
+
+func runningSessions(reg *session.Registry) int {
+	n := 0
+	for _, s := range reg.Sessions() {
+		if s.Running {
+			n++
+		}
+	}
+	return n
+}
 
 func (p engineParts) endReviews(limit time.Duration, logger shared.Logger) <-chan struct{} {
 	done := make(chan struct{})

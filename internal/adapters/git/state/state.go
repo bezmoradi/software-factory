@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,20 +72,23 @@ func write(dir, name string, v any) error {
 	if err != nil {
 		return err
 	}
-	return writeBytes(dir, name, data)
-}
-
-func writeBytes(dir, name string, data []byte) error {
 	if !ownDir(dir) {
 		return errDir
 	}
 	if len(data) > maxFile {
 		return fmt.Errorf("%s would be larger than %d MiB, which this engine can't read back", name, maxFile>>20)
 	}
-	if err := keepOlder(dir, name); err != nil {
+	return writeFile(dir, name, data)
+}
+
+func ownFolder(dir string) error {
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return err
 	}
-	return writeFile(dir, name, data)
+	if !ownDir(dir) {
+		return errDir
+	}
+	return nil
 }
 
 func writeFile(dir, name string, data []byte) error {

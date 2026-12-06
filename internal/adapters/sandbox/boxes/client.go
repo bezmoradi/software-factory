@@ -16,6 +16,10 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/bezmoradi/software-factory/internal/core/session"
 	"github.com/bezmoradi/software-factory/internal/core/shared"
 )
@@ -81,7 +85,7 @@ func NewClient(addr, key string, tc *tls.Config) (*Client, error) {
 		IdleConnTimeout:        30 * time.Second,
 		ForceAttemptHTTP2:      false,
 	}
-	return &Client{addr: addr, key: key, client: &http.Client{Transport: t, Timeout: startFor + time.Minute}}, nil
+	return &Client{addr: addr, key: key, client: &http.Client{Transport: tracedHelper(t), Timeout: startFor + time.Minute}}, nil
 }
 
 func (c *Client) do(ctx context.Context, method, path string, limit int64, wait time.Duration) ([]byte, error) {
@@ -189,7 +193,7 @@ func (c *Client) StartBox(ctx context.Context, box string, mode BoxMode) (sessio
 		return session.BoxInfo{}, fmt.Errorf("%w: its answer isn't one the engine reads", session.ErrBoxUnavailable)
 	}
 	info, ok := infoFrom(*a.Box)
-	if !ok || info.Box != box || !info.Agent.IsValid() {
+	if !ok || info.Box != box || info.Place == "" {
 		return session.BoxInfo{}, fmt.Errorf("%w: its answer isn't one the engine reads", session.ErrBoxUnavailable)
 	}
 	return info, nil
@@ -255,26 +259,25 @@ func infoFrom(b boxJSON) (session.BoxInfo, bool) {
 	if err != nil || !subnet.Addr().Is4() || subnet.Bits() != boxBits || subnet.Masked() != subnet {
 		return session.BoxInfo{}, false
 	}
-	addrs := []*netip.Addr{&info.Engine, &info.Agent, &info.Gateway}
+	var addrs [3]netip.Addr
 	for i, s := range []string{b.Engine, b.Agent, b.Gateway} {
 		a, err := netip.ParseAddr(s)
 		if err != nil || !subnet.Contains(a) {
 			return session.BoxInfo{}, false
 		}
-		*addrs[i] = a
+		addrs[i] = a
 	}
-	if info.Engine != engineOf(subnet) || info.Agent != agentOf(subnet) {
+	engine, agent, gateway := addrs[0], addrs[1], addrs[2]
+	if engine != engineOf(subnet) || agent != agentOf(subnet) {
 		return session.BoxInfo{}, false
 	}
 	host, port, err := net.SplitHostPort(b.Host)
-	if err != nil || host != info.Agent.String() || port != agentHostPort {
+	if err != nil || host != agent.String() || port != agentHostPort {
 		return session.BoxInfo{}, false
 	}
-	info.Subnet, info.Host = subnet, b.Host
+	info.Place, info.Host = placeOf(subnet, agent, engine, gateway), b.Host
 	return info, true
 }
-
-var _ ReviewerMaker = (*Client)(nil)
 
 func reviewerPath(run, snapshot string) (string, error) {
 	if !session.ValidBox(run) || (snapshot != "" && !session.ValidBox(snapshot)) {
@@ -286,7 +289,7 @@ func reviewerPath(run, snapshot string) (string, error) {
 	return "/v1/reviewers/" + run + "/" + snapshot, nil
 }
 
-func (c *Client) StartReviewer(ctx context.Context, run, snapshot string) (session.BoxInfo, error) {
+func (c *Client) startReviewer(ctx context.Context, run, snapshot string) (session.BoxInfo, error) {
 	p, err := reviewerPath(run, snapshot)
 	if err != nil {
 		return session.BoxInfo{}, err
@@ -300,13 +303,13 @@ func (c *Client) StartReviewer(ctx context.Context, run, snapshot string) (sessi
 		return session.BoxInfo{}, fmt.Errorf("%w: its answer isn't one the engine reads", session.ErrBoxUnavailable)
 	}
 	info, ok := infoFrom(*a.Box)
-	if !ok || info.Box != run || !info.Agent.IsValid() {
+	if !ok || info.Box != run || info.Place == "" {
 		return session.BoxInfo{}, fmt.Errorf("%w: its answer isn't one the engine reads", session.ErrBoxUnavailable)
 	}
 	return info, nil
 }
 
-func (c *Client) RemoveReviewer(ctx context.Context, run string) error {
+func (c *Client) removeReviewer(ctx context.Context, run string) error {
 	p, err := reviewerPath(run, "")
 	if err != nil {
 		return err
@@ -315,7 +318,7 @@ func (c *Client) RemoveReviewer(ctx context.Context, run string) error {
 	return err
 }
 
-func (c *Client) ListReviewers(ctx context.Context) ([]session.BoxInfo, error) {
+func (c *Client) listReviewers(ctx context.Context) ([]session.BoxInfo, error) {
 	data, err := c.do(ctx, http.MethodGet, "/v1/reviewers", maxListAnswer, otherFor+30*time.Second)
 	if err != nil {
 		return nil, err
@@ -333,4 +336,10 @@ func (c *Client) ListReviewers(ctx context.Context) ([]session.BoxInfo, error) {
 		out = append(out, info)
 	}
 	return out, nil
+}
+
+func tracedHelper(rt http.RoundTripper) http.RoundTripper {
+	return otelhttp.NewTransport(labeled{base: rt, peer: attribute.String("sf.peer", "box-helper")},
+		otelhttp.WithFilter(func(r *http.Request) bool { return trace.SpanContextFromContext(r.Context()).IsValid() }),
+	)
 }

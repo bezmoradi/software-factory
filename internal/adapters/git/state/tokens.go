@@ -11,29 +11,25 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/session"
 )
 
-const tokensFile = "tokens.json"
-
 type Tokens struct {
-	Dir string
-	mu  *sync.Mutex
+	rows rows
+	mu   *sync.Mutex
 }
 
-func NewTokens(dir string) Tokens {
-	return Tokens{Dir: dir, mu: &sync.Mutex{}}
+func NewTokens(b Base) Tokens {
+	return Tokens{rows: rows{store: b.secrets, part: "tokens"}, mu: &sync.Mutex{}}
 }
 
 var _ session.Tokens = Tokens{}
 
 type tokenJSON struct {
+	Version int       `json:"version"`
 	Host    string    `json:"host"`
 	Token   string    `json:"token"`
 	SavedAt time.Time `json:"savedAt"`
 }
 
-type tokensJSON struct {
-	Version int         `json:"version"`
-	Tokens  []tokenJSON `json:"tokens"`
-}
+var errTokens = errors.New("the saved git host tokens aren't ones this engine reads")
 
 func (s Tokens) lock() func() {
 	if s.mu == nil {
@@ -44,15 +40,32 @@ func (s Tokens) lock() func() {
 }
 
 func (s Tokens) load() ([]tokenJSON, error) {
-	data, err := read(s.Dir, tokensFile)
-	if err != nil || data == nil {
+	items, err := s.rows.load()
+	if err != nil {
 		return nil, err
 	}
-	var f tokensJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return nil, errors.New("tokens.json isn't a token file this engine reads")
+	out := make([]tokenJSON, 0, len(items))
+	for _, it := range items {
+		var t tokenJSON
+		if err := json.Unmarshal(it.Value, &t); err != nil || t.Version != 1 || t.Host != it.Key.Sort {
+			return nil, errTokens
+		}
+		out = append(out, t)
 	}
-	return f.Tokens, nil
+	return out, nil
+}
+
+func (s Tokens) save(list []tokenJSON) error {
+	want := make([]row, 0, len(list))
+	for _, t := range list {
+		t.Version = 1
+		r, err := newRow(t.Host, t)
+		if err != nil {
+			return err
+		}
+		want = append(want, r)
+	}
+	return s.rows.saveEach(want)
 }
 
 func (s Tokens) Token(host string) (string, bool, error) {
@@ -91,7 +104,7 @@ func (s Tokens) Save(host, token string, at time.Time) error {
 	}
 	list = slices.DeleteFunc(list, func(t tokenJSON) bool { return t.Host == host })
 	list = append(list, tokenJSON{Host: host, Token: token, SavedAt: at.UTC()})
-	return write(s.Dir, tokensFile, tokensJSON{Version: 1, Tokens: list})
+	return s.save(list)
 }
 
 func (s Tokens) Remove(host string) (bool, error) {
@@ -104,5 +117,5 @@ func (s Tokens) Remove(host string) (bool, error) {
 	if len(kept) == len(list) {
 		return false, nil
 	}
-	return true, write(s.Dir, tokensFile, tokensJSON{Version: 1, Tokens: kept})
+	return true, s.save(kept)
 }

@@ -145,7 +145,7 @@ func (c Copies) client(b *budget, refused *refusedDial) (*http.Client, *http.Tra
 		ForceAttemptHTTP2:     true,
 	}
 	return &http.Client{
-		Transport:     budgetTransport{base: base, b: b},
+		Transport:     traced(budgetTransport{base: base, b: b}),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return errRedirect },
 	}, base, nil
 }

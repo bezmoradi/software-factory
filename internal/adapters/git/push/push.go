@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/software-factory/internal/core/push"
+	"github.com/bezmoradi/software-factory/internal/core/shared"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/format/packfile"
 	"github.com/go-git/go-git/v5/plumbing/protocol/packp"
@@ -171,6 +172,13 @@ func rejected(reason string, previous string) push.Result {
 }
 
 func (p Pusher) Push(ctx context.Context, req push.Request) push.Result {
+	ctx, end := shared.Begin(ctx, shared.OpGitPush, "receive-pack")
+	res := p.push(ctx, req)
+	end(string(res.Outcome))
+	return res
+}
+
+func (p Pusher) push(ctx context.Context, req push.Request) push.Result {
 	t := req.Target
 	ep, err := endpoint(t)
 	if err != nil {

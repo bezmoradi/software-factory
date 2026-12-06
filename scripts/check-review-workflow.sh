@@ -54,9 +54,10 @@ done
 pr='${{ github.event.pull_request.number }}'
 allowed=$(tool_list allowedTools)
 [ -n "$allowed" ] || problem "--allowedTools lists nothing this check can read"
-extra=$(printf '%s\n' "$allowed" | grep -vxF -e "Bash(gh pr diff $pr)" -e "Bash(gh pr diff $pr --name-only)" -e "Bash(gh pr view $pr)" \
+extra=$(printf '%s\n' "$allowed" | grep -vxF -e "Bash(git diff --name-only HEAD~1 HEAD)" -e "Bash(git diff --stat HEAD~1 HEAD)" \
+	-e "Bash(git diff HEAD~1 HEAD)" -e "Bash(git diff HEAD~1 HEAD -- :*)" -e "Bash(gh pr view $pr)" \
 	-e mcp__github_inline_comment__create_inline_comment | tr '\n' ' ')
-[ -z "$extra" ] || problem "--allowedTools approves more than the three gh pr commands and the inline-comment tool: $extra"
+[ -z "$extra" ] || problem "--allowedTools approves more than the read-only git diff commands against HEAD~1, gh pr view and the inline-comment tool: $extra"
 
 bad=$(grep -oiE -e 'use_commit_signing|ssh_signing_key|id-token|write-all|mcp__github[_[:alnum:]]*' \
 	-e 'dangerously-skip-permissions|skip[-_]?permissions|permission[-_]?mode|bypassPermissions|mcp[-_]?config|additional_permissions' \

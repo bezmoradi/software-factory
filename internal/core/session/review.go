@@ -17,18 +17,17 @@ import (
 )
 
 const (
-	ReviewFor       = 20 * time.Minute
-	ReviewProvider  = "knackpack@knackpack"
-	MaxReviewerRuns = 8
-	SignInKeptFor   = 10 * time.Minute
-	maxReviewText   = 4000
-	MaxFullReply    = 64 << 10
-	MaxEarlierFile  = MaxFullReply + 16<<10
-	clippedMiddle   = "[Software Factory: the middle of the reply is left out.]"
-	keptRecords     = 500
-	reviewCheck     = 90 * time.Second
-	reviewSlack     = 30 * time.Second
-	stopped         = "the engine stopped before this review finished"
+	ReviewFor      = 20 * time.Minute
+	ReviewProvider = "knackpack@knackpack"
+	SignInKeptFor  = 10 * time.Minute
+	maxReviewText  = 4000
+	MaxFullReply   = 64 << 10
+	MaxEarlierFile = MaxFullReply + 16<<10
+	clippedMiddle  = "[Software Factory: the middle of the reply is left out.]"
+	keptRecords    = 500
+	reviewCheck    = 90 * time.Second
+	reviewSlack    = 30 * time.Second
+	stopped        = "the engine stopped before this review finished"
 )
 
 var DefaultReviewers = map[review.Role]string{
@@ -233,6 +232,7 @@ type ReviewsConfig struct {
 	Audit      Audit
 	AgentFiles ReviewAgentFiles
 	Logger     shared.Logger
+	MaxRuns    int
 
 	Walkthroughs Walkthroughs
 
@@ -702,8 +702,10 @@ func (r *Reviews) run(t ReviewTarget, head, claude string, plans []plannedRole, 
 		}
 		prompt := prompts[i]
 		wg.Go(func() {
-			e, why := r.reviewWith(ctx, t, entries[i], dir, plugin, prompt, r.progressShown(t.SID, &mu, &view, i))
+			rctx, end := shared.Begin(ctx, shared.OpReviewRun, reviewKind(entries[i].Role))
+			e, why := r.reviewWith(rctx, t, entries[i], dir, plugin, prompt, r.progressShown(t.SID, &mu, &view, i))
 			e = classified(e, why)
+			end(string(e.Record.State))
 			r.put(e)
 			r.keepReply(t.SID, e)
 			r.audited(t, e)
@@ -758,14 +760,19 @@ func (r *Reviews) heldLocked() int {
 	return n
 }
 
+func (r *Reviews) maxRuns() int {
+	return RunLimits{ReviewerRuns: r.cfg.MaxRuns}.Reviewers()
+}
+
 func (r *Reviews) holdLocked(key string) error {
 	return r.holdRunsLocked(key, 1)
 }
 
 func (r *Reviews) holdRunsLocked(key string, runs int) error {
 	held := r.heldLocked()
-	if held >= MaxReviewerRuns || held > 0 && held+runs > MaxReviewerRuns {
-		return limited("reviews", fmt.Sprintf("The engine runs at most %d reviewer runs at once, each in a reviewer container of its own. Wait for one to finish.", MaxReviewerRuns))
+	most := r.maxRuns()
+	if held >= most || held > 0 && held+runs > most {
+		return limited("reviews", reviewerRunsSaid(most))
 	}
 	r.running[key] = runs
 	return nil
@@ -789,7 +796,7 @@ func (r *Reviews) growRuns(key string, runs int) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	others := r.heldLocked() - r.running[key]
-	if others > 0 && others+runs > MaxReviewerRuns {
+	if others > 0 && others+runs > r.maxRuns() {
 		return false
 	}
 	r.running[key] = max(runs, 1)
