@@ -19,6 +19,8 @@ specifications:
     path: specs/sign-in.yaml
   - id: fields
     path: specs/fields.yaml
+  - id: run-limits
+    path: specs/run-limits.yaml
   - id: repositories
     path: specs/repositories.yaml
   - id: sessions

@@ -507,6 +507,7 @@ func pusher(base context.Context, cfg PageConfig, reg *session.Registry, d *sess
 		Repos: repos, Audit: state.NewAudit(cfg.records), Targets: d.PushTarget, Doubled: d.Doubled, Held: d.HeldTarget, Level: reg.PushLevel, Show: reg.SetPush, Base: base, Logger: logger,
 		Tell: tellSession(reg), Note: reg.NoteFor("push"), Denials: state.NewDenials(cfg.records), Waiting: state.NewWaiting(cfg.records),
 		TurnBase: reg.TurnBase, Branch: files.Reader{}, Checks: reg.AgentChecks, Offers: session.PageOffers{Info: reg.Session},
+		ReviewerRuns: reg.RunLimits().InUse().ReviewerRuns,
 	}
 	if work != nil {
 		pc.Work = work
@@ -611,6 +612,7 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error
 		public = bound
 	}
 	reg := session.New(Version, nil)
+	reg.RunLimits().Use(session.RunLimitsConfig{Store: state.NewRunLimits(cfg.records), Ceiling: boxes.Ceiling{}, Logger: logger})
 	reg.UseNotes(state.NewNotes(cfg.records))
 	uploads, err := useUploads(reg, os.Getenv, logger)
 	if err != nil {

@@ -24,6 +24,7 @@ const (
 type Verify struct {
 	Dir    string
 	Volume func(dir string) (free, block, inodes, files uint64, err error)
+	Runs   int
 }
 
 type verifyRoom struct {
@@ -46,15 +47,16 @@ func (v Verify) room() (verifyRoom, error) {
 	if block < leastBlock || block > mostBlock {
 		block = diskBlock
 	}
+	runs := uint64(session.RunLimits{VerifyRuns: v.Runs}.Verifications())
 	entries := uint64(verifyMaxEntries)
 	if files > 0 {
 		reserve := max(uint64(inodeReserve), inodes/10)
 		if inodes < reserve+inodeLeast {
 			return verifyRoom{}, fmt.Errorf("not enough space on the verify volume: %d free inodes, and the engine keeps %d free there", inodes, reserve)
 		}
-		entries = min(entries, (inodes-reserve)/session.MaxVerifyRuns)
+		entries = min(entries, (inodes-reserve)/runs)
 	}
-	return verifyRoom{bytes: int64((free - verifyReserve) / session.MaxVerifyRuns), block: int64(block), entries: int(entries)}, nil
+	return verifyRoom{bytes: int64((free - verifyReserve) / runs), block: int64(block), entries: int(entries)}, nil
 }
 
 var _ session.VerifyTrees = Verify{}

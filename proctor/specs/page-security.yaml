@@ -61,6 +61,7 @@ tables:
       - ["t01_keep", "/api/keep"]
       - ["t01_lessons", "/api/lessons"]
       - ["t01_limits", "/api/limits"]
+      - ["t01_run_limits", "/api/run-limits"]
       - ["t01_lock_tests", "/api/lock-tests"]
       - ["t01_message", "/api/message"]
       - ["t01_override", "/api/override"]
@@ -203,6 +204,7 @@ tables:
       - ["t02_keep", "/api/keep"]
       - ["t02_lessons", "/api/lessons"]
       - ["t02_limits", "/api/limits"]
+      - ["t02_run_limits", "/api/run-limits"]
       - ["t02_lock_tests", "/api/lock-tests"]
       - ["t02_message", "/api/message"]
       - ["t02_override", "/api/override"]
@@ -346,6 +348,7 @@ tables:
       - ["t03_keep", "/api/keep"]
       - ["t03_lessons", "/api/lessons"]
       - ["t03_limits", "/api/limits"]
+      - ["t03_run_limits", "/api/run-limits"]
       - ["t03_lock_tests", "/api/lock-tests"]
       - ["t03_message", "/api/message"]
       - ["t03_override", "/api/override"]
@@ -489,6 +492,7 @@ tables:
       - ["t04_keep", "/api/keep"]
       - ["t04_lessons", "/api/lessons"]
       - ["t04_limits", "/api/limits"]
+      - ["t04_run_limits", "/api/run-limits"]
       - ["t04_lock_tests", "/api/lock-tests"]
       - ["t04_message", "/api/message"]
       - ["t04_override", "/api/override"]
@@ -631,6 +635,7 @@ tables:
       - ["t05_keep", "/api/keep"]
       - ["t05_lessons", "/api/lessons"]
       - ["t05_limits", "/api/limits"]
+      - ["t05_run_limits", "/api/run-limits"]
       - ["t05_lock_tests", "/api/lock-tests"]
       - ["t05_message", "/api/message"]
       - ["t05_override", "/api/override"]
@@ -773,6 +778,7 @@ tables:
       - ["t06_keep", "/api/keep", "The engine takes this request as JSON only, sent with Content-Type application/json."]
       - ["t06_lessons", "/api/lessons", "The engine takes this request as JSON only, sent with Content-Type application/json."]
       - ["t06_limits", "/api/limits", "The engine takes this request as JSON only, sent with Content-Type application/json."]
+      - ["t06_run_limits", "/api/run-limits", "The engine takes this request as JSON only, sent with Content-Type application/json."]
       - ["t06_lock_tests", "/api/lock-tests", "The engine takes this request as JSON only, sent with Content-Type application/json."]
       - ["t06_message", "/api/message", "The engine takes this request as JSON only, sent with Content-Type application/json."]
       - ["t06_override", "/api/override", "The engine takes this request as JSON only, sent with Content-Type application/json."]
@@ -913,6 +919,7 @@ tables:
       - ["t07_keep", "/api/keep"]
       - ["t07_lessons", "/api/lessons"]
       - ["t07_limits", "/api/limits"]
+      - ["t07_run_limits", "/api/run-limits"]
       - ["t07_lock_tests", "/api/lock-tests"]
       - ["t07_message", "/api/message"]
       - ["t07_override", "/api/override"]
@@ -1083,6 +1090,7 @@ tables:
       - ["t09_keep", "/api/keep"]
       - ["t09_lessons", "/api/lessons"]
       - ["t09_limits", "/api/limits"]
+      - ["t09_run_limits", "/api/run-limits"]
       - ["t09_lock_tests", "/api/lock-tests"]
       - ["t09_message", "/api/message"]
       - ["t09_override", "/api/override"]
@@ -1232,6 +1240,7 @@ tables:
       - ["t10_keep", "/api/keep"]
       - ["t10_lessons", "/api/lessons"]
       - ["t10_limits", "/api/limits"]
+      - ["t10_run_limits", "/api/run-limits"]
       - ["t10_lock_tests", "/api/lock-tests"]
       - ["t10_message", "/api/message"]
       - ["t10_metrics", "/api/metrics"]
@@ -1352,6 +1361,7 @@ tables:
           - t11_put_keep
           - t11_put_lessons
           - t11_put_limits
+          - t11_put_run_limits
           - t11_put_lock_tests
           - t11_put_message
           - t11_put_metrics
@@ -1444,6 +1454,7 @@ tables:
           - t11_delete_keep
           - t11_delete_lessons
           - t11_delete_limits
+          - t11_delete_run_limits
           - t11_delete_lock_tests
           - t11_delete_message
           - t11_delete_metrics
@@ -1536,6 +1547,7 @@ tables:
           - t11_patch_keep
           - t11_patch_lessons
           - t11_patch_limits
+          - t11_patch_run_limits
           - t11_patch_lock_tests
           - t11_patch_message
           - t11_patch_metrics
@@ -1631,6 +1643,7 @@ tables:
       - ["t11_put_keep", "/api/keep", "PUT"]
       - ["t11_put_lessons", "/api/lessons", "PUT"]
       - ["t11_put_limits", "/api/limits", "PUT"]
+      - ["t11_put_run_limits", "/api/run-limits", "PUT"]
       - ["t11_put_lock_tests", "/api/lock-tests", "PUT"]
       - ["t11_put_message", "/api/message", "PUT"]
       - ["t11_put_metrics", "/api/metrics", "PUT"]
@@ -1723,6 +1736,7 @@ tables:
       - ["t11_delete_keep", "/api/keep", "DELETE"]
       - ["t11_delete_lessons", "/api/lessons", "DELETE"]
       - ["t11_delete_limits", "/api/limits", "DELETE"]
+      - ["t11_delete_run_limits", "/api/run-limits", "DELETE"]
       - ["t11_delete_lock_tests", "/api/lock-tests", "DELETE"]
       - ["t11_delete_message", "/api/message", "DELETE"]
       - ["t11_delete_metrics", "/api/metrics", "DELETE"]
@@ -1815,6 +1829,7 @@ tables:
       - ["t11_patch_keep", "/api/keep", "PATCH"]
       - ["t11_patch_lessons", "/api/lessons", "PATCH"]
       - ["t11_patch_limits", "/api/limits", "PATCH"]
+      - ["t11_patch_run_limits", "/api/run-limits", "PATCH"]
       - ["t11_patch_lock_tests", "/api/lock-tests", "PATCH"]
       - ["t11_patch_message", "/api/message", "PATCH"]
       - ["t11_patch_metrics", "/api/metrics", "PATCH"]
@@ -1933,6 +1948,7 @@ tables:
           - t12_put_keep
           - t12_put_lessons
           - t12_put_limits
+          - t12_put_run_limits
           - t12_put_lock_tests
           - t12_put_message
           - t12_put_metrics
@@ -2025,6 +2041,7 @@ tables:
           - t12_delete_keep
           - t12_delete_lessons
           - t12_delete_limits
+          - t12_delete_run_limits
           - t12_delete_lock_tests
           - t12_delete_message
           - t12_delete_metrics
@@ -2117,6 +2134,7 @@ tables:
           - t12_patch_keep
           - t12_patch_lessons
           - t12_patch_limits
+          - t12_patch_run_limits
           - t12_patch_lock_tests
           - t12_patch_message
           - t12_patch_metrics
@@ -2212,6 +2230,7 @@ tables:
       - ["t12_put_keep", "/api/keep", "PUT"]
       - ["t12_put_lessons", "/api/lessons", "PUT"]
       - ["t12_put_limits", "/api/limits", "PUT"]
+      - ["t12_put_run_limits", "/api/run-limits", "PUT"]
       - ["t12_put_lock_tests", "/api/lock-tests", "PUT"]
       - ["t12_put_message", "/api/message", "PUT"]
       - ["t12_put_metrics", "/api/metrics", "PUT"]
@@ -2304,6 +2323,7 @@ tables:
       - ["t12_delete_keep", "/api/keep", "DELETE"]
       - ["t12_delete_lessons", "/api/lessons", "DELETE"]
       - ["t12_delete_limits", "/api/limits", "DELETE"]
+      - ["t12_delete_run_limits", "/api/run-limits", "DELETE"]
       - ["t12_delete_lock_tests", "/api/lock-tests", "DELETE"]
       - ["t12_delete_message", "/api/message", "DELETE"]
       - ["t12_delete_metrics", "/api/metrics", "DELETE"]
@@ -2396,6 +2416,7 @@ tables:
       - ["t12_patch_keep", "/api/keep", "PATCH"]
       - ["t12_patch_lessons", "/api/lessons", "PATCH"]
       - ["t12_patch_limits", "/api/limits", "PATCH"]
+      - ["t12_patch_run_limits", "/api/run-limits", "PATCH"]
       - ["t12_patch_lock_tests", "/api/lock-tests", "PATCH"]
       - ["t12_patch_message", "/api/message", "PATCH"]
       - ["t12_patch_metrics", "/api/metrics", "PATCH"]
@@ -2507,6 +2528,7 @@ tables:
       - ["t13_keep", "/api/keep"]
       - ["t13_lessons", "/api/lessons"]
       - ["t13_limits", "/api/limits"]
+      - ["t13_run_limits", "/api/run-limits"]
       - ["t13_lock_tests", "/api/lock-tests"]
       - ["t13_message", "/api/message"]
       - ["t13_override", "/api/override"]
@@ -2727,6 +2749,7 @@ tables:
       - ["t15_unknown_keep", "/api/keep", "unknown"]
       - ["t15_unknown_lessons", "/api/lessons", "unknown"]
       - ["t15_unknown_limits", "/api/limits", "unknown"]
+      - ["t15_unknown_run_limits", "/api/run-limits", "unknown"]
       - ["t15_unknown_lock_tests", "/api/lock-tests", "unknown"]
       - ["t15_unknown_message", "/api/message", "unknown"]
       - ["t15_unknown_override", "/api/override", "unknown"]
@@ -2805,6 +2828,7 @@ tables:
       - ["t15_basic_scheme_keep", "/api/keep", "basic_scheme"]
       - ["t15_basic_scheme_lessons", "/api/lessons", "basic_scheme"]
       - ["t15_basic_scheme_limits", "/api/limits", "basic_scheme"]
+      - ["t15_basic_scheme_run_limits", "/api/run-limits", "basic_scheme"]
       - ["t15_basic_scheme_lock_tests", "/api/lock-tests", "basic_scheme"]
       - ["t15_basic_scheme_message", "/api/message", "basic_scheme"]
       - ["t15_basic_scheme_override", "/api/override", "basic_scheme"]
@@ -2883,6 +2907,7 @@ tables:
       - ["t15_token_scheme_keep", "/api/keep", "token_scheme"]
       - ["t15_token_scheme_lessons", "/api/lessons", "token_scheme"]
       - ["t15_token_scheme_limits", "/api/limits", "token_scheme"]
+      - ["t15_token_scheme_run_limits", "/api/run-limits", "token_scheme"]
       - ["t15_token_scheme_lock_tests", "/api/lock-tests", "token_scheme"]
       - ["t15_token_scheme_message", "/api/message", "token_scheme"]
       - ["t15_token_scheme_override", "/api/override", "token_scheme"]
@@ -2961,6 +2986,7 @@ tables:
       - ["t15_no_scheme_keep", "/api/keep", "no_scheme"]
       - ["t15_no_scheme_lessons", "/api/lessons", "no_scheme"]
       - ["t15_no_scheme_limits", "/api/limits", "no_scheme"]
+      - ["t15_no_scheme_run_limits", "/api/run-limits", "no_scheme"]
       - ["t15_no_scheme_lock_tests", "/api/lock-tests", "no_scheme"]
       - ["t15_no_scheme_message", "/api/message", "no_scheme"]
       - ["t15_no_scheme_override", "/api/override", "no_scheme"]
@@ -3153,6 +3179,7 @@ tables:
       - ["t16_keep", "/api/keep", "replaced"]
       - ["t16_lessons", "/api/lessons", "replaced"]
       - ["t16_limits", "/api/limits", "replaced"]
+      - ["t16_run_limits", "/api/run-limits", "replaced"]
       - ["t16_lock_tests", "/api/lock-tests", "replaced"]
       - ["t16_message", "/api/message", "replaced"]
       - ["t16_override", "/api/override", "replaced"]
@@ -3303,6 +3330,7 @@ tables:
       - ["t17_keep", "/api/keep"]
       - ["t17_lessons", "/api/lessons"]
       - ["t17_limits", "/api/limits"]
+      - ["t17_run_limits", "/api/run-limits"]
       - ["t17_lock_tests", "/api/lock-tests"]
       - ["t17_message", "/api/message"]
       - ["t17_override", "/api/override"]

@@ -97,7 +97,7 @@ func (v *Verifier) ViewMain(_ context.Context, repo string) (VerifyView, error) 
 	out.Command, out.HasCheck, out.Image = shownCommand(cmds.Check), cmds.Check != "", cmds.Image
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	out.Busy = len(v.live) >= MaxVerifyRuns
+	out.Busy = len(v.live) >= v.maxRuns()
 	runs := v.mainRunsLocked(id)
 	out.Runs = runs[:min(len(runs), verifyShown)]
 	if cur, ok := v.mainCurrentLocked(id, out.Head, cmds); ok {
@@ -135,9 +135,9 @@ func (v *Verifier) StartMain(ctx context.Context, repo string, kind VerifyKind, 
 	case v.mains[repo] || v.mainLiveLocked(id):
 		v.mu.Unlock()
 		return VerifyRun{}, conflict("running", "A run of the check on main is running for this project. Wait for it.")
-	case len(v.live) >= MaxVerifyRuns:
+	case len(v.live) >= v.maxRuns():
 		v.mu.Unlock()
-		return VerifyRun{}, limited("verify-busy", saidVerifyBusy)
+		return VerifyRun{}, limited("verify-busy", v.busySaid())
 	}
 	if v.mains == nil {
 		v.mains = map[string]bool{}
@@ -167,9 +167,9 @@ func (v *Verifier) StartMain(ctx context.Context, repo string, kind VerifyKind, 
 		State: RunRunning, By: by, Started: v.cfg.Now()}
 	live := &verifyLive{stop: make(chan struct{})}
 	v.mu.Lock()
-	if len(v.live) >= MaxVerifyRuns {
+	if len(v.live) >= v.maxRuns() {
 		v.mu.Unlock()
-		return VerifyRun{}, limited("verify-busy", saidVerifyBusy)
+		return VerifyRun{}, limited("verify-busy", v.busySaid())
 	}
 	v.live[run] = live
 	v.runs = KeptVerifyRuns(append(v.runs, rec))

@@ -25,7 +25,6 @@ const (
 	VerifyOOM                      = "oom"
 	VerifyInterrupted              = "interrupted"
 	VerifyStopped                  = "stopped"
-	MaxVerifyRuns                  = 2
 	MaxEngineVerifyRuns            = 1
 	verifyPress                    = "press Verify this commit in the session's verification panel"
 	MaxVerifyRecords               = 500
@@ -205,6 +204,7 @@ type VerifyConfig struct {
 	Base    context.Context
 	Now     func() time.Time
 	Logger  shared.Logger
+	MaxRuns int
 }
 
 type verifyLive struct {
@@ -340,7 +340,13 @@ const (
 	saidVerifyRunning   = "A verification run of this session is running. Wait for it, or stop it first."
 )
 
-var saidVerifyBusy = "The engine runs at most " + strconv.Itoa(MaxVerifyRuns) + " verification runs at once. Try again when one finishes."
+func (v *Verifier) maxRuns() int {
+	return RunLimits{VerifyRuns: v.cfg.MaxRuns}.Verifications()
+}
+
+func (v *Verifier) busySaid() string {
+	return verifyBusySaid(v.maxRuns())
+}
 
 func verifyNoBranch(branch string) string {
 	return "The engine couldn't read the session's branch " + branch + ", so it has no commit to verify."
@@ -370,8 +376,8 @@ func (v *Verifier) startOffLocked(sid, head, branch string, kind VerifyKind, cmd
 			return saidVerifyRunning
 		}
 	}
-	if len(v.live) >= MaxVerifyRuns {
-		return saidVerifyBusy
+	if len(v.live) >= v.maxRuns() {
+		return v.busySaid()
 	}
 	return ""
 }
@@ -397,7 +403,7 @@ func (v *Verifier) View(_ context.Context, sid string) (VerifyView, error) {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	out.Busy = len(v.live) >= MaxVerifyRuns
+	out.Busy = len(v.live) >= v.maxRuns()
 	out.Queued = out.Head != "" && v.queuedKindLocked(sid, out.Head, VerifyCheck)
 	out.Browser.Queued = out.Head != "" && v.queuedKindLocked(sid, out.Head, VerifyBrowser)
 	for _, r := range slices.Backward(v.runs) {
@@ -554,16 +560,16 @@ func (v *Verifier) start(ctx context.Context, sid string, kind VerifyKind, by st
 		}
 	}
 	ahead := slices.ContainsFunc(v.queue, func(x queuedVerify) bool { return x.sid != sid && !v.liveSessionLocked(x.sid) })
-	if by == VerifyByEngine && (engineRuns >= MaxEngineVerifyRuns || len(v.live) >= MaxVerifyRuns || ahead && !front) {
+	if by == VerifyByEngine && (engineRuns >= MaxEngineVerifyRuns || len(v.live) >= v.maxRuns() || ahead && !front) {
 		v.queueLocked(queuedVerify{sid: sid, head: head, kind: kind}, front)
 		v.mu.Unlock()
 		v.notify(sid)
 		shared.For(ctx, v.cfg.Logger).Info("verify", "event", "queued", "kind", string(kind))
 		return VerifyRun{}, errVerifyQueued
 	}
-	if len(v.live) >= MaxVerifyRuns {
+	if len(v.live) >= v.maxRuns() {
 		v.mu.Unlock()
-		return VerifyRun{}, limited("verify-busy", saidVerifyBusy)
+		return VerifyRun{}, limited("verify-busy", v.busySaid())
 	}
 	v.live[run] = live
 	if by == VerifyByPage {
@@ -634,7 +640,7 @@ func (v *Verifier) serveQueue(ctx context.Context) {
 		}
 		v.mu.Lock()
 		i := slices.IndexFunc(v.queue, func(x queuedVerify) bool { return !v.liveSessionLocked(x.sid) })
-		if i < 0 || len(v.live) >= MaxVerifyRuns {
+		if i < 0 || len(v.live) >= v.maxRuns() {
 			v.mu.Unlock()
 			return
 		}

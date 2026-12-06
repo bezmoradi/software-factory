@@ -200,6 +200,7 @@ var pageRoutes = map[string]bool{
 	reviewRoute: true, pushPageRoute: true, answerRoute: true, expectRoute: true, loginRoute: true, trustRoute: true, overrideRoute: true, handoffRoute: true, forgeAnswerRoute: true, findingsRoute: true,
 	uploadRoute: true, testListRoute: true, reviewerAgentsRoute: true, packsRoute: true, identityRoute: true, "/api/files": true, "/api/file": true, "/api/file-check": true, "/api/file-match": true,
 	haltRoute:        true,
+	runLimitsRoute:   true,
 	limitsRoute:      true,
 	egressRoute:      true,
 	accessRoute:      true,
@@ -494,6 +495,10 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == haltRoute {
 		s.halt(w, body)
+		return
+	}
+	if r.URL.Path == runLimitsRoute {
+		s.runLimits(w, r, body)
 		return
 	}
 	if viewRoutes[r.URL.Path] {

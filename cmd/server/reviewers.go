@@ -63,8 +63,9 @@ var (
 	_ session.AgentFileHost = (*reviewerHosts)(nil)
 )
 
-func newReviewerHosts(makers boxes.ReviewerMaker, routes *boxRoutes, allow *session.Allowlist, dev string, logger shared.Logger) *reviewerHosts {
-	return &reviewerHosts{makers: makers, routes: routes, allow: allow, dev: dev, dir: boxes.ReviewsAt, logger: logger, live: map[string]bool{}, runs: make(chan struct{}, session.MaxReviewerRuns)}
+func newReviewerHosts(makers boxes.ReviewerMaker, routes *boxRoutes, allow *session.Allowlist, dev string, most int, logger shared.Logger) *reviewerHosts {
+	most = session.RunLimits{ReviewerRuns: most}.Reviewers()
+	return &reviewerHosts{makers: makers, routes: routes, allow: allow, dev: dev, dir: boxes.ReviewsAt, logger: logger, live: map[string]bool{}, runs: make(chan struct{}, most)}
 }
 
 func randomHex(n int) string {
@@ -189,13 +190,13 @@ func (h *reviewerHosts) slot(ctx context.Context, brief bool) error {
 		return ctx.Err()
 	}
 	shared.For(ctx, h.logger).Warn("reviewer container", "event", "no-slot")
-	return slotBusy{}
+	return slotBusy{most: cap(h.runs)}
 }
 
-type slotBusy struct{}
+type slotBusy struct{ most int }
 
-func (slotBusy) Error() string {
-	return fmt.Sprintf("%d reviewer containers are running, the most the engine runs at once, so this step didn't start. Try again when a review finishes.", session.MaxReviewerRuns)
+func (s slotBusy) Error() string {
+	return fmt.Sprintf("%d reviewer containers are running, the most the engine runs at once, so this step didn't start. Try again when a review finishes.", s.most)
 }
 
 func (slotBusy) ReviewersBusy() bool { return true }

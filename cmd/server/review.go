@@ -146,7 +146,7 @@ func reviewer(base context.Context, cfg PageConfig, reg *session.Registry, sourc
 	if err := os.Remove(filepath.Join(cfg.Review.Dir, oldHostKeyFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		logger.Warn("review", "event", "old-key-not-removed", "file", oldHostKeyFile)
 	}
-	hosts := newReviewerHosts(makers, routes, cfg.Sandbox.Allowlist, cfg.Review.Dev, logger)
+	hosts := newReviewerHosts(makers, routes, cfg.Sandbox.Allowlist, cfg.Review.Dev, reg.RunLimits().InUse().ReviewerRuns, logger)
 	sb, err := reviewSandbox(cfg, gitHostsOf(repos))
 	if err != nil {
 		return nil, nil, err
@@ -171,6 +171,7 @@ func reviewsWith(base context.Context, cfg PageConfig, reg *session.Registry, so
 		Host: host, Snapshots: files.Reviews{Dir: cfg.Review.Dir}, Records: state.NewReviews(cfg.records), Replies: state.Replies{Dir: cfg.StateDir}, Plugins: source, Mains: mains, History: files.Reader{},
 		Dir: cfg.Review.SeenAs, Command: command, Base: base, Show: reg.SetReview, Logger: logger,
 		Expected: expected, ShowSignIn: func(si session.SignIn) { reg.Notify(page.ReviewerFrame(si)) }, Audit: state.NewAudit(cfg.records),
+		MaxRuns: reg.RunLimits().InUse().ReviewerRuns,
 	}
 	timeout, err := devReviewFor(cfg.Review.DevMinutes, developmentImage(boxes.DevMarker), logger)
 	if err != nil {

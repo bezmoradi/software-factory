@@ -776,7 +776,7 @@ grep '"type":"versions"' /tmp/sf-events; gate pb
 - After the project picks knackpack: `gate pb` still has `"adapter":"beta"` and `/beta:handoff`, with knackpack's two reviewers, since reviews follow the project's pack and the session keeps its own; the removal answers `{"error":"in use","message":"A saved session runs the pack beta, and keeps it across Stop and Wake. Delete that session first."} 409`.
 - The wake: `{"ok":true} 202`, and the stream's `versions` frame for `pb` has the text `This session keeps the pack it started with, beta 1.0.0 (fc23c1888199); the project now uses knackpack, which new sessions get.`, which the page shows in a toast titled `<name> woke with a note on what it runs.` `gate pb` after the wake still has `"adapter":"beta"`. Once `pb` is stopped and deleted, `pk remove ",\"digest\":\"$B\""` answers `200`.
 
-**Reviewer containers: at most 8 at once, each with only its own snapshot.** Five reviews of two runs each; the fifth would make 10.
+**Reviewer containers: at most 8 at once, each with only its own snapshot.** Five reviews of two runs each; the fifth would make 10. 8 is the default run limit: with `reviewerRuns` saved through `/api/run-limits` and the engine restarted, every 8 below is that number, and the engine logs `run limits event=saved-in-use` at start.
 
 ```bash
 for n in c1 c2 c3 c4 c5; do start $n; commit $n SLOW-REVIEW slow; done

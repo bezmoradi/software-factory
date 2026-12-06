@@ -290,6 +290,7 @@ type Registry struct {
 	noteSaved   uint64
 	noteMu      sync.Mutex
 	halt        *Halt
+	runLimits   *RunLimitSettings
 	worktrees   *worktreeBook
 	limits      *Limits
 	work        *SessionWork
@@ -342,6 +343,7 @@ func New(version string, now func() time.Time) *Registry {
 		compactions: newLimiter(compactNotes, compactWindow),
 	}
 	r.halt = newHalt(now, r.Notify)
+	r.runLimits = newRunLimitSettings()
 	r.limits = newLimits(r)
 	return r
 }

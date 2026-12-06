@@ -107,6 +107,7 @@ var kinds = []kind{
 	{name: "viewed", class: classKept, apply: true, parts: []string{"viewed"}, label: "files marked viewed in the Changes view", check: func(b Base, _ string) error { return loaded(NewViewed(b).Load) }},
 	{name: "drops", class: classKept, place: placeKeepOwn, apply: true, parts: []string{dropsPart}, label: "counts of dropped records", check: func(b Base, _ string) error { return loaded(NewDrops(b).Load) }},
 	{name: "update", class: classKept, place: placeKeepOwn, apply: true, key: updateKey, label: "whether the engine checks for updates, and the release put off with Remind me later", check: func(b Base, _ string) error { return loaded(NewUpdatePrefs(b).Load) }},
+	{name: "limits", class: classKept, place: placeKeepOwn, apply: true, key: limitsKey, label: "how many reviewer and verification runs the engine runs at once", check: func(b Base, _ string) error { _, _, err := NewRunLimits(b).Load(); return err }},
 	{name: "audit", class: classKept, place: placeAudit, apply: true, parts: []string{auditPart}, label: "the audit", check: checkAuditRows},
 }
 

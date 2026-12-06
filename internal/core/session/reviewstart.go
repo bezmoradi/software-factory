@@ -204,7 +204,7 @@ func (r *Reviews) Start(ctx context.Context, t ReviewTarget) error {
 	}
 	if !r.growRuns(t.SID, len(plans)) {
 		release()
-		return limited("reviews", fmt.Sprintf("This review needs %d reviewer runs, and with the runs already going the engine would pass its limit of %d at once. Wait for one to finish.", len(plans), MaxReviewerRuns))
+		return limited("reviews", fmt.Sprintf("This review needs %d reviewer runs, and with the runs already going the engine would pass its limit of %d at once. Wait for one to finish.", len(plans), r.maxRuns()))
 	}
 	signIn, err := r.CheckSignIn(ctx)
 	if err != nil {

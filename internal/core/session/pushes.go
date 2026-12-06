@@ -195,6 +195,7 @@ type PushesConfig struct {
 	Branch         BranchWalker
 	Checks         func(sid string) []AgentCheck
 	Offers         PageOffers
+	ReviewerRuns   int
 }
 
 type pushVerifyRef struct{ v PushVerify }
@@ -603,7 +604,7 @@ func (p *Pushes) reviewFor(ctx context.Context, sid string) (string, bool, strin
 			case ok && e.Reason == "reviews":
 				p.waitAs(sid, head, shared.RequestOf(ctx))
 				p.queueReview(sid, head)
-				return "", false, "the engine runs at most " + strconv.Itoa(MaxReviewerRuns) + " reviewer runs at once, so it starts the reviews of commit " + shortSHA(head) + " when one finishes, and pushes it itself if every review passes"
+				return "", false, "the engine runs at most " + strconv.Itoa(RunLimits{ReviewerRuns: p.cfg.ReviewerRuns}.Reviewers()) + " reviewer runs at once, so it starts the reviews of commit " + shortSHA(head) + " when one finishes, and pushes it itself if every review passes"
 			case !ok || e.Reason != "reviewing":
 				return "", false, ""
 			}
