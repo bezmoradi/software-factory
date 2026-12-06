@@ -27,6 +27,7 @@ internal/
     shared/    # cross-cutting contracts: the logger port
     session/ gate/ review/ push/ workflow/ level/ agent/  # core areas
     caller/    # who is calling: the Callers port the page server asks about each request's bearer
+    storage/   # the storage port: get, list one partition, apply up to 100 writes all or nothing, a counter; Check holds its limits
   adapters/  # implement the ports; the only place third-party libs live
     engines/acp/  # the ACP client, for the development agent (Claude Code runs through the plugin and agent-host)
     sandbox/docker/  # the sandbox check and its probe
@@ -41,6 +42,7 @@ internal/
     access/actions/  # engine-run actions: each run's spec in the actions volume, and the action container's runner and SSH agent
     agenthost/  # agent-host
     egress/  # the egress proxy
+    store/sqlite/  # the storage port over a SQLite file: WAL, one writer, 0600 files the engine's user owns
     loggers/slog/  # logging adapter (implements the logger port)
     telemetry/otel/  # OpenTelemetry: off until an OTLP endpoint is set (docs/telemetry.md)
 configs/  # loads .env into the process environment

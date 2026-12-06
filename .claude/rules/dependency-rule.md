@@ -20,9 +20,9 @@ cmd  →  adapters  →  core
 
 Inner layers must never import outer ones. Concretely:
 
-- The core is grouped **by area** (`internal/core/session`, `gate`, `review`, `push`, `workflow`, `level`, `agent`, `caller`): business rules and the ports (interfaces) the outside world implements. **No** framework, library, or transport imports — the standard library and other `internal/core/...` packages only — and **no serialization tags** (`json:"..."`): wire formatting is a transport concern the adapters own.
+- The core is grouped **by area** (`internal/core/session`, `gate`, `review`, `push`, `workflow`, `level`, `agent`, `caller`, `storage`): business rules and the ports (interfaces) the outside world implements. **No** framework, library, or transport imports — the standard library and other `internal/core/...` packages only — and **no serialization tags** (`json:"..."`): wire formatting is a transport concern the adapters own.
 - `internal/core/shared/` — cross-cutting contracts (the logger, and the telemetry port) used across areas.
-- `internal/adapters/` — the only place third-party libraries live: agent protocol clients, the sandbox, git reading and pushing, the page server, agent-host, the egress proxy, and loggers that implement the ports. An adapter depends on the core, never on another adapter.
+- `internal/adapters/` — the only place third-party libraries live: agent protocol clients, the sandbox, git reading and pushing, the record store, the page server, agent-host, the egress proxy, and loggers that implement the ports. An adapter depends on the core, never on another adapter.
 - `cmd/` — the composition root: it constructs concrete adapters, injects them into the core, and starts the process.
 
 Never import an `internal/adapters/...` package from `internal/core/...`.
@@ -36,7 +36,7 @@ The generated CI pipeline (`.github/workflows/ci.yml`) already runs `make arch-c
 
 ## This project's stack
 - HTTP: the standard library's `net/http` — the page server in `internal/adapters/http/page`
-- Datastore: none
+- Datastore: SQLite through `modernc.org/sqlite` (pure Go, no cgo) — adapter in `internal/adapters/store/sqlite`, behind the storage port in `internal/core/storage`, which promises only what the cloud key-value store can keep too: no query across partitions, no index, no filter by value, and no order but the sort key's bytes. Not wired into the engine yet
 - Logger: `slog` — adapter in `internal/adapters/loggers/slog`
 - Telemetry: OpenTelemetry — adapter in `internal/adapters/telemetry/otel`, off until an OTLP endpoint is set ([docs/telemetry.md](../../docs/telemetry.md))
 
@@ -45,7 +45,7 @@ The generated CI pipeline (`.github/workflows/ci.yml`) already runs `make arch-c
 1. Put the rule in the core area it belongs to, and the port (interface) it needs next to it.
 2. Implement the adapter under the matching `internal/adapters/...` package.
 3. Wire the concrete adapter into the composition root in `cmd/main.go`.
-4. A new package under `internal/core/`, or an adapter folder outside the globbed categories (`engines/*`, `sandbox/*`, `install/*`, `git/*`, `http/*`, `signin/*`, `loggers/*`, `telemetry/*`), attaches to no component in `.go-arch-lint.yml` until you add one, so `make arch` fails until you do (deny-by-default).
+4. A new package under `internal/core/`, or an adapter folder outside the globbed categories (`engines/*`, `sandbox/*`, `install/*`, `git/*`, `http/*`, `signin/*`, `store/*`, `loggers/*`, `telemetry/*`), attaches to no component in `.go-arch-lint.yml` until you add one, so `make arch` fails until you do (deny-by-default).
 
 ## Conventions
 - Keep everything under `internal/core/**` free of framework, database, and HTTP imports (`make arch` enforces this).

@@ -19,6 +19,7 @@ components:
   level:      { in: internal/core/level }
   agent:      { in: internal/core/agent }
   caller:     { in: internal/core/caller }
+  storage:    { in: internal/core/storage }
   engines:    { in: internal/adapters/engines/* }
   sandbox:    { in: internal/adapters/sandbox/* }
   install:    { in: internal/adapters/install/* }
@@ -26,6 +27,7 @@ components:
   http:       { in: internal/adapters/http/* }
   access:     { in: internal/adapters/access/* }
   signin:     { in: internal/adapters/signin/* }
+  store:      { in: internal/adapters/store/* }
   agenthost:  { in: internal/adapters/agenthost }
   egress:     { in: internal/adapters/egress }
   loggers:    { in: internal/adapters/loggers/* }
@@ -71,6 +73,9 @@ deps:
     anyVendorDeps: true
   signin:
     mayDependOn: [shared, caller]
+  store:
+    mayDependOn: [shared, storage]
+    anyVendorDeps: true
   agenthost:
     mayDependOn: [shared, session, gate, review, push, workflow, level, agent]
     anyVendorDeps: true
