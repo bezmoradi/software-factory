@@ -228,6 +228,10 @@ func (s *Server) known(p string) bool {
 	return (p == signinRoute && s.issuer != nil) || pageRoutes[p] || workflowRoutes[p]
 }
 
+func (s *Server) PageRoute(r *http.Request) string {
+	return s.pageRoute(r)
+}
+
 func (s *Server) pageRoute(r *http.Request) string {
 	if s.known(r.URL.Path) {
 		return r.URL.Path

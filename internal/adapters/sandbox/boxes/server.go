@@ -122,6 +122,17 @@ type routed struct {
 	name, id, snapshot string
 }
 
+func RouteOf(r *http.Request) string {
+	if rt, ok := route(r.URL.Path); ok && r.URL.RawPath == "" {
+		return rt.name
+	}
+	return "other"
+}
+
+func Health(r *http.Request) bool {
+	return r.URL.Path == "/healthz"
+}
+
 func route(path string) (routed, bool) {
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
 	switch {
@@ -251,7 +262,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, r, refusal)
 		return
 	}
-	base := s.cfg.Base
+	base := shared.Carry(s.cfg.Base, r.Context())
 	if ids := r.Header.Values(shared.RequestHeader); len(ids) == 1 {
 		base = shared.WithRequest(base, ids[0])
 	}

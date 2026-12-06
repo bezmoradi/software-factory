@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bezmoradi/software-factory/internal/core/shared"
 )
 
 const (
@@ -420,6 +422,13 @@ func agentHostWords(host string, err error) string {
 }
 
 func (g *Grants) Request(ctx context.Context, sid string, q AccessAsk) AccessAnswer {
+	ctx, end := shared.Begin(ctx, shared.OpGrant, "request")
+	answer := g.requestAccess(ctx, sid, q)
+	end(answerKind(answer.Result))
+	return answer
+}
+
+func (g *Grants) requestAccess(ctx context.Context, sid string, q AccessAsk) AccessAnswer {
 	refuse := func(why string) AccessAnswer { return AccessAnswer{Result: AccessRefused, Reason: why} }
 	t, ok := g.cfg.Session(sid)
 	if !ok || !t.Live {
@@ -797,6 +806,13 @@ func madeNote(c Credential, gr Grant) string {
 }
 
 func (g *Grants) AllowAccess(ctx context.Context, sid string, q AccessChoice) (string, error) {
+	ctx, end := shared.Begin(ctx, shared.OpGrant, "allow")
+	said, err := g.allowAccess(ctx, sid, q)
+	end(outcomeOf(err))
+	return said, err
+}
+
+func (g *Grants) allowAccess(ctx context.Context, sid string, q AccessChoice) (string, error) {
 	t, err := g.target(sid)
 	if err != nil {
 		return "", err
@@ -915,6 +931,13 @@ func (g *Grants) ruledTarget(m grantMaking) (accessTarget, error) {
 }
 
 func (g *Grants) RefuseAccess(ctx context.Context, sid, id string) (string, error) {
+	ctx, end := shared.Begin(ctx, shared.OpGrant, "refuse")
+	said, err := g.refuseAccess(ctx, sid, id)
+	end(outcomeOf(err))
+	return said, err
+}
+
+func (g *Grants) refuseAccess(ctx context.Context, sid, id string) (string, error) {
 	t, err := g.target(sid)
 	if err != nil {
 		return "", err
@@ -1041,6 +1064,13 @@ func (g *Grants) takenBackWords(taken []Grant) string {
 }
 
 func (g *Grants) TakeBack(ctx context.Context, sid, id string) (string, error) {
+	ctx, end := shared.Begin(ctx, shared.OpGrant, "take-back")
+	said, err := g.takeBackGrant(ctx, sid, id)
+	end(outcomeOf(err))
+	return said, err
+}
+
+func (g *Grants) takeBackGrant(ctx context.Context, sid, id string) (string, error) {
 	taken, err := g.takeBack(ctx, sid, func(x Grant) bool { return x.ID == id })
 	if err != nil {
 		return "", err

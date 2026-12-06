@@ -19,6 +19,9 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/attribute"
+
 	"github.com/bezmoradi/software-factory/internal/core/session"
 )
 
@@ -53,7 +56,7 @@ func New() Copier {
 	return Copier{Client: &http.Client{
 		Timeout:       callFor,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		Transport: &http.Transport{
+		Transport: traced(&http.Transport{
 			Proxy:                 nil,
 			DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
 			TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
@@ -61,7 +64,7 @@ func New() Copier {
 			ResponseHeaderTimeout: 10 * time.Second,
 			MaxIdleConnsPerHost:   2,
 			IdleConnTimeout:       time.Minute,
-		},
+		}),
 	}, Now: time.Now}
 }
 
@@ -185,4 +188,24 @@ func (c Copier) Copy(ctx context.Context, q session.AWSCopyAsk) (session.AWSCopy
 		return session.AWSCopy{}, errMalformed
 	}
 	return session.AWSCopy{KeyID: got.AccessKeyID, SecretKey: got.SecretAccessKey, Token: got.SessionToken, Expires: expires}, nil
+}
+
+func traced(rt http.RoundTripper) http.RoundTripper {
+	return otelhttp.NewTransport(labeled{base: rt, peer: attribute.String("sf.peer", "aws-sts")})
+}
+
+type labeled struct {
+	base http.RoundTripper
+	peer attribute.KeyValue
+}
+
+func (l labeled) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := l.base.RoundTrip(r)
+	if lab, ok := otelhttp.ClientLabelerFromContext(r.Context()); ok {
+		lab.Add(l.peer)
+		if err == nil {
+			lab.Add(attribute.String("sf.http.status_class", strconv.Itoa(resp.StatusCode/100)+"xx"))
+		}
+	}
+	return resp, err
 }

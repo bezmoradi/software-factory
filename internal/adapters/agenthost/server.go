@@ -253,7 +253,7 @@ func (s *Server) logRefused(next http.HandlerFunc) http.HandlerFunc {
 		if _, known := routes[path]; !known {
 			path = "other"
 		}
-		log := shared.Tagged(s.log, id)
+		log := shared.For(r.Context(), s.log)
 		if a.why == "" || a.why == "browser" || a.why == "key" || a.why == "process" {
 			if id != "" && path != "/healthz" {
 				log.Info("agent-host request", "path", path, "status", a.status, "duration", time.Since(started).Round(time.Millisecond).String())

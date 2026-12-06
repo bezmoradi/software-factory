@@ -71,9 +71,56 @@ services:
       start_interval: 2s
       retries: 3
 
+  otel-collector:
+    image: docker.io/otel/opentelemetry-collector-contrib:0.166.0@sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f
+    profiles: [telemetry]
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    command:
+      - "--config=yaml:receivers::otlp::protocols::grpc::endpoint: 0.0.0.0:4317"
+      - "--config=yaml:receivers::otlp::protocols::http::endpoint: 0.0.0.0:4318"
+      - "--config=yaml:processors::batch: {}"
+      - "--config=yaml:exporters::debug::verbosity: basic"
+      - "--config=yaml:exporters::otlp/jaeger::endpoint: jaeger:4317"
+      - "--config=yaml:exporters::otlp/jaeger::tls::insecure: true"
+      - "--config=yaml:service::pipelines::traces: {receivers: [otlp], processors: [batch], exporters: [debug, otlp/jaeger]}"
+      - "--config=yaml:service::pipelines::metrics: {receivers: [otlp], processors: [batch], exporters: [debug]}"
+      - "--config=yaml:service::pipelines::logs: {receivers: [otlp], processors: [batch], exporters: [debug]}"
+    networks:
+      helpernet: {}
+      controlnet: {}
+      telemetrynet: {}
+    mem_limit: 256m
+    pids_limit: 128
+    depends_on:
+      jaeger:
+        condition: service_started
+  jaeger:
+    image: docker.io/jaegertracing/jaeger:2.23.0@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
+    profiles: [telemetry]
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    networks:
+      telemetrynet: {}
+    ports:
+      - target: 16686
+        published: "${SF_JAEGER_PORT:-16686}"
+        host_ip: 127.0.0.1
+    mem_limit: 512m
+    pids_limit: 128
+
 networks:
   gitnet:
     internal: true
+  telemetrynet: {}
 
 volumes:
   gitserver-data:

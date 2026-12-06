@@ -21,9 +21,13 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
 	"github.com/bezmoradi/software-factory/internal/core/shared"
@@ -78,13 +82,13 @@ func New(cfg Config) (*Installer, error) {
 		cfg.Agents = Pinned
 	}
 	if cfg.Client == nil {
-		cfg.Client = &http.Client{CheckRedirect: sameOrigin, Transport: &http.Transport{
+		cfg.Client = &http.Client{CheckRedirect: sameOrigin, Transport: traced(&http.Transport{
 			Proxy:                 http.ProxyFromEnvironment,
 			DialContext:           (&net.Dialer{Timeout: 15 * time.Second}).DialContext,
 			TLSHandshakeTimeout:   15 * time.Second,
 			ResponseHeaderTimeout: 30 * time.Second,
 			MaxIdleConnsPerHost:   2,
-		}}
+		})}
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = quiet{}
@@ -521,3 +525,23 @@ func (quiet) Error(string, ...any) {}
 func (quiet) Fatal(error)          {}
 func (quiet) Info(string, ...any)  {}
 func (quiet) Warn(string, ...any)  {}
+
+func traced(rt http.RoundTripper) http.RoundTripper {
+	return otelhttp.NewTransport(labeled{base: rt, peer: attribute.String("sf.peer", "npm")})
+}
+
+type labeled struct {
+	base http.RoundTripper
+	peer attribute.KeyValue
+}
+
+func (l labeled) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := l.base.RoundTrip(r)
+	if lab, ok := otelhttp.ClientLabelerFromContext(r.Context()); ok {
+		lab.Add(l.peer)
+		if err == nil {
+			lab.Add(attribute.String("sf.http.status_class", strconv.Itoa(resp.StatusCode/100)+"xx"))
+		}
+	}
+	return resp, err
+}

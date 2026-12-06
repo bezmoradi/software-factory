@@ -348,7 +348,7 @@ func traced(next http.Handler, logger shared.Logger) http.Handler {
 		}
 		a := &statusAnswer{ResponseWriter: w}
 		next.ServeHTTP(a, r)
-		logger.Info("egress control", "route", controlRoute(r.URL.Path), "method", r.Method, "status", a.status, shared.RequestKey, values[0])
+		shared.InContext(r.Context(), logger).Info("egress control", "route", controlRoute(r.URL.Path), "method", r.Method, "status", a.status, shared.RequestKey, values[0])
 	})
 }
 

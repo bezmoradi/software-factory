@@ -2,6 +2,7 @@ package slog
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"regexp"
@@ -9,15 +10,22 @@ import (
 	"strings"
 	"sync"
 
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/bezmoradi/software-factory/internal/core/shared"
 )
 
 type logger struct {
 	logger *slog.Logger
+	text   slog.Handler
 	ring   *ring
+	ctx    context.Context
 }
 
-var _ shared.Recent = logger{}
+var (
+	_ shared.Recent        = logger{}
+	_ shared.ContextLogger = logger{}
+)
 
 func New(fileName ...string) shared.Logger {
 	out := os.Stdout
@@ -29,19 +37,41 @@ func New(fileName ...string) shared.Logger {
 		out = file
 	}
 	r := &ring{}
-	return logger{logger: slog.New(kept{Handler: slog.NewTextHandler(out, nil), ring: r}), ring: r}
+	text := traced{Handler: slog.NewTextHandler(out, nil)}
+	return logger{logger: slog.New(kept{Handler: text, ring: r}), text: text, ring: r}
+}
+
+func Exporting(l shared.Logger, export slog.Handler) shared.Logger {
+	own, ok := l.(logger)
+	if !ok || export == nil {
+		return l
+	}
+	own.logger = slog.New(kept{Handler: both{own.text, export}, ring: own.ring})
+	return own
+}
+
+func (l logger) InContext(ctx context.Context) shared.Logger {
+	l.ctx = ctx
+	return l
+}
+
+func (l logger) context() context.Context {
+	if l.ctx == nil {
+		return context.Background()
+	}
+	return l.ctx
 }
 
 func (l logger) Info(message string, args ...any) {
-	l.logger.Info(message, args...)
+	l.logger.InfoContext(l.context(), message, args...)
 }
 
 func (l logger) Warn(message string, args ...any) {
-	l.logger.Warn(message, args...)
+	l.logger.WarnContext(l.context(), message, args...)
 }
 
 func (l logger) Error(message string, args ...any) {
-	l.logger.Error(message, args...)
+	l.logger.ErrorContext(l.context(), message, args...)
 }
 
 func (l logger) Fatal(err error) {
@@ -96,6 +126,50 @@ func (k kept) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 func (k kept) WithGroup(name string) slog.Handler {
 	return kept{Handler: k.Handler.WithGroup(name), ring: k.ring}
+}
+
+type traced struct {
+	slog.Handler
+}
+
+func (t traced) Handle(ctx context.Context, rec slog.Record) error {
+	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
+		rec = rec.Clone()
+		rec.AddAttrs(slog.String("trace_id", sc.TraceID().String()), slog.String("span_id", sc.SpanID().String()))
+	}
+	return t.Handler.Handle(ctx, rec)
+}
+
+func (t traced) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return traced{Handler: t.Handler.WithAttrs(attrs)}
+}
+
+func (t traced) WithGroup(name string) slog.Handler {
+	return traced{Handler: t.Handler.WithGroup(name)}
+}
+
+type both [2]slog.Handler
+
+func (b both) Enabled(ctx context.Context, level slog.Level) bool {
+	return b[0].Enabled(ctx, level) || b[1].Enabled(ctx, level)
+}
+
+func (b both) Handle(ctx context.Context, rec slog.Record) error {
+	var errs []error
+	for _, h := range b {
+		if h.Enabled(ctx, rec.Level) {
+			errs = append(errs, h.Handle(ctx, rec.Clone()))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (b both) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return both{b[0].WithAttrs(attrs), b[1].WithAttrs(attrs)}
+}
+
+func (b both) WithGroup(name string) slog.Handler {
+	return both{b[0].WithGroup(name), b[1].WithGroup(name)}
 }
 
 var (

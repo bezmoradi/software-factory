@@ -42,6 +42,7 @@ internal/
     agenthost/  # agent-host
     egress/  # the egress proxy
     loggers/slog/  # logging adapter (implements the logger port)
+    telemetry/otel/  # OpenTelemetry: off until an OTLP endpoint is set (docs/telemetry.md)
 configs/  # loads .env into the process environment
 tools/  # small project-root helpers
 .env  # configuration — see .claude/rules/environment-variables.md

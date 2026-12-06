@@ -12,6 +12,7 @@ import (
 	"github.com/bezmoradi/software-factory/internal/adapters/access/actions"
 	"github.com/bezmoradi/software-factory/internal/adapters/access/sshsign"
 	"github.com/bezmoradi/software-factory/internal/adapters/loggers/slog"
+	"github.com/bezmoradi/software-factory/internal/adapters/telemetry/otel"
 	"github.com/bezmoradi/software-factory/internal/core/shared"
 )
 
@@ -57,13 +58,19 @@ func run(args []string, logger shared.Logger) error {
 	server.ApplyComposeProject(os.Getenv, logger)
 	switch role {
 	case "":
-		return server.Serve(ctx, logger)
+		tel := otel.Start(ctx, otel.Config{Service: otel.ServiceEngine, Version: server.Version, Getenv: os.Getenv, Logger: logger})
+		defer tel.Shutdown()
+		return server.Serve(ctx, slog.Exporting(logger, tel.LogHandler()), tel)
 	case "egress":
-		return server.ServeEgress(ctx, args[1:], logger)
+		tel := otel.Start(ctx, otel.Config{Service: otel.ServiceEgress, Version: server.Version, Getenv: os.Getenv, Logger: logger})
+		defer tel.Shutdown()
+		return server.ServeEgress(ctx, args[1:], slog.Exporting(logger, tel.LogHandler()), tel)
 	case "agent-host":
 		return server.ServeAgentHost(ctx, args[1:], logger)
 	case "box-helper":
-		return server.ServeHelper(ctx, args[1:], logger)
+		tel := otel.Start(ctx, otel.Config{Service: otel.ServiceHelper, Version: server.Version, Getenv: os.Getenv, Logger: logger})
+		defer tel.Shutdown()
+		return server.ServeHelper(ctx, args[1:], slog.Exporting(logger, tel.LogHandler()), tel)
 	case "mcp":
 		return server.ServeMCP(ctx, args[1:])
 	case "sandbox-probe":

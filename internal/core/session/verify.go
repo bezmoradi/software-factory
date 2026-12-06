@@ -737,8 +737,10 @@ type verifyEnd struct {
 }
 
 func (v *Verifier) execute(ctx context.Context, rec VerifyRun, t PushTarget, command string, live *verifyLive) {
+	ctx, done := shared.Begin(ctx, shared.OpVerifyRun, string(rec.Kind))
 	log := shared.For(ctx, v.cfg.Logger)
 	end := v.attempt(ctx, rec, t, command, live)
+	defer done(end.state)
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), verifyRemoveFor)
 	defer cancel()
 	if err := v.cfg.Host.RemoveVerifier(rctx, rec.ID); err != nil {

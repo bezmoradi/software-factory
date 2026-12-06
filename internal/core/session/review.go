@@ -702,8 +702,10 @@ func (r *Reviews) run(t ReviewTarget, head, claude string, plans []plannedRole, 
 		}
 		prompt := prompts[i]
 		wg.Go(func() {
-			e, why := r.reviewWith(ctx, t, entries[i], dir, plugin, prompt, r.progressShown(t.SID, &mu, &view, i))
+			rctx, end := shared.Begin(ctx, shared.OpReviewRun, reviewKind(entries[i].Role))
+			e, why := r.reviewWith(rctx, t, entries[i], dir, plugin, prompt, r.progressShown(t.SID, &mu, &view, i))
 			e = classified(e, why)
+			end(string(e.Record.State))
 			r.put(e)
 			r.keepReply(t.SID, e)
 			r.audited(t, e)

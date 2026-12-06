@@ -1209,6 +1209,13 @@ func reviewWords(passed, overridden int) string {
 }
 
 func (p *Pushes) decide(ctx context.Context, sid, by string, answer *gate.Answer, card string) (push.Reply, gate.Decision) {
+	ctx, end := shared.Begin(ctx, shared.OpPush, byKind(by))
+	reply, d := p.decideRun(ctx, sid, by, answer, card)
+	end(string(reply.Decision))
+	return reply, d
+}
+
+func (p *Pushes) decideRun(ctx context.Context, sid, by string, answer *gate.Answer, card string) (push.Reply, gate.Decision) {
 	x := &pushing{p: p, sid: sid, answer: answer, refresh: card != "", entry: AuditEntry{Time: p.cfg.Now(), Session: sid, By: by, Request: randomHex(16), Req: shared.RequestOf(ctx)}}
 	refuse := func(why string) (push.Reply, gate.Decision) {
 		return x.end(gate.Refused, why, nil, ""), gate.Decision{Result: gate.Refused, Reason: why}

@@ -275,7 +275,9 @@ func firstLine(s string) string {
 }
 
 func (d *Dispatcher) Dispatch(ctx context.Context, q Dispatch) (Started, error) {
+	ctx, end := shared.Begin(ctx, shared.OpSessionStart, "start")
 	started, err := d.dispatch(ctx, q)
+	end(outcomeOf(err))
 	return started, onStartField(err)
 }
 
@@ -800,6 +802,13 @@ func (d *Dispatcher) Stop(ctx context.Context, sid string) error {
 }
 
 func (d *Dispatcher) stopAs(ctx context.Context, sid, by, why string) error {
+	ctx, end := shared.Begin(ctx, shared.OpSessionStop, byKind(by))
+	err := d.stopBy(ctx, sid, by, why)
+	end(outcomeOf(err))
+	return err
+}
+
+func (d *Dispatcher) stopBy(ctx context.Context, sid, by, why string) error {
 	r, err := d.claim(sid)
 	if err != nil {
 		return err
@@ -918,6 +927,13 @@ func (d *Dispatcher) WakeAtReset(ctx context.Context, sid string) error {
 }
 
 func (d *Dispatcher) wakeFor(ctx context.Context, sid string, consent Consent, by, why string) error {
+	ctx, end := shared.Begin(ctx, shared.OpSessionStart, "wake")
+	err := d.waking(ctx, sid, consent, by, why)
+	end(outcomeOf(err))
+	return err
+}
+
+func (d *Dispatcher) waking(ctx context.Context, sid string, consent Consent, by, why string) error {
 	if err := d.historyOnly(sid); err != nil {
 		return err
 	}

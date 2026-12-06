@@ -239,6 +239,7 @@ func (h *Helper) logVerifier(ctx context.Context, action, run, digest, recipe st
 		fields = append(fields, "recipe", recipe)
 	}
 	if err == nil {
+		shared.Mark(ctx, shared.OpBoxOperation, "verifier."+action, shared.OutcomeOK)
 		shared.For(ctx, h.logger).Info("verifier", append(fields, "outcome", "ok")...)
 		return
 	}
@@ -246,6 +247,7 @@ func (h *Helper) logVerifier(ctx context.Context, action, run, digest, recipe st
 	if r, ok := errors.AsType[*Refusal](err); ok {
 		reason = r.Reason
 	}
+	shared.Mark(ctx, shared.OpBoxOperation, "verifier."+action, reason)
 	shared.For(ctx, h.logger).Warn("verifier", append(fields, "outcome", "refused", "reason", reason, "message", message)...)
 }
 

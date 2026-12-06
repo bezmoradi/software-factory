@@ -16,6 +16,10 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/bezmoradi/software-factory/internal/core/session"
 	"github.com/bezmoradi/software-factory/internal/core/shared"
 )
@@ -81,7 +85,7 @@ func NewClient(addr, key string, tc *tls.Config) (*Client, error) {
 		IdleConnTimeout:        30 * time.Second,
 		ForceAttemptHTTP2:      false,
 	}
-	return &Client{addr: addr, key: key, client: &http.Client{Transport: t, Timeout: startFor + time.Minute}}, nil
+	return &Client{addr: addr, key: key, client: &http.Client{Transport: tracedHelper(t), Timeout: startFor + time.Minute}}, nil
 }
 
 func (c *Client) do(ctx context.Context, method, path string, limit int64, wait time.Duration) ([]byte, error) {
@@ -333,4 +337,10 @@ func (c *Client) ListReviewers(ctx context.Context) ([]session.BoxInfo, error) {
 		out = append(out, info)
 	}
 	return out, nil
+}
+
+func tracedHelper(rt http.RoundTripper) http.RoundTripper {
+	return otelhttp.NewTransport(labeled{base: rt, peer: attribute.String("sf.peer", "box-helper")},
+		otelhttp.WithFilter(func(r *http.Request) bool { return trace.SpanContextFromContext(r.Context()).IsValid() }),
+	)
 }

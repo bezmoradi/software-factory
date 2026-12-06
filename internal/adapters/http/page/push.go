@@ -107,6 +107,7 @@ func (s *Server) check(w http.ResponseWriter, r *http.Request) {
 			paths = append(paths, p)
 		}
 	}
+	_, scanned := shared.Begin(r.Context(), shared.OpGateScan, "tool")
 	places := session.CheckPlaces(session.BoxFolder(s.cfg.Workspace, ConnBox(r.Context())), top, paths)
 	advice := gate.Check(tool, input, top, paths, false)
 	for _, pl := range places[1:] {
@@ -130,6 +131,27 @@ func (s *Server) check(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	scanned(scanOutcome(advice, held, guarded))
 	s.refused(sid, adviceKinds{pushes: advice.Pushes, remote: advice.Waits, protected: advice.Protected != "", cloud: advice.Cloud != ""})
 	send(w, http.StatusOK, map[string]any{"kind": string(advice.Kind), "waits": advice.Waits, "pushes": advice.Pushes, "protected": advice.Protected, "held": held, "cloud": advice.Cloud, "irreversible": advice.Undone, "guarded": guarded})
+}
+
+func scanOutcome(advice gate.Advice, held, guarded string) string {
+	switch {
+	case advice.Protected != "":
+		return "protected"
+	case advice.Pushes:
+		return "push"
+	case held != "":
+		return "held"
+	case guarded != "":
+		return "guarded"
+	case advice.Cloud != "":
+		return "cloud"
+	case advice.Undone:
+		return "irreversible"
+	case advice.Waits:
+		return "waits"
+	}
+	return "allowed"
 }

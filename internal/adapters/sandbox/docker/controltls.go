@@ -16,7 +16,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 const controlCertLife = 10 * 365 * 24 * time.Hour
@@ -34,7 +39,7 @@ func statusClient(tc *tls.Config) *http.Client {
 		t.TLSClientConfig = tc.Clone()
 		t.TLSHandshakeTimeout = 5 * time.Second
 	}
-	return &http.Client{Timeout: statusFor, Transport: t}
+	return &http.Client{Timeout: statusFor, Transport: traced(t)}
 }
 
 func WriteControlTLS(certPath, keyPath, status string) (*tls.Config, error) {
@@ -132,4 +137,26 @@ func writeShared(path string, data []byte, mode os.FileMode) error {
 	}
 	ok = true
 	return nil
+}
+
+func traced(rt http.RoundTripper) http.RoundTripper {
+	return otelhttp.NewTransport(labeled{base: rt, peer: attribute.String("sf.peer", "egress-control")},
+		otelhttp.WithFilter(func(r *http.Request) bool { return trace.SpanContextFromContext(r.Context()).IsValid() }),
+	)
+}
+
+type labeled struct {
+	base http.RoundTripper
+	peer attribute.KeyValue
+}
+
+func (l labeled) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := l.base.RoundTrip(r)
+	if lab, ok := otelhttp.ClientLabelerFromContext(r.Context()); ok {
+		lab.Add(l.peer)
+		if err == nil {
+			lab.Add(attribute.String("sf.http.status_class", strconv.Itoa(resp.StatusCode/100)+"xx"))
+		}
+	}
+	return resp, err
 }

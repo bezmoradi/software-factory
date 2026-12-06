@@ -18,6 +18,7 @@ import (
 
 	"github.com/bezmoradi/software-factory/internal/adapters/egress"
 	"github.com/bezmoradi/software-factory/internal/adapters/sandbox/boxes"
+	"github.com/bezmoradi/software-factory/internal/adapters/telemetry/otel"
 	"github.com/bezmoradi/software-factory/internal/core/shared"
 )
 
@@ -44,7 +45,7 @@ type EgressConfig struct {
 	Limits       egress.Limits
 }
 
-func ServeEgress(ctx context.Context, args []string, logger shared.Logger) error {
+func ServeEgress(ctx context.Context, args []string, logger shared.Logger, tel *otel.Telemetry) error {
 	cfg, err := ParseEgressConfig(args, os.Getenv)
 	if err != nil {
 		return err
@@ -81,10 +82,10 @@ func ServeEgress(ctx context.Context, args []string, logger shared.Logger) error
 	subnets, reviewers := egress.NewSubnets(cfg.Pool), egress.NewSubnets(cfg.Pool)
 	grants, tried := egress.NewGrants(live.Side(AgentsSide), cfg.Pool), egress.NewSubnetSeen()
 	status := &http.Server{
-		Handler: egress.StatusHandler(egress.StatusConfig{
+		Handler: tel.Handler(egress.StatusHandler(egress.StatusConfig{
 			Live: live, Books: []*egress.Refusals{agentsBook, reviewersBook},
 			Seen: map[string]*egress.Seen{AgentsSide: agentsSeen, ReviewersSide: reviewersSeen}, KeyFile: cfg.KeyFile, Subnets: subnets, Reviewers: reviewers, Grants: grants, Tried: tried, Logger: logger,
-		}),
+		}), otel.Server{Listener: "egress-control", Skip: statusProbe, Extract: true}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,
@@ -135,6 +136,10 @@ func ServeEgress(ctx context.Context, args []string, logger shared.Logger) error
 		return fmt.Errorf("egress: status: %w", err)
 	}
 	return proxyErr
+}
+
+func statusProbe(r *http.Request) bool {
+	return r.URL.Path == "/status"
 }
 
 func ParseEgressConfig(args []string, getenv func(string) string) (EgressConfig, error) {

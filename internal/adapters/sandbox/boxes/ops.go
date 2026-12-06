@@ -36,6 +36,7 @@ func (h *Helper) logResult(ctx context.Context, action, box, recipe string, err 
 		fields = append(fields, "recipe", recipe)
 	}
 	if err == nil {
+		shared.Mark(ctx, shared.OpBoxOperation, "box."+action, shared.OutcomeOK)
 		shared.For(ctx, h.logger).Info("box", append(fields, "outcome", "ok")...)
 		return
 	}
@@ -43,6 +44,7 @@ func (h *Helper) logResult(ctx context.Context, action, box, recipe string, err 
 	if r, ok := errors.AsType[*Refusal](err); ok {
 		reason = r.Reason
 	}
+	shared.Mark(ctx, shared.OpBoxOperation, "box."+action, reason)
 	shared.For(ctx, h.logger).Warn("box", append(fields, "outcome", "refused", "reason", reason, "message", message)...)
 }
 

@@ -17,6 +17,7 @@ import (
 	"golang.org/x/net/netutil"
 
 	"github.com/bezmoradi/software-factory/internal/adapters/agenthost"
+	"github.com/bezmoradi/software-factory/internal/adapters/telemetry/otel"
 	"github.com/bezmoradi/software-factory/internal/core/session"
 	"github.com/bezmoradi/software-factory/internal/core/shared"
 )
@@ -140,7 +141,7 @@ func ServeAgentHost(ctx context.Context, args []string, logger shared.Logger) er
 		go func() { errs <- agenthost.ServeSSHAgent(ctx, keys, signer) }()
 	}
 	srv := &http.Server{
-		Handler:           bodyDeadline(host.Handler()),
+		Handler:           otel.Extracting(bodyDeadline(host.Handler())),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       time.Minute,
 		MaxHeaderBytes:    16 << 10,

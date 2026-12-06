@@ -26,6 +26,7 @@ import (
 	"github.com/bezmoradi/software-factory/internal/adapters/install/npm"
 	"github.com/bezmoradi/software-factory/internal/adapters/sandbox/boxes"
 	"github.com/bezmoradi/software-factory/internal/adapters/signin/pagekey"
+	"github.com/bezmoradi/software-factory/internal/adapters/telemetry/otel"
 	"github.com/bezmoradi/software-factory/internal/core/push"
 	"github.com/bezmoradi/software-factory/internal/core/session"
 	"github.com/bezmoradi/software-factory/internal/core/shared"
@@ -558,7 +559,7 @@ func httpServer(handler http.Handler, base context.Context) *http.Server {
 	}
 }
 
-func Serve(ctx context.Context, logger shared.Logger) error {
+func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error {
 	cfg, err := ParsePageConfig(os.Getenv)
 	if err != nil {
 		return err
@@ -704,7 +705,8 @@ func Serve(ctx context.Context, logger shared.Logger) error {
 
 	servers := []*http.Server{}
 	errs := make(chan error, 3)
-	pageServer := httpServer(srv.Page(), base)
+	tel.ObserveSessions(func() int { return runningSessions(reg) })
+	pageServer := httpServer(tel.Handler(srv.Page(), otel.Server{Listener: "page", Route: srv.PageRoute, Skip: untracedPage}), base)
 	servers = append(servers, pageServer)
 	go func() {
 		errs <- pageServer.Serve(page.LimitListener(pageListener, page.PageConns, nil))
@@ -712,7 +714,7 @@ func Serve(ctx context.Context, logger shared.Logger) error {
 	agentAddress := "off"
 	if agentLn != nil {
 		agentAddress = agentLn.Addr().String()
-		agentServer := httpServer(srv.Agent(), base)
+		agentServer := httpServer(tel.Handler(srv.Agent(), otel.Server{Listener: "agent", Route: srv.AgentRoute}), base)
 		agentServer.ConnContext = page.BoxContext
 		servers = append(servers, agentServer)
 		go func() {
@@ -839,6 +841,20 @@ func Serve(ctx context.Context, logger shared.Logger) error {
 }
 
 const reviewsGrace = 5 * time.Second
+
+func untracedPage(r *http.Request) bool {
+	return r.URL.Path == "/healthz" || r.URL.Path == "/api/events"
+}
+
+func runningSessions(reg *session.Registry) int {
+	n := 0
+	for _, s := range reg.Sessions() {
+		if s.Running {
+			n++
+		}
+	}
+	return n
+}
 
 func (p engineParts) endReviews(limit time.Duration, logger shared.Logger) <-chan struct{} {
 	done := make(chan struct{})

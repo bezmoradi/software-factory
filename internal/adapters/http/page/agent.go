@@ -55,6 +55,10 @@ var agentRoutes = map[string]string{
 	helperRemoveRoute: http.MethodPost,
 }
 
+func (s *Server) AgentRoute(r *http.Request) string {
+	return s.agentRoute(r)
+}
+
 func (s *Server) agentRoute(r *http.Request) string {
 	if _, ok := agentRoutes[r.URL.Path]; ok {
 		return r.URL.Path

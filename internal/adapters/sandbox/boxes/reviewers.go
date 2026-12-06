@@ -178,6 +178,7 @@ func (h *Helper) logReviewer(ctx context.Context, action, run, snapshot, recipe 
 		fields = append(fields, "recipe", recipe)
 	}
 	if err == nil {
+		shared.Mark(ctx, shared.OpBoxOperation, "reviewer."+action, shared.OutcomeOK)
 		shared.For(ctx, h.logger).Info("reviewer", append(fields, "outcome", "ok")...)
 		return
 	}
@@ -185,6 +186,7 @@ func (h *Helper) logReviewer(ctx context.Context, action, run, snapshot, recipe 
 	if r, ok := errors.AsType[*Refusal](err); ok {
 		reason = r.Reason
 	}
+	shared.Mark(ctx, shared.OpBoxOperation, "reviewer."+action, reason)
 	shared.For(ctx, h.logger).Warn("reviewer", append(fields, "outcome", "refused", "reason", reason, "message", message)...)
 }
 
