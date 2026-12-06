@@ -96,7 +96,10 @@ func StoreCommand(ctx context.Context, args []string, in io.Reader, out io.Write
 		if err != nil {
 			return err
 		}
-		return s.Apply(ctx, []storage.Op{{Action: storage.Put, Key: key, Value: value}})
+		if err := s.Apply(ctx, []storage.Op{{Action: storage.Put, Key: key, Value: value}}); err != nil || !a.secrets {
+			return err
+		}
+		return s.Checkpoint(ctx)
 	}
 	if _, found, err := s.Get(ctx, key); err != nil || !found {
 		return errors.Join(err, fmt.Errorf("%s has no row %s/%s", name, key.Part, key.Sort))

@@ -22,7 +22,7 @@ func NewBase(dir string, records, secrets storage.Store) (Base, error) {
 	if !ownDir(dir) {
 		return Base{}, errDir
 	}
-	b := Base{Dir: dir, records: records, secrets: secrets}
+	b := Base{Dir: dir, records: records, secrets: scrubbed(secrets)}
 	bases.Store(dir, b)
 	return b, nil
 }

@@ -12,11 +12,13 @@ import (
 const credentialsFile = "access-secrets.json"
 
 type Credentials struct {
-	Dir string
-	mu  *sync.Mutex
+	rows ordered
+	mu   *sync.Mutex
 }
 
-func NewCredentials(dir string) Credentials { return Credentials{Dir: dir, mu: &sync.Mutex{}} }
+func NewCredentials(b Base) Credentials {
+	return Credentials{rows: ordered{rows{store: b.secrets, part: "credentials"}}, mu: &sync.Mutex{}}
+}
 
 var _ session.CredentialStore = Credentials{}
 
@@ -43,21 +45,18 @@ type credentialSecretJSON struct {
 }
 
 type credentialJSON struct {
-	ID     string               `json:"id"`
-	Name   string               `json:"name"`
-	Type   string               `json:"type"`
-	Bound  []string             `json:"bound"`
-	Tags   []string             `json:"tags,omitempty"`
-	Saved  int64                `json:"saved"`
-	Secret credentialSecretJSON `json:"secret"`
+	Version int                  `json:"version"`
+	Order   int64                `json:"order"`
+	ID      string               `json:"id"`
+	Name    string               `json:"name"`
+	Type    string               `json:"type"`
+	Bound   []string             `json:"bound"`
+	Tags    []string             `json:"tags,omitempty"`
+	Saved   int64                `json:"saved"`
+	Secret  credentialSecretJSON `json:"secret"`
 }
 
-type credentialsJSON struct {
-	Version     int              `json:"version"`
-	Credentials []credentialJSON `json:"credentials"`
-}
-
-var errCredentialsFile = errors.New("access-secrets.json isn't a list of credentials this engine reads")
+var errCredentials = errors.New("the saved credentials aren't a list this engine reads")
 
 func credentialNameOK(name string) bool { return session.ValidCredentialName(name) }
 
@@ -89,22 +88,22 @@ func credentialOf(j credentialJSON) (session.Credential, bool) {
 
 func (s Credentials) Load() ([]session.Credential, error) {
 	defer s.lock()()
-	data, err := read(s.Dir, credentialsFile)
+	items, err := s.rows.load()
 	if err != nil {
 		return nil, err
 	}
-	if data == nil {
-		return []session.Credential{}, nil
+	if len(items) > session.MaxCredentials {
+		return nil, errCredentials
 	}
-	var f credentialsJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 || len(f.Credentials) > session.MaxCredentials {
-		return nil, errCredentialsFile
-	}
-	out := make([]session.Credential, 0, len(f.Credentials))
-	for _, j := range f.Credentials {
+	out := make([]session.Credential, 0, len(items))
+	for _, it := range items {
+		var j credentialJSON
+		if err := json.Unmarshal(it.Value, &j); err != nil || j.Version != 1 || j.ID != it.Key.Sort {
+			return nil, errCredentials
+		}
 		c, ok := credentialOf(j)
 		if !ok {
-			return nil, errCredentialsFile
+			return nil, errCredentials
 		}
 		out = append(out, c)
 	}
@@ -113,7 +112,7 @@ func (s Credentials) Load() ([]session.Credential, error) {
 
 func (s Credentials) Save(list []session.Credential) error {
 	defer s.lock()()
-	f := credentialsJSON{Version: 1, Credentials: make([]credentialJSON, 0, len(list))}
+	want := make([]orderedRow, 0, len(list))
 	for _, c := range list {
 		x := c.Secret
 		sec := credentialSecretJSON{Variable: x.Variable, Value: x.Value, KeyID: x.KeyID, SecretKey: x.SecretKey, Role: x.Role, Region: x.Region, User: x.User,
@@ -121,7 +120,11 @@ func (s Credentials) Save(list []session.Credential) error {
 		for _, v := range x.Vars {
 			sec.Vars = append(sec.Vars, credentialVarJSON{Name: v.Name, Value: v.Value})
 		}
-		f.Credentials = append(f.Credentials, credentialJSON{ID: c.ID, Name: c.Name, Type: c.Type, Bound: c.Bound, Tags: c.Tags, Saved: c.Saved.Unix(), Secret: sec})
+		j := credentialJSON{Version: 1, ID: c.ID, Name: c.Name, Type: c.Type, Bound: c.Bound, Tags: c.Tags, Saved: c.Saved.Unix(), Secret: sec}
+		want = append(want, orderedRow{sort: c.ID, encode: func(n int64) ([]byte, error) {
+			j.Order = n
+			return encodeValue(j)
+		}})
 	}
-	return write(s.Dir, credentialsFile, f)
+	return s.rows.saveEach(want)
 }

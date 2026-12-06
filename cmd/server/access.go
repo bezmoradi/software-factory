@@ -29,12 +29,12 @@ func useGrants(base context.Context, cfg PageConfig, allow *session.Allowlist, d
 	}
 	acts := session.ActionsConfig{Base: base}
 	if host, ok := helper.(session.ActionHost); ok && cfg.Actions != "" {
-		acts = session.ActionsConfig{Store: state.NewActions(cfg.StateDir), Host: host, Files: actions.Files{Dir: cfg.Actions}, Net: routes, Base: base}
+		acts = session.ActionsConfig{Store: state.NewActions(cfg.records), Host: host, Files: actions.Files{Dir: cfg.Actions}, Net: routes, Base: base}
 	} else {
 		logger.Info("actions", "event", "off")
 	}
 	g, err := session.NewGrants(session.GrantsConfig{
-		Store: state.NewGrants(cfg.StateDir), Creds: state.NewCredentials(cfg.StateDir), Presets: state.NewPresets(cfg.StateDir), SSH: sshsign.Keys{}, AWS: sts.New(), Allow: allow,
+		Store: state.NewGrants(cfg.records), Creds: state.NewCredentials(cfg.records), Presets: state.NewPresets(cfg.records), SSH: sshsign.Keys{}, AWS: sts.New(), Allow: allow,
 		Session: d.GrantTarget, Targets: d.GrantTargets, InBox: d.BoxSession, Host: routes.handoverHost, Projects: projectNames(repos), HostTokens: repos.HostTokens, Stack: routes.ownNetworks, GitAddress: routes.known.GitHost, Apply: routes.syncGrants,
 		Show: reg.SetAccess, Note: reg.NotesFor("access"), Tell: tellSession(reg), Idle: func(sid string) bool { return reg.TurnSince(sid).IsZero() }, Actions: acts, Audit: state.NewAudit(cfg.StateDir), Logger: logger,
 	})

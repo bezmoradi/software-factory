@@ -42,7 +42,7 @@ func useCopies(base context.Context, srv *page.Server, reg *session.Registry, pa
 	if parts.dispatcher.RunsUnread() {
 		known = nil
 	}
-	copies, err := session.NewCopies(session.CopiesConfig{Store: state.NewCopies(cfg.StateDir), Files: fetcher, Tokens: state.NewTokens(cfg.StateDir),
+	copies, err := session.NewCopies(session.CopiesConfig{Store: state.NewCopies(cfg.StateDir), Files: fetcher, Tokens: state.NewTokens(cfg.records),
 		Box: parts.dispatcher.SessionBox, Known: known, Show: reg.SetCopies, Note: reg.NotesFor("copy"),
 		Base: base, Logger: logger})
 	if err != nil {

@@ -328,7 +328,7 @@ func repositories(base context.Context, cfg PageConfig, reg *session.Registry, l
 	return session.NewRepos(session.ReposConfig{
 		Workspace: cfg.Workspace,
 		Records:   state.Repos{Dir: cfg.StateDir},
-		Tokens:    state.NewTokens(cfg.StateDir),
+		Tokens:    state.NewTokens(cfg.records),
 		Remote:    remote.Remote{Workspace: cfg.Workspace, CAFile: cfg.DevGitCA, OpenBox: files.OpenBox},
 		Commits:   files.Reader{},
 		Checker:   checker,

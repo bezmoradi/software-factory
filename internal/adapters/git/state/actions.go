@@ -9,17 +9,17 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/session"
 )
 
-const (
-	actionsFile    = "actions.json"
-	actionsVersion = 1
-)
+const actionsFile = "actions.json"
 
 type Actions struct {
-	Dir string
-	mu  *sync.Mutex
+	dir  string
+	rows ordered
+	mu   *sync.Mutex
 }
 
-func NewActions(dir string) Actions { return Actions{Dir: dir, mu: &sync.Mutex{}} }
+func NewActions(b Base) Actions {
+	return Actions{dir: b.Dir, rows: ordered{rows{store: b.records, part: "actions"}}, mu: &sync.Mutex{}}
+}
 
 var _ session.ActionStore = Actions{}
 
@@ -30,6 +30,8 @@ type slotJSON struct {
 }
 
 type actionJSON struct {
+	Version    int        `json:"version"`
+	Order      int64      `json:"order"`
 	ID         string     `json:"id"`
 	Name       string     `json:"name"`
 	Program    string     `json:"program"`
@@ -43,12 +45,7 @@ type actionJSON struct {
 	Owner      string     `json:"owner,omitempty"`
 }
 
-type actionsJSON struct {
-	Version int          `json:"version"`
-	Actions []actionJSON `json:"actions"`
-}
-
-var errActionsFile = errors.New("actions.json isn't a list of actions this engine reads")
+var errActions = errors.New("the saved actions aren't a list this engine reads")
 
 func (s Actions) lock() func() {
 	if s.mu == nil {
@@ -74,22 +71,22 @@ func actionOf(j actionJSON) (session.Action, bool) {
 
 func (s Actions) Load() ([]session.Action, error) {
 	defer s.lock()()
-	data, err := read(s.Dir, actionsFile)
+	items, err := s.rows.load()
 	if err != nil {
 		return nil, err
 	}
-	if data == nil {
-		return []session.Action{}, nil
+	if len(items) > session.MaxActions {
+		return nil, errActions
 	}
-	var f actionsJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version < 1 || f.Version > actionsVersion || len(f.Actions) > session.MaxActions {
-		return nil, errActionsFile
-	}
-	out := make([]session.Action, 0, len(f.Actions))
-	for _, j := range f.Actions {
+	out := make([]session.Action, 0, len(items))
+	for _, it := range items {
+		var j actionJSON
+		if err := json.Unmarshal(it.Value, &j); err != nil || j.Version != 1 || j.ID != it.Key.Sort {
+			return nil, errActions
+		}
 		a, ok := actionOf(j)
 		if !ok {
-			return nil, errActionsFile
+			return nil, errActions
 		}
 		out = append(out, a)
 	}
@@ -97,18 +94,21 @@ func (s Actions) Load() ([]session.Action, error) {
 }
 
 func (s Actions) Save(list []session.Action) error {
-	owner := ownerIn(s.Dir)
+	owner := ownerIn(s.dir)
 	defer s.lock()()
-	f := actionsJSON{Version: actionsVersion, Actions: make([]actionJSON, 0, len(list))}
+	want := make([]orderedRow, 0, len(list))
 	for _, a := range list {
-		j := actionJSON{ID: a.ID, Name: a.Name, Program: a.Program, Args: a.Args, Credential: a.Credential, Target: a.Target, Files: a.Files, Minutes: a.Minutes, Saved: a.Saved.Unix(), Owner: owner}
+		j := actionJSON{Version: 1, ID: a.ID, Name: a.Name, Program: a.Program, Args: a.Args, Credential: a.Credential, Target: a.Target, Files: a.Files, Minutes: a.Minutes, Saved: a.Saved.Unix(), Owner: owner}
 		if j.Args == nil {
 			j.Args = []string{}
 		}
 		for _, sl := range a.Slots {
 			j.Slots = append(j.Slots, slotJSON{Name: sl.Name, Pattern: sl.Pattern, Max: sl.Max})
 		}
-		f.Actions = append(f.Actions, j)
+		want = append(want, orderedRow{sort: a.ID, encode: func(n int64) ([]byte, error) {
+			j.Order = n
+			return encodeValue(j)
+		}})
 	}
-	return write(s.Dir, actionsFile, f)
+	return s.rows.saveEach(want)
 }
