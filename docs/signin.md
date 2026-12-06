@@ -19,6 +19,7 @@ The engine checks who is calling its API in one of two ways, chosen with `SF_SIG
 | `SF_CALLER_USER` | yes | The one `sub` the engine accepts. |
 | `SF_CALLER_ORG` | yes | The one `org_id` the engine accepts. |
 | `SF_INTROSPECTION_CACHE` | no | Seconds an accepted token is trusted without asking again, 0 to 45, default 45. |
+| `SF_API_HOSTS` | no | The `Host` values the API answers at, separated by commas, exactly as the proxy in front sends them: each a lower-case host name or IP address (an IPv6 one in brackets) with an optional `:port`, at most 16, and nothing else. Set, it replaces the engine's own `127.0.0.1:<port>`. Diagnostics shows only whether it is set. |
 
 A bad value stops the start with a message naming the setting. With `SF_SIGNIN` unset or `pagekey`, any of these set stops the start too.
 
@@ -43,4 +44,4 @@ Members the engine doesn't read are ignored. `aud` may be a string or a list of 
 
 **Logs and telemetry.** A failed check is logged as `signin check event=unavailable class=<network|timeout|status|body>`, and the refusal as `request refused side=page why=signin-check`. With telemetry on, the call gets a client span with `sf.peer=introspection` and its status class. The token, the secret and the answer's body are never logged or exported.
 
-**Unchanged.** The `Host`, `Origin` and `Sec-Fetch-Site` checks are the same in both modes, so a proxy in front of the engine sends the engine's own `Host` and an `Origin` that is the engine's or `SF_CLIENT_ORIGIN`.
+**The host, origin and site checks.** Every request but `/healthz` must carry a `Host` the engine answers at: `127.0.0.1:<port>`, or with `SF_API_HOSTS` set, one of the values it lists, matched exactly, with no case folding, no trailing dot and no default port. Any other `Host` gets 421 `host`, and `/healthz` answers whatever `Host` a health probe sends. The `Origin` and `Sec-Fetch-Site` checks are the same in both modes: a proxy in front of the engine forwards the browser's `Origin` and `Sec-Fetch-Site` unchanged, and `SF_CLIENT_ORIGIN` is set to the origin of the app the browser loads. Every `POST` without an `Origin`, or with one that is neither the engine's own nor `SF_CLIENT_ORIGIN`, is refused 403 `origin`, so a proxy that strips or rewrites `Origin` breaks every write.

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -65,6 +66,7 @@ type Config struct {
 	Callers        caller.Callers
 	Issuer         Issuer
 	Want           caller.Principal
+	Hosts          []string
 }
 
 type Issuer interface {
@@ -79,6 +81,7 @@ type Server struct {
 	callers   caller.Callers
 	issuer    Issuer
 	host      string
+	hosts     []string
 	origin    string
 	client    string
 	mu        sync.Mutex
@@ -140,6 +143,10 @@ func New(cfg Config, reg *session.Registry, logger shared.Logger) (*Server, erro
 		cfg.Push = push.NotWired()
 	}
 	host := "127.0.0.1:" + strconv.Itoa(cfg.PublicPort)
+	hosts := []string{host}
+	if len(cfg.Hosts) > 0 {
+		hosts = slices.Clone(cfg.Hosts)
+	}
 	return &Server{
 		cfg:      cfg,
 		reg:      reg,
@@ -147,6 +154,7 @@ func New(cfg Config, reg *session.Registry, logger shared.Logger) (*Server, erro
 		callers:  cfg.Callers,
 		issuer:   cfg.Issuer,
 		host:     host,
+		hosts:    hosts,
 		origin:   "http://" + host,
 		client:   cfg.ClientOrigin,
 		inflight: newOneAtATime(),
@@ -301,7 +309,7 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	rc := http.NewResponseController(w)
 	_ = rc.SetWriteDeadline(time.Now().Add(writeFor))
 	_ = rc.SetReadDeadline(time.Now().Add(readFor))
-	if r.Host != s.host {
+	if !slices.Contains(s.hosts, r.Host) {
 		s.reject(w, r, http.StatusMisdirectedRequest, "host", saidHost)
 		return
 	}

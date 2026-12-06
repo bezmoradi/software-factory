@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -31,6 +32,13 @@ const (
 	introspectionCache  = "SF_INTROSPECTION_CACHE"
 	callerUser          = "SF_CALLER_USER"
 	callerOrg           = "SF_CALLER_ORG"
+	apiHosts            = "SF_API_HOSTS"
+	maxAPIHosts         = 16
+)
+
+var (
+	apiHostName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+	apiHostPort = regexp.MustCompile(`^[1-9][0-9]{0,4}$`)
 )
 
 var signinSettings = []string{introspectionURL, introspectionID, introspectionSecret, introspectionAud, callerUser, callerOrg, introspectionCache}
@@ -41,6 +49,7 @@ type signinConfig struct {
 	given  map[string]bool
 	check  introspection.Config
 	caller caller.Principal
+	hosts  []string
 }
 
 func parseSignin(getenv func(string) string, unset func(string) error) (signinConfig, error) {
@@ -56,6 +65,7 @@ func parseSignin(getenv func(string) string, unset func(string) error) (signinCo
 		}
 		cfg.given[name] = values[name] != ""
 	}
+	hosts := getenv(apiHosts)
 	switch v := getenv(signinMode); v {
 	case "":
 	case signinPageKey, signinIntrospection:
@@ -68,6 +78,9 @@ func parseSignin(getenv func(string) string, unset func(string) error) (signinCo
 			if cfg.given[name] {
 				return cfg, fmt.Errorf("%s is set, but %s is %s: set %s=%s, or unset %s", name, signinMode, signinPageKey, signinMode, signinIntrospection, name)
 			}
+		}
+		if hosts != "" {
+			return cfg, fmt.Errorf("%s is set, but %s is %s: set %s=%s, or unset %s", apiHosts, signinMode, signinPageKey, signinMode, signinIntrospection, apiHosts)
 		}
 		return cfg, nil
 	}
@@ -95,7 +108,60 @@ func parseSignin(getenv func(string) string, unset func(string) error) (signinCo
 	}
 	cfg.check = introspection.Config{URL: values[introspectionURL], ClientID: values[introspectionID], Secret: secret, Audience: values[introspectionAud], Cache: cache}
 	cfg.caller = caller.Principal{User: values[callerUser], Org: values[callerOrg]}
+	if hosts != "" {
+		list, err := parseAPIHosts(hosts)
+		if err != nil {
+			return cfg, err
+		}
+		cfg.hosts = list
+	}
 	return cfg, nil
+}
+
+func parseAPIHosts(v string) ([]string, error) {
+	entries := strings.Split(v, ",")
+	if len(entries) > maxAPIHosts {
+		return nil, fmt.Errorf("%s holds at most %d host names, got %d", apiHosts, maxAPIHosts, len(entries))
+	}
+	for i, e := range entries {
+		if !apiHost(e) {
+			return nil, fmt.Errorf("%s must list lower-case host names or IP addresses, each with an optional :port and nothing else, separated by commas: entry %d isn't one", apiHosts, i+1)
+		}
+	}
+	return entries, nil
+}
+
+func apiHost(v string) bool {
+	host, port, hasPort := v, "", false
+	if rest, ok := strings.CutPrefix(v, "["); ok {
+		inside, after, closed := strings.Cut(rest, "]")
+		if !closed {
+			return false
+		}
+		host = inside
+		if after != "" {
+			port, hasPort = strings.CutPrefix(after, ":")
+			if !hasPort {
+				return false
+			}
+		}
+		addr, err := netip.ParseAddr(host)
+		if err != nil || !addr.Is6() || addr.Zone() != "" || strings.ToLower(host) != host {
+			return false
+		}
+	} else {
+		if i := strings.LastIndex(v, ":"); i >= 0 {
+			host, port, hasPort = v[:i], v[i+1:], true
+		}
+		if len(host) > 253 || !apiHostName.MatchString(host) {
+			return false
+		}
+	}
+	if !hasPort {
+		return true
+	}
+	n, err := strconv.Atoi(port)
+	return apiHostPort.MatchString(port) && err == nil && n <= 65535
 }
 
 func introspectionEndpoint(v string) bool {
@@ -149,6 +215,13 @@ func signinFacts(cfg signinConfig) []session.DiagFact {
 			v = "set"
 		}
 		out = append(out, session.DiagFact{Name: strings.ToLower(name), Value: v})
+	}
+	if cfg.mode == signinIntrospection {
+		v := "unset"
+		if len(cfg.hosts) > 0 {
+			v = "set"
+		}
+		out = append(out, session.DiagFact{Name: strings.ToLower(apiHosts), Value: v})
 	}
 	return out
 }
