@@ -1,0 +1,73 @@
+# Development
+
+This page is for working on the engine. [CLAUDE.md](../CLAUDE.md) holds the rules every change follows, the code layout and the full list of checks; the rule files it links in `.claude/rules/` hold the rules for each area.
+
+## Build from source
+
+With Go 1.27.4 or later (the version `go.mod` names), Docker and `make`, in a clone of this repository:
+
+```sh
+go build ./...
+make up      # build the images, start the stack and wait until it is healthy
+make dev     # the same, rebuilt on every save (dev/watch)
+make down    # stop the stack; the volumes stay
+```
+
+`make dev` rebuilds the engine, egress and the box helper for a Go change, and the images and the whole stack for a change to the `Dockerfile`, `plugin/`, `configs/claude-code/` or `configs/chromium/`. A session's container picks up a change at its next start, and a reviewer container at its start.
+
+The engine serves only the API, on <http://127.0.0.1:7799> (`SF_PORT`). To see the page, run [software-factory-client](https://github.com/bezmoradi/software-factory-client) beside it:
+
+```sh
+cd ../software-factory-client
+npm ci
+SF_ENGINE_URL=http://127.0.0.1:7799 npm start
+```
+
+Or let the client start the engine from your checkout with `SF_ENGINE_DIR=/absolute/path/to/software-factory npm start`, which runs `make up` there.
+
+## Run with the development fakes
+
+The development overlay, `compose.dev.yaml`, runs the Compose project `software-factory-dev` with volumes of its own, a local git server and fake agents and reviewers in place of Claude Code (`dev/`), so a flow can be tried without a sign-in or a real git host:
+
+```sh
+docker compose down
+export COMPOSE_FILE=compose.yaml:compose.dev.yaml
+docker compose up -d --build --remove-orphans
+```
+
+[Hand checks with Compose](../.claude/rules/compose-hand-checks.md) says what each fake does and which checks run by hand.
+
+## Check a change
+
+There are no automated tests, by the owner's choice ([CLAUDE.md](../CLAUDE.md#rules)). The checks:
+
+```sh
+go build ./... && go vet ./...
+make lint arch-check fix-check vuln
+make no-comments no-tests files instructions
+make plugin-check plugin-validate
+make markdown links shell workflows secrets   # need Docker
+```
+
+`make plugin-check` needs `npm ci --prefix tools/plugincheck` once, and `make spelling` needs typos 1.52.0, which you install yourself. [Checking a change](../CLAUDE.md#checking-a-change) in CLAUDE.md says what each target checks. CI runs them on every pull request; [CI](../.claude/rules/ci.md) describes each job.
+
+## Proctor's specifications
+
+`proctor/` holds [Proctor](https://github.com/bezmoradi/proctor)'s specifications of the engine's HTTP API. A change that touches anything but Markdown isn't done until they pass:
+
+```sh
+make proctor
+```
+
+It needs Docker and a Proctor of the 0.10 series, on `PATH` or named by `PROCTOR=<path to proctor>`. It builds its own images and runs its own stack, the Compose project `sf-proctor-1` on `127.0.0.1:17799`, and refuses to start while `software-factory` or `software-factory-dev` runs. CI runs the same specifications on every pull request to `main`. A change that alters the API's behavior on purpose changes the specifications in the same pull request: [Proctor's specifications](../.claude/rules/proctor.md#changing-the-api) says how.
+
+## Releasing
+
+A release publishes the image `ghcr.io/bezmoradi/software-factory` for linux/amd64 and linux/arm64, and three files: `install.sh`, `compose.yaml` and `compose.release.yaml`. Only the owner can release.
+
+1. Set `Version` in `cmd/server/server.go`, and merge that to `main`.
+2. Tag that commit on `main` with `v` and the version, and push the tag. Tag only a commit whose README still gives a working install.
+3. Approve the `release` deployment of the Release workflow.
+4. Pin the new release in software-factory-client (`engine.json`), and update its `docs.md` for what ships.
+
+The workflow doesn't run Proctor again: the commit passed it in its pull request. It refuses a tag the owner didn't push, a commit that isn't on `main`, a tag that isn't `v` plus `Version`, and a version already published. [CI](../.claude/rules/ci.md) describes each step of the release, its checks and what the owner sets on GitHub once.
