@@ -398,13 +398,15 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<EOF
           Software Factory $VERSION, for linux/amd64 and linux/arm64.
 
-          Install it, or upgrade to the newest release, with Docker Engine 28 or later and Docker Compose 2.24.4 or later:
+          This is Software Factory's engine, which serves an HTTP API and no page. Most people install [software-factory-client](https://github.com/bezmoradi/software-factory-client) instead: it runs this engine and serves the page.
+
+          To install the engine alone, or upgrade it to the newest release, with Docker Engine 28 or later and Docker Compose 2.24.4 or later:
 
           ${fence}bash
           curl -fsSL https://github.com/bezmoradi/software-factory/releases/latest/download/install.sh | sh
           ${fence}
 
-          The script keeps its files in \`~/software-factory\` (or \`SF_HOME\`): it downloads this release's \`compose.yaml\` and \`compose.release.yaml\` from here, checks them against the SHA-256 sums it carries, writes \`software-factory-socket.yaml\`, which gives the box helper Docker's socket, and so control of Docker, which is close to control of the computer, and starts the Compose project \`software-factory\`, keeping its volumes. Then open <http://127.0.0.1:7799>. To install this version rather than the newest, run this release's own script: \`curl -fsSL https://github.com/bezmoradi/software-factory/releases/download/$TAG/install.sh | sh\`.
+          The script keeps its files in \`~/software-factory\` (or \`SF_HOME\`): it downloads this release's \`compose.yaml\` and \`compose.release.yaml\` from here, checks them against the SHA-256 sums it carries, writes \`software-factory-socket.yaml\`, which gives the box helper Docker's socket, and so control of Docker, which is close to control of the computer, and starts the Compose project \`software-factory\`, keeping its volumes. Its API is then at <http://127.0.0.1:7799>, and software-factory-client serves the page. To install this version rather than the newest, run this release's own script: \`curl -fsSL https://github.com/bezmoradi/software-factory/releases/download/$TAG/install.sh | sh\`.
 
           To check this release's script before it runs, with a signed-in gh: download it, check that this repository's release workflow built it for $TAG, then run it:
 
