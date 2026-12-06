@@ -31,13 +31,13 @@ const (
 )
 
 type reviewerHosts struct {
-	makers  boxes.ReviewerMaker
-	routes  *boxRoutes
-	sandbox session.Sandbox
-	allow   *session.Allowlist
-	dev     string
-	dir     string
-	logger  shared.Logger
+	workloads session.Workloads
+	routes    *boxRoutes
+	sandbox   session.Sandbox
+	allow     *session.Allowlist
+	dev       string
+	dir       string
+	logger    shared.Logger
 
 	runs chan struct{}
 
@@ -63,9 +63,9 @@ var (
 	_ session.AgentFileHost = (*reviewerHosts)(nil)
 )
 
-func newReviewerHosts(makers boxes.ReviewerMaker, routes *boxRoutes, allow *session.Allowlist, dev string, most int, logger shared.Logger) *reviewerHosts {
+func newReviewerHosts(workloads session.Workloads, routes *boxRoutes, allow *session.Allowlist, dev string, most int, logger shared.Logger) *reviewerHosts {
 	most = session.RunLimits{ReviewerRuns: most}.Reviewers()
-	return &reviewerHosts{makers: makers, routes: routes, allow: allow, dev: dev, dir: boxes.ReviewsAt, logger: logger, live: map[string]bool{}, runs: make(chan struct{}, most)}
+	return &reviewerHosts{workloads: workloads, routes: routes, allow: allow, dev: dev, dir: boxes.ReviewsAt, logger: logger, live: map[string]bool{}, runs: make(chan struct{}, most)}
 }
 
 func randomHex(n int) string {
@@ -90,7 +90,7 @@ func (h *reviewerHosts) snapshotOf(dir string) (string, error) {
 }
 
 func (h *reviewerHosts) ready() error {
-	if h.makers == nil || h.routes == nil {
+	if h.workloads == nil || h.routes == nil {
 		return reviewerProblem(reviewerHostCode, "this engine has no box helper to make reviewer containers")
 	}
 	return nil
@@ -112,7 +112,7 @@ func (h *reviewerHosts) start(ctx context.Context, snapshot string) (*reviewerLe
 	h.live[run] = true
 	h.mu.Unlock()
 	log := shared.For(ctx, h.logger)
-	info, err := h.makers.StartReviewer(ctx, run, snapshot)
+	w, err := h.workloads.StartWorkload(ctx, session.WorkloadRequest{Kind: session.WorkloadReviewer, ID: run, Files: snapshot})
 	if err != nil {
 		h.close(ctx, run)
 		if stopped(ctx) {
@@ -122,6 +122,7 @@ func (h *reviewerHosts) start(ctx context.Context, snapshot string) (*reviewerLe
 		}
 		return nil, reviewerProblem(reviewerHostCode, "the box helper didn't start a reviewer container: "+clipError(err))
 	}
+	info := w.Box
 	if err := h.routes.reviewerUp(ctx, run, info.Subnet); err != nil {
 		h.close(ctx, run)
 		return nil, reviewerProblem(reviewerHostCode, clipError(err))
@@ -148,7 +149,7 @@ func (h *reviewerHosts) start(ctx context.Context, snapshot string) (*reviewerLe
 func (h *reviewerHosts) close(ctx context.Context, run string) {
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), reviewerRemoveFor)
 	defer cancel()
-	err := h.makers.RemoveReviewer(rctx, run)
+	err := h.workloads.RemoveWorkload(rctx, session.WorkloadReviewer, run)
 	h.routes.reviewerDown(rctx, run)
 	h.mu.Lock()
 	_, held := h.live[run]
@@ -411,12 +412,12 @@ var (
 )
 
 func (h *reviewerHosts) sweep(ctx context.Context) error {
-	if h.makers == nil {
+	if h.workloads == nil {
 		return nil
 	}
 	sctx, cancel := context.WithTimeout(ctx, reviewerSweepFor)
 	defer cancel()
-	list, err := h.makers.ListReviewers(sctx)
+	list, err := h.workloads.ListWorkloads(sctx, session.WorkloadReviewer)
 	if err != nil {
 		return err
 	}
@@ -428,7 +429,7 @@ func (h *reviewerHosts) sweep(ctx context.Context) error {
 		if ours {
 			continue
 		}
-		if err := h.makers.RemoveReviewer(sctx, r.Box); err != nil {
+		if err := h.workloads.RemoveWorkload(sctx, session.WorkloadReviewer, r.Box); err != nil {
 			if stopped(ctx) {
 				h.logger.Info("reviewer container", "event", "stopped", "run", r.Box)
 			} else {

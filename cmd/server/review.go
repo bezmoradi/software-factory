@@ -139,14 +139,14 @@ func (p engineParts) reviewerAgentsPage() session.ReviewerAgentsPage {
 	return p.agentFiles
 }
 
-func reviewer(base context.Context, cfg PageConfig, reg *session.Registry, source session.PluginSource, repos *session.Repos, expected *session.Expected, agentFiles *session.ReviewerAgents, makers boxes.ReviewerMaker, routes *boxRoutes, logger shared.Logger) (*session.Reviews, *reviewerHosts, error) {
-	if cfg.Review.Dir == "" || makers == nil || routes == nil || source == nil || repos == nil {
+func reviewer(base context.Context, cfg PageConfig, reg *session.Registry, source session.PluginSource, repos *session.Repos, expected *session.Expected, agentFiles *session.ReviewerAgents, workloads session.Workloads, routes *boxRoutes, logger shared.Logger) (*session.Reviews, *reviewerHosts, error) {
+	if cfg.Review.Dir == "" || workloads == nil || routes == nil || source == nil || repos == nil {
 		return nil, nil, nil
 	}
 	if err := os.Remove(filepath.Join(cfg.Review.Dir, oldHostKeyFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		logger.Warn("review", "event", "old-key-not-removed", "file", oldHostKeyFile)
 	}
-	hosts := newReviewerHosts(makers, routes, cfg.Sandbox.Allowlist, cfg.Review.Dev, reg.RunLimits().InUse().ReviewerRuns, logger)
+	hosts := newReviewerHosts(workloads, routes, cfg.Sandbox.Allowlist, cfg.Review.Dev, reg.RunLimits().InUse().ReviewerRuns, logger)
 	sb, err := reviewSandbox(cfg, gitHostsOf(repos))
 	if err != nil {
 		return nil, nil, err

@@ -388,8 +388,8 @@ func starter(base, sends context.Context, cfg PageConfig, reg *session.Registry,
 	if err != nil {
 		return engineParts{}, err
 	}
-	makers, _ := helper.(boxes.ReviewerMaker)
-	reviews, reviewerHosts, err := reviewer(base, cfg, reg, source, repos, expected, agentFiles, makers, routes, logger)
+	workloads, _ := helper.(session.Workloads)
+	reviews, reviewerHosts, err := reviewer(base, cfg, reg, source, repos, expected, agentFiles, workloads, routes, logger)
 	if err != nil {
 		return engineParts{}, err
 	}

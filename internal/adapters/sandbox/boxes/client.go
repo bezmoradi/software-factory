@@ -278,8 +278,6 @@ func infoFrom(b boxJSON) (session.BoxInfo, bool) {
 	return info, true
 }
 
-var _ ReviewerMaker = (*Client)(nil)
-
 func reviewerPath(run, snapshot string) (string, error) {
 	if !session.ValidBox(run) || (snapshot != "" && !session.ValidBox(snapshot)) {
 		return "", fmt.Errorf("%w: a reviewer run and its snapshot are 16 lowercase hexadecimal digits each", session.ErrBoxRefused)
@@ -290,7 +288,7 @@ func reviewerPath(run, snapshot string) (string, error) {
 	return "/v1/reviewers/" + run + "/" + snapshot, nil
 }
 
-func (c *Client) StartReviewer(ctx context.Context, run, snapshot string) (session.BoxInfo, error) {
+func (c *Client) startReviewer(ctx context.Context, run, snapshot string) (session.BoxInfo, error) {
 	p, err := reviewerPath(run, snapshot)
 	if err != nil {
 		return session.BoxInfo{}, err
@@ -310,7 +308,7 @@ func (c *Client) StartReviewer(ctx context.Context, run, snapshot string) (sessi
 	return info, nil
 }
 
-func (c *Client) RemoveReviewer(ctx context.Context, run string) error {
+func (c *Client) removeReviewer(ctx context.Context, run string) error {
 	p, err := reviewerPath(run, "")
 	if err != nil {
 		return err
@@ -319,7 +317,7 @@ func (c *Client) RemoveReviewer(ctx context.Context, run string) error {
 	return err
 }
 
-func (c *Client) ListReviewers(ctx context.Context) ([]session.BoxInfo, error) {
+func (c *Client) listReviewers(ctx context.Context) ([]session.BoxInfo, error) {
 	data, err := c.do(ctx, http.MethodGet, "/v1/reviewers", maxListAnswer, otherFor+30*time.Second)
 	if err != nil {
 		return nil, err

@@ -22,7 +22,7 @@ type workloadOps struct {
 func (c *Client) workloadOps(k session.WorkloadKind) (workloadOps, error) {
 	switch k {
 	case session.WorkloadReviewer:
-		return workloadOps{start: c.startReviewerWorkload, remove: c.RemoveReviewer, list: c.ListReviewers}, nil
+		return workloadOps{start: c.startReviewerWorkload, remove: c.removeReviewer, list: c.listReviewers}, nil
 	case session.WorkloadVerification:
 		return workloadOps{start: c.startVerifierWorkload, state: c.verifierState, log: c.verifierLog, out: c.verifierOut, remove: c.removeVerifier, list: c.listVerifiers}, nil
 	}
@@ -37,7 +37,7 @@ func (c *Client) startReviewerWorkload(ctx context.Context, r session.WorkloadRe
 	if r.Digest != "" || r.Browser {
 		return session.Workload{}, fmt.Errorf("%w: a reviewer run takes no image digest and no /out folder", session.ErrBoxRefused)
 	}
-	info, err := c.StartReviewer(ctx, r.ID, r.Files)
+	info, err := c.startReviewer(ctx, r.ID, r.Files)
 	if err != nil {
 		return session.Workload{}, err
 	}
