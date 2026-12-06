@@ -47,6 +47,7 @@ type Config struct {
 	MaxProcesses int
 	Review       bool
 	Environ      []string
+	Pass         *BoxPass
 	Logger       shared.Logger
 }
 
@@ -84,6 +85,7 @@ type Server struct {
 	started  time.Time
 	docker   *dockerDaemon
 	nested   bool
+	pass     *BoxPass
 }
 
 type commandJSON struct {
@@ -171,7 +173,11 @@ func New(cfg Config) (*Server, error) {
 	if log == nil {
 		log = quiet{}
 	}
-	s := &Server{cfg: cfg, log: log, procs: map[string]*process{}, boot: randomID(), started: time.Now(), fwd: newForwards(session.PortProxy, log)}
+	pass := cfg.Pass
+	if pass == nil {
+		pass = NewBoxPass()
+	}
+	s := &Server{cfg: cfg, log: log, procs: map[string]*process{}, boot: randomID(), started: time.Now(), fwd: newForwards(session.PortProxy, log, pass), pass: pass}
 	s.nested = nestedBox(cfg.Environ, cfg.Review)
 	if dockerWanted(cfg.Environ, cfg.Review) {
 		d, err := newDockerDaemon(cfg.Environ, log)
@@ -306,6 +312,7 @@ var routes = map[string]string{
 	"/v1/processes/stop":   http.MethodPost,
 	"/v1/run":              http.MethodPost,
 	KeyRoute:               http.MethodPost,
+	BoxPassRoute:           http.MethodPost,
 	"/v1/sign-in":          http.MethodPost,
 	"/v1/login":            http.MethodPost,
 	"/v1/api-key":          http.MethodPost,
@@ -424,6 +431,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		send(w, http.StatusOK, map[string]string{"status": "ok"})
 	case KeyRoute:
 		s.takeKey(w, r)
+	case BoxPassRoute:
+		s.takeBoxPass(w, r)
 	case "/v1/processes/stop":
 		var q stopJSON
 		if p := decode(w, r, &q); p != nil {

@@ -45,11 +45,12 @@ type EngineAgent struct {
 	client *http.Client
 	base   *url.URL
 	log    shared.Logger
+	pass   *BoxPass
 }
 
 var _ agent.ExtendedAgent = (*EngineAgent)(nil)
 
-func SSHAgent(engine string, logger shared.Logger) (*EngineAgent, error) {
+func SSHAgent(engine string, logger shared.Logger, pass *BoxPass) (*EngineAgent, error) {
 	if _, _, err := net.SplitHostPort(engine); err != nil {
 		return nil, fmt.Errorf("agent-host: the engine's agent address must be host:port, got %q", engine)
 	}
@@ -67,6 +68,7 @@ func SSHAgent(engine string, logger shared.Logger) (*EngineAgent, error) {
 		}},
 		base: &url.URL{Scheme: "http", Host: engine},
 		log:  logger,
+		pass: pass,
 	}, nil
 }
 
@@ -138,6 +140,7 @@ func (a *EngineAgent) ask(method, route string, body any, out any) error {
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	a.pass.put(req.Header)
 	resp, err := a.client.Do(req)
 	if err != nil {
 		a.log.Warn("ssh agent", "event", "engine-unreachable", "why", relayFailure(err))
