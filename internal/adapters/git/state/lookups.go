@@ -11,8 +11,6 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
-const lookupsFile = "package-lookups.json"
-
 var (
 	lookupProject = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
 	lookupsKey    = storage.Key{Part: "settings", Sort: "lookups"}

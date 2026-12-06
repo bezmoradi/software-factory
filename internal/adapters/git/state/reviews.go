@@ -117,7 +117,7 @@ type lostRowJSON struct {
 	lostJSON
 }
 
-var errReviews = errors.New("reviews.json isn't a review record this engine reads")
+var errReviews = errors.New("the review records aren't ones this engine reads")
 
 func reviewKeyOf(r reviewJSON) review.Key {
 	return review.Key{Commit: r.Commit, Branch: r.Branch, Agent: r.Agent}.AtRun(r.Run)
@@ -244,7 +244,7 @@ func lostOf(l *lostJSON) session.ReviewsLost {
 func (s Reviews) Save(list []session.ReviewEntry) error {
 	before, lost, current, err := s.read()
 	if err != nil {
-		return fmt.Errorf("reviews.json can't be read, so the engine doesn't write over it: %w", err)
+		return fmt.Errorf("the review records can't be read, so the engine doesn't write over them: %w", err)
 	}
 	owner := ownerIn(s.dir)
 	worst := &lostJSON{Blocks: 1 << 40, Since: time.Now().UTC()}
@@ -295,7 +295,7 @@ func (s Reviews) Save(list []session.ReviewEntry) error {
 		}
 		puts = append(op, puts...)
 	}
-	noteDropped(s.dir, reviewsFile, reviewsGone(before, kept)+len(list)-len(kept)+skipped)
+	noteDropped(s.rows.store, reviewsFile, reviewsGone(before, kept)+len(list)-len(kept)+skipped)
 	return applyOps(s.rows.store, puts, deletes)
 }
 

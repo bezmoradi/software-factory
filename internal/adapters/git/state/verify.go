@@ -110,7 +110,7 @@ type verifyRunRowJSON struct {
 	verifyRunJSON
 }
 
-var errVerifyRuns = errors.New("verify-runs.json isn't a record of verification runs this engine reads")
+var errVerifyRuns = errors.New("the record of verification runs isn't one this engine reads")
 
 func validVerifyRun(r verifyRunJSON) bool {
 	image, okImage := session.CheckVerifyImage(r.Image)

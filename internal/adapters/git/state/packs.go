@@ -14,8 +14,6 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/workflow"
 )
 
-const packsFile = "packs.json"
-
 var (
 	packCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	packAgent  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)

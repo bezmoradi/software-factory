@@ -263,6 +263,6 @@ func (s PRFollows) Save(rec session.FollowRecord) error {
 		want = append(want, r)
 		settings++
 	}
-	noteDropped(s.dir, prFollowFile, capped)
+	noteDropped(s.rows.store, prFollowFile, capped)
 	return s.rows.saveEach(want)
 }

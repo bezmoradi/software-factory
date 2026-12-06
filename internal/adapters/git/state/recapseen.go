@@ -16,13 +16,12 @@ const recapSeenFile = "recap-seen.json"
 var recapSeenKey = storage.Key{Part: "settings", Sort: "recap-seen"}
 
 type RecapSeen struct {
-	dir string
 	doc doc
 	mu  *sync.Mutex
 }
 
 func NewRecapSeen(b Base) RecapSeen {
-	return RecapSeen{dir: b.Dir, doc: doc{store: b.records, key: recapSeenKey}, mu: &sync.Mutex{}}
+	return RecapSeen{doc: doc{store: b.records, key: recapSeenKey}, mu: &sync.Mutex{}}
 }
 
 var _ session.RecapSeenStore = RecapSeen{}
@@ -74,7 +73,7 @@ func (r RecapSeen) Save(seen map[string]time.Time) error {
 			capped++
 		}
 	}
-	noteDropped(r.dir, recapSeenFile, capped)
+	noteDropped(r.doc.store, recapSeenFile, capped)
 	sort.Slice(f.Seen, func(i, j int) bool { return f.Seen[i].SID < f.Seen[j].SID })
 	return r.doc.save(f)
 }

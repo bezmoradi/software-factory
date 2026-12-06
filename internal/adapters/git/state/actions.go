@@ -9,8 +9,6 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/session"
 )
 
-const actionsFile = "actions.json"
-
 type Actions struct {
 	dir  string
 	rows ordered

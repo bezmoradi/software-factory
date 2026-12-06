@@ -38,7 +38,7 @@ type denialRowJSON struct {
 	denialJSON
 }
 
-var errDenials = errors.New("denied.json isn't a denials record this engine reads")
+var errDenials = errors.New("the record of denied commits isn't one this engine reads")
 
 func (d Denials) Load() (map[string][]string, error) {
 	d.mu.Lock()
@@ -57,7 +57,7 @@ func (d Denials) Load() (map[string][]string, error) {
 			continue
 		}
 		if _, seen := out[e.SID]; !seen && len(out) >= maxSessions {
-			return nil, errors.New("denied.json holds denials of more sessions than this engine reads")
+			return nil, errors.New("the record of denied commits holds more sessions than this engine reads")
 		}
 		for _, c := range e.Commits {
 			if commitID.MatchString(c) && !slices.Contains(out[e.SID], c) {

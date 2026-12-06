@@ -25,13 +25,12 @@ var (
 )
 
 type Lessons struct {
-	dir  string
 	rows rows
 	mu   *sync.Mutex
 }
 
 func NewLessons(b Base) Lessons {
-	return Lessons{dir: b.Dir, rows: rows{store: b.records, part: "lessons"}, mu: &sync.Mutex{}}
+	return Lessons{rows: rows{store: b.records, part: "lessons"}, mu: &sync.Mutex{}}
 }
 
 var _ session.LessonStore = Lessons{}
@@ -84,7 +83,7 @@ type removedLessonRowJSON struct {
 	removedLessonJSON
 }
 
-var errLessons = errors.New("lessons.json isn't a record of lessons from reviews this engine reads")
+var errLessons = errors.New("the record of lessons from reviews isn't one this engine reads")
 
 func (l Lessons) lock() func() {
 	if l.mu == nil {
@@ -245,7 +244,7 @@ func (l Lessons) Save(st session.LessonState) (int, error) {
 	if err := l.write(f); err != nil {
 		return 0, err
 	}
-	noteDropped(l.dir, lessonsFile, dropped+removedDropped)
+	noteDropped(l.rows.store, lessonsFile, dropped+removedDropped)
 	return removedDropped, nil
 }
 
@@ -281,4 +280,4 @@ func (l Lessons) write(f lessonsJSON) error {
 	return l.rows.writeGroups(current, append(want, placed...), blobGroup)
 }
 
-func (l Lessons) Dropped(n int) { noteDropped(l.dir, lessonsFile, n) }
+func (l Lessons) Dropped(n int) { noteDropped(l.rows.store, lessonsFile, n) }

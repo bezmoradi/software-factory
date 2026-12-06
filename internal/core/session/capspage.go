@@ -186,7 +186,7 @@ func (l *Limits) projectData(event string, step *projectStep, fn func() bool) {
 				l.pending.remember(step.id, step.restore, step.at)
 			}
 			l.mu.Unlock()
-			projectDataNotSaved(logger, "limits", name, errors.New("caps.json wasn't read"))
+			projectDataNotSaved(logger, "limits", name, errors.New("the record of caps wasn't read"))
 			return
 		}
 		l.loadLocked(st)

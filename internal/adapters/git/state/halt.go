@@ -10,8 +10,6 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
-const haltFile = "halt.json"
-
 var haltKey = storage.Key{Part: "settings", Sort: "halt"}
 
 type Halt struct {

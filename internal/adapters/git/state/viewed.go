@@ -12,8 +12,6 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/session"
 )
 
-const viewedFile = "viewed.json"
-
 var blobHex = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 type Viewed struct {
@@ -50,7 +48,7 @@ type viewedFileRowJSON struct {
 	viewedFileJSON
 }
 
-var errViewed = errors.New("viewed.json isn't a record this engine reads")
+var errViewed = errors.New("the record of viewed files isn't one this engine reads")
 
 func viewedFileSort(sid, path string) string { return keyFor("", sid) + "#" + idSort(path) }
 

@@ -12,8 +12,6 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
-const personFile = "person.json"
-
 var (
 	personID  = regexp.MustCompile(`^[0-9a-f]{32}$`)
 	personKey = storage.Key{Part: "meta", Sort: "person"}

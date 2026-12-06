@@ -22,13 +22,12 @@ const (
 var walkStates = []string{session.TestListRunning, session.TestListDone, session.TestListFailed, session.TestListWithheld}
 
 type Walkthroughs struct {
-	dir  string
 	rows rows
 	mu   *sync.Mutex
 }
 
 func NewWalkthroughs(b Base) Walkthroughs {
-	return Walkthroughs{dir: b.Dir, rows: rows{store: b.records, part: "walkthroughs"}, mu: &sync.Mutex{}}
+	return Walkthroughs{rows: rows{store: b.records, part: "walkthroughs"}, mu: &sync.Mutex{}}
 }
 
 var _ session.Walkthroughs = Walkthroughs{}
@@ -62,7 +61,7 @@ type walkthroughRowJSON struct {
 	walkthroughJSON
 }
 
-var errWalkthroughs = errors.New("walkthroughs.json isn't a record of walkthroughs this engine reads")
+var errWalkthroughs = errors.New("the record of walkthroughs isn't one this engine reads")
 
 func walkText(s string, limit int) bool {
 	return utf8.ValidString(s) && len(s) <= limit && !controlChar.MatchString(s)
@@ -157,7 +156,7 @@ func (s Walkthroughs) Save(all map[string]session.TestListView) error {
 			return err
 		}
 		if len(data) <= maxFile || len(f.Walkthroughs) == 0 {
-			noteDropped(s.dir, walkthroughsFile, given-len(f.Walkthroughs))
+			noteDropped(s.rows.store, walkthroughsFile, given-len(f.Walkthroughs))
 			return s.write(f.Walkthroughs)
 		}
 		f.Walkthroughs = f.Walkthroughs[:len(f.Walkthroughs)-1]

@@ -13,8 +13,6 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
-const capsFile = "caps.json"
-
 type Caps struct {
 	dir  string
 	rows rows
@@ -81,7 +79,7 @@ type capsTokenRowJSON struct {
 	At      time.Time `json:"at"`
 }
 
-var errCaps = errors.New("caps.json isn't a record of caps this engine reads")
+var errCaps = errors.New("the record of caps isn't one this engine reads")
 
 func (s Caps) lock() func() {
 	if s.mu == nil {

@@ -20,13 +20,12 @@ const (
 var noteSource = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 
 type Notes struct {
-	dir  string
 	rows rows
 	mu   *sync.Mutex
 }
 
 func NewNotes(b Base) Notes {
-	return Notes{dir: b.Dir, rows: rows{store: b.records, part: "notes"}, mu: &sync.Mutex{}}
+	return Notes{rows: rows{store: b.records, part: "notes"}, mu: &sync.Mutex{}}
 }
 
 var _ session.NoteStore = Notes{}
@@ -92,7 +91,7 @@ func (n Notes) Save(all map[string]map[string]string) error {
 		return list[i].Source < list[j].Source
 	})
 	if len(list) > maxNotes {
-		noteDropped(n.dir, notesFile, len(list)-maxNotes)
+		noteDropped(n.rows.store, notesFile, len(list)-maxNotes)
 		list = list[:maxNotes]
 	}
 	want := make([]row, 0, len(list))

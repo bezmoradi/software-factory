@@ -171,7 +171,7 @@ func (e *Expected) All() map[string]Expect {
 
 var (
 	errNoExpectations   = errors.New("this engine keeps no sign-in expectations")
-	errManyExpectations = errors.New("signin.json holds as many session containers' sign-ins as the engine records")
+	errManyExpectations = errors.New("the record of expected sign-ins holds as many session containers' sign-ins as the engine records")
 )
 
 func (e *Expected) Lookup(key string) (Expect, bool) {

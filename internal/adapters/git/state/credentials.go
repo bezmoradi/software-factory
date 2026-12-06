@@ -9,8 +9,6 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/session"
 )
 
-const credentialsFile = "access-secrets.json"
-
 type Credentials struct {
 	rows ordered
 	mu   *sync.Mutex

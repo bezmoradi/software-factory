@@ -89,7 +89,7 @@ type removedSpansRowJSON struct {
 	removedSpansJSON
 }
 
-var errDecisions = errors.New("decisionlog.json isn't a record of decision log edits this engine reads")
+var errDecisions = errors.New("the record of decision log edits isn't one this engine reads")
 
 func decisionGroup(sort string) string {
 	if strings.HasPrefix(sort, projectRow) || strings.HasPrefix(sort, removedRow) {
@@ -379,8 +379,8 @@ func (s DecisionLog) Save(st session.DecisionState) (int, error) {
 	if err := s.write(f); err != nil {
 		return 0, err
 	}
-	noteDropped(s.dir, decisionLogFile, skipped+trimmed)
+	noteDropped(s.rows.store, decisionLogFile, skipped+trimmed)
 	return trimmed, nil
 }
 
-func (s DecisionLog) Dropped(n int) { noteDropped(s.dir, decisionLogFile, n) }
+func (s DecisionLog) Dropped(n int) { noteDropped(s.rows.store, decisionLogFile, n) }

@@ -355,7 +355,7 @@ func (a Action) argv(values map[string]string) []string {
 }
 
 func actionsUnread() error {
-	return conflict("actions", "The engine couldn't read actions.json, so it saves, deletes and runs no action. Move the file out of the engine's state folder and restart the engine.")
+	return conflict("actions", "The engine couldn't read its record of saved actions, so it saves, deletes and runs no action. Fix or delete the record with the engine's store command and restart the engine.")
 }
 
 func (g *Grants) actionByID(id string) (Action, bool) {

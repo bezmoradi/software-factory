@@ -2,6 +2,7 @@ package state
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,27 +20,11 @@ import (
 
 const (
 	backupFolder = "backup"
-	stampFile    = "engine-version.json"
+	copiedFile   = "engine.db"
 	keptCopies   = 3
-	earlierCopy  = "earlier"
-	DevVersioned = savedPromptsFile
 )
 
-var (
-	devVersions = map[string]int{}
-
-	stampsMu sync.Mutex
-	earlier  = map[string]string{}
-	copyMu   sync.Mutex
-)
-
-func DevStoreVersion(v int) error {
-	if v != 2 {
-		return errors.New("the development store version must be 2")
-	}
-	devVersions[DevVersioned] = v
-	return nil
-}
+var stampsMu sync.Mutex
 
 type stampJSON struct {
 	Version int    `json:"version"`
@@ -47,9 +33,15 @@ type stampJSON struct {
 
 var stampKey = storage.Key{Part: "meta", Sort: "engine-version"}
 
-func StampEngine(b Base, version string) (string, error) {
+type copier interface {
+	Backup(ctx context.Context, path string) error
+}
+
+var errNoCopy = errors.New("the engine's database can't be copied")
+
+func StampEngine(b Base, version string) (string, bool, error) {
 	if !ownDir(b.Dir) {
-		return "", errDir
+		return "", false, errDir
 	}
 	stampsMu.Lock()
 	defer stampsMu.Unlock()
@@ -57,7 +49,7 @@ func StampEngine(b Base, version string) (string, error) {
 	before := ""
 	data, found, err := d.load()
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if found {
 		var s stampJSON
@@ -65,66 +57,31 @@ func StampEngine(b Base, version string) (string, error) {
 			before = s.Engine
 		}
 	}
-	earlier[b.Dir] = before
 	if !versionText.MatchString(version) {
-		return before, errors.New("the engine version isn't one a backup folder can be named after")
+		return before, false, errors.New("the engine version isn't one a backup folder can be named after")
 	}
-	return before, d.save(stampJSON{Version: 1, Engine: version})
+	failed := before != "" && before != version && copyDatabase(b, before) != nil
+	return before, failed, d.save(stampJSON{Version: 1, Engine: version})
 }
 
-func copyFolder(dir string) string {
-	stampsMu.Lock()
-	defer stampsMu.Unlock()
-	if v := earlier[dir]; v != "" {
-		return v
+func copyDatabase(b Base, before string) error {
+	c, ok := b.records.(copier)
+	if !ok || strings.HasPrefix(before, ".") {
+		return errNoCopy
 	}
-	return earlierCopy
-}
-
-func keepOlder(dir, name string) error {
-	row, ok := rowOf(name)
-	if !ok || row.version == 0 {
-		return nil
-	}
-	data, err := read(dir, name)
-	if err != nil {
-		return nil
-	}
-	have, versioned := formatOf(data)
-	if data != nil && versioned && have > row.version {
-		return fmt.Errorf("%s holds format %d, newer than the %d this engine writes, so this engine leaves it as it is", name, have, row.version)
-	}
-	if data == nil || !versioned || have >= row.version {
-		return nil
-	}
-	if err := copyOld(dir, name, data); err != nil {
-		return fmt.Errorf("%s holds format %d and this engine writes %d, but its copy for a rollback couldn't be made, so it wasn't changed: %w", name, have, row.version, err)
-	}
-	return nil
-}
-
-func ownFolder(dir string) error {
-	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-		return err
-	}
-	if !ownDir(dir) {
-		return errDir
-	}
-	return nil
-}
-
-func copyOld(dir, name string, data []byte) error {
-	copyMu.Lock()
-	defer copyMu.Unlock()
-	root := filepath.Join(dir, backupFolder)
+	root := filepath.Join(b.Dir, backupFolder)
 	if err := ownFolder(root); err != nil {
 		return err
 	}
-	folder := filepath.Join(root, copyFolder(dir))
+	folder := filepath.Join(root, before)
 	if err := ownFolder(folder); err != nil {
 		return err
 	}
-	if err := writeFile(folder, name, data); err != nil {
+	path := filepath.Join(folder, copiedFile)
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("the earlier copy in %s/%s can't be replaced", backupFolder, before)
+	}
+	if err := c.Backup(context.Background(), path); err != nil {
 		return err
 	}
 	now := time.Now()
@@ -162,7 +119,7 @@ func pruneCopies(root string) error {
 }
 
 func (a Archive) Copies() ([]session.BackupCopy, error) {
-	root := filepath.Join(a.Dir, backupFolder)
+	root := filepath.Join(a.Base.Dir, backupFolder)
 	entries, err := os.ReadDir(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return []session.BackupCopy{}, nil

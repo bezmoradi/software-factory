@@ -10,8 +10,6 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
-const updateFile = "update.json"
-
 var updateKey = storage.Key{Part: "settings", Sort: "update"}
 
 type UpdatePrefs struct {

@@ -11,8 +11,6 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
-const homeSettingsFile = "agent-settings.json"
-
 type HomeSettings struct {
 	rows rows
 	mu   *sync.Mutex

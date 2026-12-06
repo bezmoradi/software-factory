@@ -10,8 +10,6 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/session"
 )
 
-const waitingFile = "waiting.json"
-
 type Waiting struct {
 	rows rows
 	mu   *sync.Mutex
@@ -34,7 +32,7 @@ type waitRowJSON struct {
 	waitJSON
 }
 
-var errWaiting = errors.New("waiting.json isn't a record of waiting pushes this engine reads")
+var errWaiting = errors.New("the record of waiting pushes isn't one this engine reads")
 
 func waitSort(sid, commit string) string { return keyFor("", sid+"#"+commit) }
 

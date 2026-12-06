@@ -58,7 +58,7 @@ type promptRowJSON struct {
 	savedPromptJSON
 }
 
-var errPrompts = errors.New("savedprompts.json isn't a record of saved prompts this engine reads")
+var errPrompts = errors.New("the record of saved prompts isn't one this engine reads")
 
 func promptSort(repo, id string) string { return keyFor(projectRow+repo+"#", id) }
 
@@ -228,7 +228,7 @@ func (s SavedPrompts) Save(st session.SavedPromptState) (int, error) {
 	if err := s.write(f); err != nil {
 		return 0, err
 	}
-	noteDropped(s.dir, savedPromptsFile, dropped)
+	noteDropped(s.rows.store, savedPromptsFile, dropped)
 	return dropped, nil
 }
 

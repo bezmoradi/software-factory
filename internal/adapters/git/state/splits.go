@@ -19,13 +19,12 @@ const (
 var splitCardID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 type Splits struct {
-	dir  string
 	rows ordered
 	mu   *sync.Mutex
 }
 
 func NewSplits(b Base) Splits {
-	return Splits{dir: b.Dir, rows: ordered{rows{store: b.records, part: "splits"}}, mu: &sync.Mutex{}}
+	return Splits{rows: ordered{rows{store: b.records, part: "splits"}}, mu: &sync.Mutex{}}
 }
 
 var _ session.SplitStore = Splits{}
@@ -132,8 +131,8 @@ func (s Splits) Save(cards []session.SplitCard) error {
 	if err := s.rows.saveEach(want); err != nil {
 		return err
 	}
-	noteDropped(s.dir, splitsFile, len(cards)-len(kept))
+	noteDropped(s.rows.store, splitsFile, len(cards)-len(kept))
 	return nil
 }
 
-func (s Splits) Dropped(n int) { noteDropped(s.dir, splitsFile, n) }
+func (s Splits) Dropped(n int) { noteDropped(s.rows.store, splitsFile, n) }

@@ -9,10 +9,11 @@ import (
 	"time"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
+	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
 const (
-	dropsFile    = "drops.json"
+	dropsPart    = "drops"
 	maxDropRows  = 64
 	maxDropStore = 64
 )
@@ -41,7 +42,7 @@ type Drops struct {
 	rows rows
 }
 
-func NewDrops(b Base) Drops { return Drops{rows: rows{store: b.records, part: "drops"}} }
+func NewDrops(b Base) Drops { return Drops{rows: rows{store: b.records, part: dropsPart}} }
 
 type dropJSON struct {
 	Version int       `json:"version"`
@@ -92,17 +93,13 @@ func (a Archive) Drops() ([]session.DroppedRecords, error) {
 	return NewDrops(a.Base).Load()
 }
 
-func noteDropped(dir, store string, n int) {
-	if n <= 0 {
-		return
-	}
-	b, ok := baseIn(dir)
-	if !ok {
+func noteDropped(records storage.Store, store string, n int) {
+	if n <= 0 || records == nil {
 		return
 	}
 	dropsMu.Lock()
 	defer dropsMu.Unlock()
-	d := NewDrops(b)
+	d := Drops{rows: rows{store: records, part: dropsPart}}
 	list, err := d.load()
 	if err != nil {
 		return

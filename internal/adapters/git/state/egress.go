@@ -10,8 +10,6 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
-const egressFile = "egress.json"
-
 var egressKey = storage.Key{Part: "settings", Sort: "egress"}
 
 type Egress struct {

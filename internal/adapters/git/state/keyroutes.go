@@ -9,8 +9,6 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/session"
 )
 
-const keyRoutesFile = "keyroutes.json"
-
 type KeyRoutes struct {
 	dir  string
 	rows rows

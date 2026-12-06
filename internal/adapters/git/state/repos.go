@@ -7,9 +7,10 @@ import (
 	"time"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
+	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
-const reposFile = "repos.json"
+const reposPart = "repos"
 
 type Repos struct {
 	dir  string
@@ -18,7 +19,7 @@ type Repos struct {
 }
 
 func NewRepos(b Base) Repos {
-	return Repos{dir: b.Dir, rows: ordered{rows{store: b.records, part: "repos"}}, mu: &sync.Mutex{}}
+	return Repos{dir: b.Dir, rows: ordered{rows{store: b.records, part: reposPart}}, mu: &sync.Mutex{}}
 }
 
 var _ session.Records = Repos{}
@@ -38,7 +39,7 @@ type repoRowJSON struct {
 	repoJSON
 }
 
-var errRepos = errors.New("repos.json isn't a repository record this engine reads")
+var errRepos = errors.New("the record of projects isn't one this engine reads")
 
 func (s Repos) lock() func() {
 	if s.mu == nil {
@@ -79,10 +80,6 @@ func (s Repos) Save(list []session.Record) error {
 	return s.rows.saveEach(want)
 }
 
-func reposIn(dir string) ([]session.Record, error) {
-	b, ok := baseIn(dir)
-	if !ok {
-		return nil, errDir
-	}
-	return NewRepos(b).Load()
+func reposIn(records storage.Store) ([]session.Record, error) {
+	return Repos{rows: ordered{rows{store: records, part: reposPart}}}.Load()
 }

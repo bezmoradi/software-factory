@@ -9,8 +9,6 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
-const identityFile = "identity.json"
-
 var identityKey = storage.Key{Part: "settings", Sort: "identity"}
 
 type Identity struct {

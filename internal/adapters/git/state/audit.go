@@ -114,7 +114,7 @@ func (a Audit) Append(e session.AuditEntry) error {
 	if kind == "" {
 		kind = session.AuditPush
 	}
-	value, err := json.Marshal(auditRowJSON{Version: 1, Time: e.Time.UTC(), Session: e.Session, Repository: e.Repository, ProjectURL: projectURL(a.dir, e.Repository, e.ProjectURL), Branch: e.Branch, Commit: e.Commit,
+	value, err := json.Marshal(auditRowJSON{Version: 1, Time: e.Time.UTC(), Session: e.Session, Repository: e.Repository, ProjectURL: projectURL(a.store, e.Repository, e.ProjectURL), Branch: e.Branch, Commit: e.Commit,
 		Remote: e.Remote, By: e.By, Result: e.Result, Reason: e.Reason, Missing: missing, PersonReason: e.PersonReason,
 		Kind: kind, Title: e.Title, Number: e.Number, Reviewer: e.Reviewer, Verdict: e.Verdict, Path: e.Path, Blobs: e.Blobs, Request: e.Request, Hash: e.Hash, Agent: e.Agent,
 		PluginCommit: e.PluginCommit, ClaudeCode: e.ClaudeCode, Models: e.Models, Req: e.Req, Person: personOf(a.dir, e.Person), FormerPerson: matching(e.FormerPerson, personID),
@@ -185,7 +185,7 @@ func (a Audit) next(ctx context.Context) (int64, error) {
 
 func (a Audit) sweep(ctx context.Context, newest string) {
 	dropped := 0
-	defer func() { noteDropped(a.dir, auditFile, dropped) }()
+	defer func() { noteDropped(a.store, auditFile, dropped) }()
 	for {
 		total, meta, err := a.total(ctx)
 		if err != nil || total <= 2*auditLimit() {
@@ -306,9 +306,9 @@ var (
 	startRef   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
 )
 
-func projectURL(dir, name, given string) string {
+func projectURL(records storage.Store, name, given string) string {
 	if given == "" && name != "" {
-		if recs, err := reposIn(dir); err == nil {
+		if recs, err := reposIn(records); err == nil {
 			if i := slices.IndexFunc(recs, func(r session.Record) bool { return r.Name == name }); i >= 0 {
 				given = recs[i].URL
 			}

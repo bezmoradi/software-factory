@@ -15,8 +15,6 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
-const workFile = "work.json"
-
 var (
 	teamSHA  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	repoName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
@@ -134,7 +132,7 @@ type lockRowJSON struct {
 	testLockJSON
 }
 
-var errWork = errors.New("work.json isn't a settings record this engine reads")
+var errWork = errors.New("the record of project settings isn't one this engine reads")
 
 func (s Work) lock() func() {
 	if s.mu == nil {

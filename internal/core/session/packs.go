@@ -268,7 +268,7 @@ func (p *Packs) chosen(project string) (string, StoredPack, error) {
 	}
 	st, err := p.load()
 	if err != nil {
-		return "", StoredPack{}, errors.New("the engine couldn't read its packs (packs.json), so it can't tell which pack reviews this project")
+		return "", StoredPack{}, errors.New("the engine couldn't read its packs, so it can't tell which pack reviews this project")
 	}
 	choice := choiceOf(st, r)
 	if choice == PackKnackpack || choice == PackNone {
@@ -367,7 +367,7 @@ func (p *Packs) SessionPackFor(choice string) (SessionPack, error) {
 	}
 	st, err := p.load()
 	if err != nil {
-		return SessionPack{}, errors.New("the engine couldn't read its packs (packs.json)")
+		return SessionPack{}, errors.New("the engine couldn't read its packs")
 	}
 	sp, ok := packOf(st, choice)
 	if !ok {
@@ -494,7 +494,7 @@ func (p *Packs) ListPacks(path string) (PacksView, error) {
 	}
 	st, err := p.load()
 	if err != nil {
-		return PacksView{}, conflict("state", "The engine couldn't read its packs (packs.json).")
+		return PacksView{}, conflict("state", "The engine couldn't read its packs.")
 	}
 	return p.viewFor(r, st), nil
 }
@@ -547,7 +547,7 @@ func (p *Packs) change(r Repository, fn func(*PackState) error) (PacksView, erro
 	st, err := p.cfg.Store.Load()
 	if err != nil {
 		p.mu.Unlock()
-		return PacksView{}, conflict("state", "The engine couldn't read its packs (packs.json).")
+		return PacksView{}, conflict("state", "The engine couldn't read its packs.")
 	}
 	if err := fn(&st); err != nil {
 		p.mu.Unlock()

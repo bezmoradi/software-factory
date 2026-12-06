@@ -9,8 +9,6 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/session"
 )
 
-const presetsFile = "presets.json"
-
 type Presets struct {
 	dir  string
 	rows ordered

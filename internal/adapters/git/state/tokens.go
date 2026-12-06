@@ -11,8 +11,6 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/session"
 )
 
-const tokensFile = "tokens.json"
-
 type Tokens struct {
 	rows rows
 	mu   *sync.Mutex

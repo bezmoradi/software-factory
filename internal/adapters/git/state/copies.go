@@ -24,13 +24,12 @@ var (
 )
 
 type Copies struct {
-	dir  string
 	rows ordered
 	mu   *sync.Mutex
 }
 
 func NewCopies(b Base) Copies {
-	return Copies{dir: b.Dir, rows: ordered{rows{store: b.records, part: "copies"}}, mu: &sync.Mutex{}}
+	return Copies{rows: ordered{rows{store: b.records, part: "copies"}}, mu: &sync.Mutex{}}
 }
 
 var _ session.CopyStore = Copies{}
@@ -103,7 +102,7 @@ func (s Copies) Load() ([]session.CopyRecord, error) {
 		seen[v.Card] = true
 		out = append(out, v)
 	}
-	noteDropped(s.dir, copiesFile, dropped)
+	noteDropped(s.rows.store, copiesFile, dropped)
 	return out, nil
 }
 
@@ -130,6 +129,6 @@ func (s Copies) Save(list []session.CopyRecord) error {
 	if err := s.rows.saveEach(want); err != nil {
 		return err
 	}
-	noteDropped(s.dir, copiesFile, len(list)-len(kept))
+	noteDropped(s.rows.store, copiesFile, len(list)-len(kept))
 	return nil
 }

@@ -392,7 +392,7 @@ func (d *Dispatcher) changeBoxes(change func([]BoxRecord) ([]BoxRecord, error)) 
 func (d *Dispatcher) recordBox(box, project, agent string) error {
 	return d.changeBoxes(func(list []BoxRecord) ([]BoxRecord, error) {
 		if len(list) >= MaxBoxRecords {
-			return nil, errors.New("boxes.json holds as many session containers as the engine records")
+			return nil, errors.New("the record of session containers holds as many as the engine records")
 		}
 		return append(list, BoxRecord{Box: box, Project: project, Agent: agent, Created: d.reg.now(), Pending: true}), nil
 	})
@@ -441,7 +441,7 @@ func (d *Dispatcher) recordKind(box string, kind BoxKind) error {
 			if !kind.Docker() {
 				return list, nil
 			}
-			return nil, errors.New("boxes.json doesn't record the session's container")
+			return nil, errors.New("the record of session containers doesn't hold the session's container")
 		}
 		list[i].Kind = kind
 		list[i].RanDocker = list[i].RanDocker || kind.Docker()

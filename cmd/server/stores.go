@@ -39,6 +39,10 @@ func (s stores) base(dir string) (state.Base, error) {
 	return state.NewBase(dir, s.records, s.secrets)
 }
 
+func openScratch(path string) (state.Scratch, error) {
+	return sqlite.Open(context.Background(), path, sqlite.Options{})
+}
+
 func (s stores) close() error {
 	return errors.Join(s.records.Close(), s.secrets.Close())
 }

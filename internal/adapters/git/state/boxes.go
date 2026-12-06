@@ -10,8 +10,6 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/session"
 )
 
-const boxesFile = "boxes.json"
-
 type Boxes struct {
 	rows rows
 	mu   *sync.Mutex

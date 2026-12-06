@@ -38,16 +38,6 @@ type stateStart struct {
 
 func startState(cfg PageConfig, getenv func(string) string, logger shared.Logger) (stateStart, error) {
 	var out stateStart
-	if v := getenv("SF_DEV_STATE_VERSION"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil {
-			return out, fmt.Errorf("SF_DEV_STATE_VERSION must be 2, got %q", v)
-		}
-		if err := state.DevStoreVersion(n); err != nil {
-			return out, err
-		}
-		logger.Warn("development store version switched on; that store is written in a format older engines don't read", "variable", "SF_DEV_STATE_VERSION", "store", state.DevVersioned)
-	}
 	if v := getenv("SF_DEV_AUDIT_ROTATE"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {
@@ -58,17 +48,20 @@ func startState(cfg PageConfig, getenv func(string) string, logger shared.Logger
 		}
 		logger.Warn("development audit rotation size switched on", "variable", "SF_DEV_AUDIT_ROTATE", "bytes", n)
 	}
-	before, err := state.StampEngine(cfg.records, Version)
+	before, copyFailed, err := state.StampEngine(cfg.records, Version)
 	if err != nil {
 		return out, fmt.Errorf("state folder: %w", err)
 	}
 	if before != "" && before != Version {
 		logger.Info("engine version changed", "before", before, "now", Version)
 	}
-	if _, err := state.LocalPerson(cfg.records); err != nil {
-		logger.Warn("local person", "event", "unreadable", "why", "person-json")
+	if copyFailed {
+		logger.Warn("backup", "event", "copy-not-made", "before", before)
 	}
-	report, ok, err := state.ApplyImport(cfg.records, time.Now())
+	if _, err := state.LocalPerson(cfg.records); err != nil {
+		logger.Warn("local person", "event", "unreadable", "why", "person-record")
+	}
+	report, ok, err := state.ApplyImport(cfg.records, openScratch, time.Now())
 	if err != nil {
 		logger.Warn("backup", "event", "import-not-finished")
 	}
@@ -80,7 +73,7 @@ func startState(cfg PageConfig, getenv func(string) string, logger shared.Logger
 
 func useBackups(srv *page.Server, parts engineParts, cfg PageConfig, start stateStart, hook *restartHook, logger shared.Logger) {
 	bc := session.BackupsConfig{
-		Archive: state.Archive{Base: cfg.records, Dir: cfg.StateDir, Workspace: cfg.Workspace, Version: Version},
+		Archive: state.Archive{Base: cfg.records, Workspace: cfg.Workspace, Version: Version, Scratch: openScratch},
 		Repos:   parts.repos,
 		Audit:   state.NewAudit(cfg.records),
 		Restart: hook.restart,

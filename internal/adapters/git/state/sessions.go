@@ -88,7 +88,7 @@ type runRowJSON struct {
 	runJSON
 }
 
-var errSessions = errors.New("sessions.json isn't a sessions record this engine reads")
+var errSessions = errors.New("the record of sessions isn't one this engine reads")
 
 func (s Sessions) lock() func() {
 	if s.mu == nil {
