@@ -566,7 +566,7 @@ func httpServer(handler http.Handler, base context.Context) *http.Server {
 	}
 }
 
-func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error {
+func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) (err error) {
 	signin, err := parseSignin(os.Getenv, os.Unsetenv)
 	if err != nil {
 		return err
@@ -607,6 +607,18 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error
 			logger.Warn("state folder", "event", "close-failed", "err", err.Error())
 		}
 	}()
+	var lease *engineLease
+	if cloud {
+		if ctx, lease, err = takeLease(ctx, opened.records, logger); err != nil || lease == nil {
+			return err
+		}
+		defer lease.release()
+		defer func() {
+			if lost := lease.lostErr(); lost != nil {
+				err = lost
+			}
+		}()
+	}
 	if cfg.records, err = opened.base(cfg.StateDir); err != nil {
 		return fmt.Errorf("state folder: %w", err)
 	}
@@ -870,7 +882,9 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error
 	stopClones()
 	reviewsEnded := parts.endReviews(reviewsGrace, logger)
 	reg.DetachAll()
-	parts.waitSends(pushGrace)
+	if !lease.lost() {
+		parts.waitSends(pushGrace)
+	}
 	stopSends()
 	parts.waitSends(sendsAfter)
 	<-reviewsEnded
