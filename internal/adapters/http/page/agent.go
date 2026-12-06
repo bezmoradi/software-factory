@@ -98,6 +98,24 @@ func pushToken(r *http.Request) string {
 	return values[0]
 }
 
+func boxPass(r *http.Request) string {
+	values := r.Header.Values(session.BoxPassHeader)
+	if len(values) != 1 {
+		return ""
+	}
+	return values[0]
+}
+
+type callerBox struct{}
+
+func callerBoxOf(ctx context.Context) string {
+	box, _ := ctx.Value(callerBox{}).(string)
+	if !session.ValidBox(box) {
+		return ""
+	}
+	return box
+}
+
 func connSecret(r *http.Request) string {
 	values := r.Header.Values("X-SF-Conn")
 	if len(values) != 1 {
@@ -150,11 +168,17 @@ func (s *Server) agent(w http.ResponseWriter, r *http.Request) {
 		agentRefuse(w, http.StatusUnsupportedMediaType, "type")
 		return
 	}
-	box := ConnBox(r.Context())
-	if box == "" || s.reg.FromBox(connSecret(r), pushToken(r), box) != nil {
+	at := ConnBox(r.Context())
+	if s.cfg.AgentAddresses && at == "" {
 		s.agentReject(w, r, http.StatusUnauthorized, "box")
 		return
 	}
+	box, err := s.reg.Caller(boxPass(r), connSecret(r), pushToken(r), at)
+	if err != nil {
+		s.agentReject(w, r, http.StatusUnauthorized, "box")
+		return
+	}
+	r = r.WithContext(context.WithValue(r.Context(), callerBox{}, box))
 	card := ""
 	switch r.URL.Path {
 	case "/wait", "/wake":
@@ -339,7 +363,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		protocol = 0
 	}
 	got, err := s.reg.Register(session.Registration{
-		Box:        ConnBox(r.Context()),
+		Box:        callerBoxOf(r.Context()),
 		SID:        str(body["sid"], 80),
 		Cwd:        str(body["cwd"], session.MaxCwd+1),
 		Version:    str(body["version"], 40),
@@ -383,7 +407,7 @@ func (s *Server) busy(w http.ResponseWriter, r *http.Request) {
 func (s *Server) boxTurn(r *http.Request) (func(), bool) {
 	ctx, cancel := context.WithTimeout(r.Context(), eventsWait)
 	defer cancel()
-	return s.inflight.enter(ctx, ConnBox(r.Context()))
+	return s.inflight.enter(ctx, callerBoxOf(r.Context()))
 }
 
 func (s *Server) decodeTurn(r *http.Request) (func(), bool) {

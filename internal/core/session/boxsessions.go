@@ -55,7 +55,8 @@ type BoxStore interface {
 }
 
 type BoxRoutes interface {
-	Up(ctx context.Context, info BoxInfo) error
+	Up(ctx context.Context, info BoxInfo, pass string) error
+	Repass(ctx context.Context, box, pass string) error
 	Down(box string)
 	Host(box string) (Host, bool)
 	Info(box string) (BoxInfo, bool)
@@ -528,7 +529,13 @@ func (d *Dispatcher) upBox(ctx context.Context, box string, kind BoxKind) error 
 		return conflict("state", "The engine couldn't record whether the session's container runs Docker, so it stopped it.")
 	}
 	d.forgetSeen()
-	if err := d.cfg.Routes.Up(ctx, info); err != nil {
+	pass, err := d.reg.IssueBoxPass(box)
+	if err != nil {
+		_ = d.cfg.Boxes.Stop(context.WithoutCancel(ctx), box)
+		shared.For(ctx, d.cfg.Logger).Warn("boxes", "event", "pass-not-made", "box", box)
+		return conflict("box", "The engine couldn't make the session's container a pass of its own, so it stopped it.")
+	}
+	if err := d.cfg.Routes.Up(ctx, info, pass); err != nil {
 		d.cfg.Routes.Down(box)
 		_ = d.cfg.Boxes.Stop(context.WithoutCancel(ctx), box)
 		shared.For(ctx, d.cfg.Logger).Warn("boxes", "event", "not-routed", "box", box)
@@ -554,7 +561,10 @@ func (d *Dispatcher) wakeAs(ctx context.Context, box string, kind BoxKind) error
 		d.forgetSeen()
 	} else if d.liveBox(box) {
 		err := d.ConfirmBox(ctx, box)
-		if err == nil || d.liveBox(box) {
+		if err == nil {
+			return d.repass(ctx, box)
+		}
+		if d.liveBox(box) {
 			return err
 		}
 	}
@@ -569,6 +579,19 @@ func (d *Dispatcher) wakeAs(ctx context.Context, box string, kind BoxKind) error
 	bctx, cancel := context.WithTimeout(ctx, boxCallFor)
 	defer cancel()
 	return d.upBox(bctx, box, kind)
+}
+
+func (d *Dispatcher) repass(ctx context.Context, box string) error {
+	pass, err := d.reg.IssueBoxPass(box)
+	if err == nil {
+		err = d.cfg.Routes.Repass(ctx, box, pass)
+	}
+	if err == nil {
+		return nil
+	}
+	shared.For(ctx, d.cfg.Logger).Warn("boxes", "event", "not-repassed", "box", box)
+	d.stopBox(ctx, box)
+	return conflict("box", "The engine couldn't give the session's container its new pass, so it stopped the container. Wake the session again.")
 }
 
 func (d *Dispatcher) stopBox(ctx context.Context, box string) bool {

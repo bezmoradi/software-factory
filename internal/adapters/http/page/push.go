@@ -108,7 +108,7 @@ func (s *Server) check(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_, scanned := shared.Begin(r.Context(), shared.OpGateScan, "tool")
-	places := session.CheckPlaces(session.BoxFolder(s.cfg.Workspace, ConnBox(r.Context())), top, paths)
+	places := session.CheckPlaces(session.BoxFolder(s.cfg.Workspace, callerBoxOf(r.Context())), top, paths)
 	advice := gate.Check(tool, input, top, paths, false)
 	for _, pl := range places[1:] {
 		if advice.Protected == "" {

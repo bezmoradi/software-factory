@@ -113,15 +113,18 @@ docker compose -f compose.yaml -f compose.dev.yaml exec -T gitserver sf-gitserve
 
 Go on once `sf /api/team '{"path":"/workspace/base/demo","op":"read"}'` answers an `approved` with `"same":true` and lists `quick` under `setup.types`. A review takes a few seconds, 45 with a `SLOW-REVIEW` file; before the step after `review`, wait until `logs engine 'msg=review event=finished'` shows `role=bug-hunter` and `role=simplicity` for it. A page push answers 202 and decides in the background: its outcome is a `push event=<result> by=page` line, `audit` prints its audit line (`audit <n>` the last `n`, oldest first) and `remote` what the git host holds. The page's Push waits for the reviews (`pushWaitOf` in `internal/core/session/offers.go`): while a required review of the commit has no verdict it answers `{"error":"push waits","message":"Waits for the reviews: press Review."} 409`, while one runs `"Waits for the reviews to finish."`, after a block nobody overrode `"A review blocked this commit: override it, or have the agent fix it."`, and for a commit the engine can't push at all `"The engine can't push this commit, even with your Allow: the list under Push says why."`, and holds, pushes and audits nothing. A check that needs a push decided before the reviews, or a refusal's audit line, uses `apush`: the agent's push is decided at once, held while reviews are missing, which it then starts, and pushed by itself if they pass (`push event=pushed by="agent, after reviews"`). One page key works at a time: `restart` takes a new one, and so does a browser that opens the page, such as the one software-factory-client's `.claude/rules/performance-budgets.md` drives, so run `key` after each; with a stale key `start` prints an empty line and every later `ctr` names no container.
 
-**The agent listener names the sender and refuses what isn't its own.** Each request goes from one session's container to `engine-agents:8081`; the engine takes the container from the connection's address, never from the request.
+**The agent listener names the sender and refuses what isn't its own.** Each request goes from one session's container to `engine-agents:8081`; the engine takes the container from the connection's address and requires that container's pass in `X-SF-Box-Pass`, which the engine makes at each start and wake of the container and gives only to its agent-host, never from anything else in the request. The first four go through each container's own relay, its plugin socket, as the plugin and the fake agent do, so agent-host adds its pass; the last three go to the listener directly.
 
 ```bash
 start a; start b
-docker exec "$(ctr b)" curl -sS --noproxy '*' -w ' %{http_code}\n' -X POST -H 'Content-Type: application/json' http://engine-agents:8081/register -d "{\"sid\":\"$(sid a)\",\"cwd\":\"/tmp\",\"version\":\"1.0.0\",\"epoch\":\"0123456789abcdef\"}"
-docker exec "$(ctr a)" curl -sS --noproxy '*' -X POST -H 'Content-Type: application/json' http://engine-agents:8081/register -d '{"sid":"00000000-0000-4000-8000-000000000001","cwd":"/tmp","version":"1.0.0","epoch":"0123456789abcdef"}' | sed -E 's/.*"secret":"([^"]+)".*/\1/' > /tmp/sf-conn
-docker exec "$(ctr b)" curl -sS --noproxy '*' -w ' %{http_code}\n' -H "X-SF-Conn: $(cat /tmp/sf-conn)" http://engine-agents:8081/poll
-docker exec "$(ctr a)" curl -sS --noproxy '*' -w ' %{http_code}\n' -X POST -H 'Content-Type: application/json' -H "X-SF-Conn: $(printf 'A%.0s' $(seq 43))" http://engine-agents:8081/events -d '{"events":[]}'
+relay() { c=$1; shift; docker exec "$(ctr $c)" curl -sS --unix-socket /run/sf/plugin.sock -w ' %{http_code}\n' "$@"; }
+relay b -X POST -H 'Content-Type: application/json' http://engine/register -d "{\"sid\":\"$(sid a)\",\"cwd\":\"/tmp\",\"version\":\"1.0.0\",\"epoch\":\"0123456789abcdef\"}"
+relay a -X POST -H 'Content-Type: application/json' http://engine/register -d '{"sid":"00000000-0000-4000-8000-000000000001","cwd":"/tmp","version":"1.0.0","epoch":"0123456789abcdef"}' | sed -E 's/.*"secret":"([^"]+)".*/\1/' > /tmp/sf-conn
+relay b -H "X-SF-Conn: $(cat /tmp/sf-conn)" http://engine/poll
+relay a -X POST -H 'Content-Type: application/json' -H "X-SF-Conn: $(printf 'A%.0s' $(seq 43))" http://engine/events -d '{"events":[]}'
 docker exec "$(ctr a)" curl -sS --noproxy '*' -w ' %{http_code}\n' -H 'Origin: http://example.org' http://engine-agents:8081/poll
+docker exec "$(ctr a)" curl -sS --noproxy '*' -w ' %{http_code}\n' http://engine-agents:8081/ssh-keys
+docker exec "$(ctr a)" curl -sS --noproxy '*' -w ' %{http_code}\n' -H "X-SF-Box-Pass: $(printf 'A%.0s' $(seq 43))" http://engine-agents:8081/ssh-keys
 logs engine 'msg="request refused" side=agent'; box a; box b
 ```
 
@@ -129,9 +132,10 @@ logs engine 'msg="request refused" side=agent'; box a; box b
 - The secret of a connection `a` registered for a session the engine didn't start, sent from `b`: `{"error":"box"} 401`, `route=/poll why=box box=<b's box>`.
 - A made-up secret: `{"error":"connection"} 401` before the body is read, `route=/events why=connection box=<a's box>`.
 - Browser headers: `{"error":"browser"} 403`, `why=browser`.
+- From `a`'s container straight to the listener, with no pass and with a made-up one: `{"error":"box"} 401` each, `route=/ssh-keys why=box box=<a's box>`. A pass sent through a relay is replaced by that container's own, so `b` can't send `a`'s; `a`'s pass from `b`'s address, a pass the engine replaced at a wake, and one it dropped at a stop are refused the same way, which `Registry.Caller` and `IssueBoxPass` in `internal/core/session/boxpass.go` and `DropBox` in `registry.go` show, since no pass is visible outside its agent-host.
 - Each line ends with `req=<16 hex digits>`, the id of the `request side=agent` line logged with its status.
 
-These stay by hand: Proctor's specifications reach the listener only through a session's own container, so they can't send from another one or with browser headers. `make proctor`'s GATE-003 specifies that the development agent's check-only key answers only at `/check` and is refused with 401 `connection` on every other route that reads `X-SF-Conn` or `X-SF-Push`. Nothing outside the fake holds that key, so its refusal from another container and after its session ends are read from `Registry.FromBox`, `checkerOf` and the cleanup in `registry.go`, not checked.
+These stay by hand: Proctor's specifications reach the listener only through a session's own container, so they can't send from another one or with browser headers. `make proctor`'s GATE-003 specifies that the development agent's check-only key answers only at `/check` and is refused with 401 `connection` on every other route that reads `X-SF-Conn` or `X-SF-Push`. Nothing outside the fake holds that key, so its refusal from another container and after its session ends are read from `Registry.Caller`, `checkerOf` and the cleanup in `registry.go`, not checked.
 
 **The page's refusals carry a request id.**
 

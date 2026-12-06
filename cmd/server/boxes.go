@@ -31,10 +31,11 @@ const (
 )
 
 type boxEntry struct {
-	info  session.BoxInfo
-	place boxes.Place
-	host  agentHost
-	up    time.Time
+	info   session.BoxInfo
+	place  boxes.Place
+	host   agentHost
+	client *agenthost.Client
+	up     time.Time
 }
 
 func placeIn(info session.BoxInfo) boxes.Place {
@@ -224,7 +225,7 @@ func (b *boxRoutes) sendSubnets(ctx context.Context) error {
 	return nil
 }
 
-func (b *boxRoutes) Up(ctx context.Context, info session.BoxInfo) error {
+func (b *boxRoutes) Up(ctx context.Context, info session.BoxInfo, pass string) error {
 	if !session.ValidBox(info.Box) || info.Host == "" {
 		return errors.New("the box helper's answer names no agent-host")
 	}
@@ -255,8 +256,12 @@ func (b *boxRoutes) Up(ctx context.Context, info session.BoxInfo) error {
 		b.logger.Warn("boxes", "event", "stale-route-evicted", "box", box, "by", info.Box)
 		b.Down(box)
 	}
+	if err := client.GiveBoxPass(ctx, pass); err != nil {
+		b.logger.Warn("boxes", "event", "pass-not-given", "box", info.Box)
+		return errors.New("its agent-host didn't take the pass the engine made for it: " + err.Error())
+	}
 	b.mu.Lock()
-	b.hosts[info.Box] = boxEntry{info: info, place: place, host: withGateway(client, b.allow), up: time.Now()}
+	b.hosts[info.Box] = boxEntry{info: info, place: place, host: withGateway(client, b.allow), client: client, up: time.Now()}
 	l := b.listener
 	b.mu.Unlock()
 	if l != nil {
@@ -265,6 +270,20 @@ func (b *boxRoutes) Up(ctx context.Context, info session.BoxInfo) error {
 	if err := b.sendSubnets(ctx); err != nil {
 		b.logger.Warn("boxes", "event", "egress-not-set", "box", info.Box)
 		return errors.New("egress didn't take the session container's network: " + err.Error())
+	}
+	return nil
+}
+
+func (b *boxRoutes) Repass(ctx context.Context, box, pass string) error {
+	b.mu.Lock()
+	e, ok := b.hosts[box]
+	b.mu.Unlock()
+	if !ok || e.client == nil {
+		return errors.New("the engine has no route to the session's container")
+	}
+	if err := e.client.GiveBoxPass(ctx, pass); err != nil {
+		b.logger.Warn("boxes", "event", "pass-not-given", "box", box)
+		return errors.New("its agent-host didn't take the pass the engine made for it: " + err.Error())
 	}
 	return nil
 }

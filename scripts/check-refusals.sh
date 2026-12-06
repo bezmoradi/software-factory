@@ -44,7 +44,7 @@ FNR == 1 { fn = ""; held = ""; depth = 0 }
 }
 '
 
-core_allowed="Register Poll Report Wait Wake FromBox PushSession checking Image"
+core_allowed="Register Poll Report Wait Wake Caller fromBoxLocked PushSession checking Image"
 page_allowed="agent register agentReject agentRefuse agentError busy pushRequest check forgeRequest checksRequest commentsRequest splitRequest copyRequest workTypeRequest accessRequest actionRequest sshSign forgeSession turnCheck sessionModel image helperField helperCopy helperRemove"
 
 run() {

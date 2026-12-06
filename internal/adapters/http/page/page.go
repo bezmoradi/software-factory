@@ -33,6 +33,7 @@ const (
 )
 
 type Config struct {
+	AgentAddresses bool
 	PublicPort     int
 	ClientOrigin   string
 	Version        string
