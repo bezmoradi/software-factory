@@ -93,6 +93,7 @@ type StatusConfig struct {
 	Grants    *Grants
 	Tried     *SubnetSeen
 	Passes    *Passes
+	PassMode  bool
 	Logger    shared.Logger
 }
 
@@ -243,7 +244,7 @@ func StatusHandler(cfg StatusConfig) http.Handler {
 			http.Error(w, "the git hosts aren't host names egress reads", http.StatusBadRequest)
 			return
 		}
-		passes, pok := passesOf(q.Passes, sessions)
+		passes, pok := passesOf(q.Passes, sessions, cfg.PassMode)
 		if q.Passes == nil || !pok || len(passes) > 0 && cfg.Passes == nil {
 			http.Error(w, "the session passes aren't ones egress reads", http.StatusBadRequest)
 			return
