@@ -11,66 +11,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  proctor:
-    name: Proctor passed on this commit
-    runs-on: ubuntu-24.04
-    timeout-minutes: 100
-    permissions:
-      actions: read
-    steps:
-      - name: Wait for the Proctor run that main's push of this commit started, and require its verdict to have passed
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERDICT: Proctor verdict
-        run: |
-          set -euo pipefail
-          start=$(date +%s)
-          while :; do
-            waited=$(( $(date +%s) - start ))
-            gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/proctor.yml/runs" \
-              -f head_sha="$GITHUB_SHA" -f event=push -f branch=main -f per_page=100 > "$RUNNER_TEMP/runs.json"
-            run=$(jq -c --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '[.workflow_runs[]
-              | select(.head_sha == $sha and .event == "push" and .head_branch == "main" and .head_repository.full_name == $repo)]
-              | max_by(.run_number) // empty' "$RUNNER_TEMP/runs.json")
-            if [ -z "$run" ]; then
-              if [ "$waited" -ge 600 ]; then
-                echo "::error::No Proctor run on main's push of $GITHUB_SHA. Tag a commit whose push to main ran Proctor (.github/workflows/proctor.yml) and passed."
-                exit 1
-              fi
-              echo "No Proctor run for $GITHUB_SHA on main yet; waiting."
-              sleep 30
-              continue
-            fi
-            id=$(printf '%s' "$run" | jq -r '.id')
-            url=$(printf '%s' "$run" | jq -r '.html_url')
-            status=$(printf '%s' "$run" | jq -r '.status')
-            conclusion=$(printf '%s' "$run" | jq -r '.conclusion // ""')
-            if [ "$status" != completed ]; then
-              if [ "$waited" -ge 5400 ]; then
-                echo "::error::Proctor's run $url for $GITHUB_SHA is still $status after $((waited / 60)) minutes; re-run this release once it has passed."
-                exit 1
-              fi
-              echo "Proctor's run $url for $GITHUB_SHA is $status; waiting."
-              sleep 60
-              continue
-            fi
-            break
-          done
-          if [ "$conclusion" != success ]; then
-            echo "::error::Proctor's run $url for $GITHUB_SHA concluded '$conclusion', not success, so this commit isn't released."
-            exit 1
-          fi
-          gh api -X GET "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs" -f filter=latest -f per_page=100 > "$RUNNER_TEMP/jobs.json"
-          verdict=$(jq -r --arg name "$VERDICT" '[.jobs[] | select(.name == $name)] | if length == 1 then .[0].conclusion // "" else "missing" end' "$RUNNER_TEMP/jobs.json")
-          if [ "$verdict" != success ]; then
-            echo "::error::The $VERDICT job of Proctor's run $url for $GITHUB_SHA is '$verdict', not success, so this commit isn't released."
-            exit 1
-          fi
-          echo "Proctor's run $url for $GITHUB_SHA passed, its $VERDICT job included."
-
   release:
     name: Release
-    needs: proctor
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: release

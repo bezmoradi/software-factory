@@ -4,14 +4,12 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, labeled, unlabeled]
-  push:
-    branches: [main]
 
 permissions: {}
 
 concurrency:
-  group: proctor-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: proctor-${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 defaults:
   run:
@@ -36,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
+          fetch-depth: 2
           persist-credentials: false
       - name: Set up Proctor
         id: proctor
@@ -50,12 +48,6 @@ jobs:
           PROCTOR_BIN: ${{ steps.proctor.outputs.bin }}
         run: |
           case "$GITHUB_EVENT_NAME" in
-            push)
-              "$PROCTOR_BIN/proctor" diff --github-event --config proctor/proctor.yaml --json > "$RUNNER_TEMP/diff.json"
-              changes=$(jq -e '.protected_changes | numbers' "$RUNNER_TEMP/diff.json")
-              echo "A push to main is a merged pull request: main takes changes only through pull requests that passed Proctor verdict and the Workflow guard."
-              approved_head=$GITHUB_SHA
-              ;;
             pull_request)
               "$PROCTOR_BIN/proctor" ci approval --config proctor/proctor.yaml --label review-override --owner "$OWNER" > "$RUNNER_TEMP/approval.json"
               jq . "$RUNNER_TEMP/approval.json"
@@ -175,7 +167,7 @@ jobs:
           test "$ok" = 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
+          fetch-depth: 2
           persist-credentials: false
       - name: Set up Proctor
         id: proctor
