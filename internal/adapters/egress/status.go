@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	Version          = "2"
+	Version          = "3"
 	ControlKeyHeader = "X-SF-Control-Key"
 	maxControlBody   = 64 << 10
 	maxKeyFile       = 256
@@ -37,6 +37,7 @@ type status struct {
 	Deny    []string            `json:"deny"`
 	Sides   map[string]sideJSON `json:"sides"`
 	Grants  map[string]sideJSON `json:"grants"`
+	Passes  map[string]string   `json:"passes"`
 }
 
 type setJSON struct {
@@ -60,6 +61,7 @@ type boxesJSON struct {
 	Grants    map[string]sideJSON `json:"grants,omitempty"`
 	Stack     []string            `json:"stack,omitempty"`
 	Git       []string            `json:"git,omitempty"`
+	Passes    []passJSON          `json:"passes,omitempty"`
 }
 
 type refusalsJSON struct {
@@ -90,6 +92,7 @@ type StatusConfig struct {
 	Reviewers *Subnets
 	Grants    *Grants
 	Tried     *SubnetSeen
+	Passes    *Passes
 	Logger    shared.Logger
 }
 
@@ -141,7 +144,7 @@ func gitNamesOf(raw []string) ([]string, bool) {
 func StatusHandler(cfg StatusConfig) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, statusOf(cfg.Live.snapshot(), cfg.Grants))
+		writeJSON(w, statusOf(cfg.Live.snapshot(), cfg.Grants, cfg.Passes))
 	})
 	mux.HandleFunc("GET /refusals/{marker}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -201,7 +204,7 @@ func StatusHandler(cfg StatusConfig) http.Handler {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		writeJSON(w, statusOf(cfg.Live.snapshot(), cfg.Grants))
+		writeJSON(w, statusOf(cfg.Live.snapshot(), cfg.Grants, cfg.Passes))
 	})
 	mux.HandleFunc("PUT /boxes", func(w http.ResponseWriter, r *http.Request) {
 		if !keyed(w, r, cfg.KeyFile) {
@@ -238,6 +241,11 @@ func StatusHandler(cfg StatusConfig) http.Handler {
 		git, gok := gitNamesOf(q.Git)
 		if !gok {
 			http.Error(w, "the git hosts aren't host names egress reads", http.StatusBadRequest)
+			return
+		}
+		passes, pok := passesOf(q.Passes, sessions)
+		if q.Passes == nil || !pok || len(passes) > 0 && cfg.Passes == nil {
+			http.Error(w, "the session passes aren't ones egress reads", http.StatusBadRequest)
 			return
 		}
 		for _, p := range actions {
@@ -296,6 +304,9 @@ func StatusHandler(cfg StatusConfig) http.Handler {
 			cfg.Grants.SetStack(stack)
 			cfg.Grants.SetGitHosts(git)
 			cfg.Grants.ReplaceAlone(granted, actions)
+		}
+		if cfg.Passes != nil {
+			cfg.Passes.Replace(passes)
 		}
 		cfg.Tried.Keep(boxes)
 		writeJSON(w, boxesJSON{Version: Version, Subnets: q.Subnets, Reviewers: q.Reviewers, Actions: q.Actions})
@@ -362,8 +373,8 @@ func controlRoute(path string) string {
 	return "other"
 }
 
-func statusOf(s snapshot, g *Grants) status {
-	out := status{Version: Version, Boot: s.boot, Set: s.set, Deny: s.deny, Sides: map[string]sideJSON{}, Grants: g.snapshot()}
+func statusOf(s snapshot, g *Grants, passes *Passes) status {
+	out := status{Version: Version, Boot: s.boot, Set: s.set, Deny: s.deny, Sides: map[string]sideJSON{}, Grants: g.snapshot(), Passes: passes.fingerprints()}
 	if out.Deny == nil {
 		out.Deny = []string{}
 	}

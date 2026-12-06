@@ -209,13 +209,18 @@ func (b *boxRoutes) sendSubnets(ctx context.Context) error {
 	b.mu.Lock()
 	subnets, reviews := b.subnetsLocked(), b.reviewSubnetsLocked()
 	acts, lists := b.actionSubnetsLocked()
+	placed := make(map[string]netip.Prefix, len(b.hosts))
+	for box, e := range b.hosts {
+		placed[box] = e.place.Subnet
+	}
 	b.mu.Unlock()
+	passes := b.passEntries(placed)
 	grants := b.grantLists()
 	sent := maps.Clone(grants)
 	maps.Copy(grants, lists)
 	sctx, cancel := context.WithTimeout(ctx, subnetsFor)
 	defer cancel()
-	if err := b.control.SetBoxes(sctx, subnets, reviews, acts, grants, b.ownNetworks(), b.gitNames()); err != nil {
+	if err := b.control.SetBoxes(sctx, subnets, reviews, acts, grants, b.ownNetworks(), b.gitNames(), passes); err != nil {
 		return err
 	}
 	grants = sent
@@ -223,6 +228,21 @@ func (b *boxRoutes) sendSubnets(ctx context.Context) error {
 	b.sent = grants
 	b.mu.Unlock()
 	return nil
+}
+
+func (b *boxRoutes) passEntries(placed map[string]netip.Prefix) []docker.BoxPassEntry {
+	if b.reg == nil {
+		return nil
+	}
+	digests := b.reg.BoxPassDigests()
+	out := make([]docker.BoxPassEntry, 0, len(placed))
+	for box, subnet := range placed {
+		if d, ok := digests[box]; ok {
+			out = append(out, docker.BoxPassEntry{Box: box, Subnet: subnet, Digest: d})
+		}
+	}
+	slices.SortFunc(out, func(x, y docker.BoxPassEntry) int { return strings.Compare(x.Box, y.Box) })
+	return out
 }
 
 func (b *boxRoutes) Up(ctx context.Context, info session.BoxInfo, pass string) error {
@@ -284,6 +304,10 @@ func (b *boxRoutes) Repass(ctx context.Context, box, pass string) error {
 	if err := e.client.GiveBoxPass(ctx, pass); err != nil {
 		b.logger.Warn("boxes", "event", "pass-not-given", "box", box)
 		return errors.New("its agent-host didn't take the pass the engine made for it: " + err.Error())
+	}
+	if err := b.sendSubnets(ctx); err != nil {
+		b.logger.Warn("boxes", "event", "egress-not-set", "box", box)
+		return errors.New("egress didn't take the session container's new pass: " + err.Error())
 	}
 	return nil
 }

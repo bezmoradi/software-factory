@@ -3,6 +3,7 @@ package session
 import (
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 )
 
@@ -52,4 +53,14 @@ func (r *Registry) Caller(pass, given, push, at string) (string, error) {
 		return "", err
 	}
 	return box, nil
+}
+
+func (r *Registry) BoxPassDigests() map[string]string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make(map[string]string, len(r.boxPasses))
+	for box, sum := range r.boxPasses {
+		out[box] = hex.EncodeToString(sum[:])
+	}
+	return out
 }

@@ -49,6 +49,7 @@ type Proxy struct {
 	logs     *logGate
 	grants   *Grants
 	tried    *SubnetSeen
+	passes   *Passes
 }
 
 type tunnel struct {
@@ -78,6 +79,11 @@ func New(policy Source, limits Limits, resolver Resolver, dialer Dialer, logger 
 
 func (p *Proxy) WithGrants(g *Grants, tried *SubnetSeen) *Proxy {
 	p.grants, p.tried = g, tried
+	return p
+}
+
+func (p *Proxy) WithPasses(passes *Passes) *Proxy {
+	p.passes = passes
 	return p
 }
 
@@ -183,6 +189,13 @@ func (p *Proxy) handle(ctx context.Context, conn net.Conn) {
 	mark := markOf(req)
 	tag := p.marks.requestTag(req, mark)
 	marks := p.marks.from(subnetOf(conn))
+	if given := req.Header.Values(ProxyAuthHeader); p.passes != nil && len(given) > 0 && !p.passes.admits(subnetOf(conn), given) {
+		decide(ReasonSessionPass)
+		requested, _, _ := net.SplitHostPort(req.RequestURI)
+		marks.note(mark, requestedTarget(req.RequestURI), "", ReasonSessionPass)
+		p.refuse(conn, http.StatusProxyAuthRequired, ReasonSessionPass, logged(requested), tag...)
+		return
+	}
 	if req.Method != http.MethodConnect {
 		marks.note(mark, requestedTarget(req.RequestURI), "", ReasonMethod)
 		if req.URL != nil {
