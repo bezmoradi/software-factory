@@ -17,6 +17,7 @@ paths:
   - "internal/core/session/egress.go"
   - "internal/core/workflow/catalog.go"
   - "cmd/server/updates.go"
+  - "cmd/server/storecmd.go"
   - "scripts/install.sh"
   - "scripts/release-*.sh"
   - "internal/core/session/helpers.go"
@@ -53,6 +54,8 @@ docker network inspect software-factory-action-<run>         # internal, no IPv6
 docker compose exec -T engine curl -sSk --noproxy '*' https://egress-control:3129/status   # during the run its /28 under grants holds only the action's target
 docker compose logs helper | grep 'action container'         # each make, start, remove, sweep and kill_overdue with run, recipe hash and outcome, never the command or a secret
 ```
+
+**Reading and changing records.** The engine keeps its records in `engine.db` in its state folder ([Environment variables](environment-variables.md)), and the `store` subcommand of its own binary reads and changes them the way the engine does: `docker compose exec -T engine software-factory store list <part> [--newest N]` prints a partition's rows in key order, or the newest N in reverse, one JSON line each with `sort`, `version`, `size` and `value` (the value as stored, or as base64 under `bytes` when it isn't JSON); `get <part> <sort>` prints one value's bytes as stored; `put <part> <sort>` stores what it reads from standard input, as it is, so a damaged value can be planted; `delete <part> <sort>` removes a row. The parts so far: `settings` holds the rows `halt` (away mode), `identity` (the commit identity) and `update` (the update check's settings), `meta` holds `person` and `engine-version`, and `drops` holds one row per store whose records were dropped, keyed by its name. `--secrets` opens `secrets.db` instead, with `list` showing keys, versions and sizes only, and refuses `get`, so the command never prints a secret. It opens the database beside a running engine, which SQLite allows, and its writes take effect when the engine next reads the record; the engine keeps some records in memory from its start, so restart it (`docker compose restart engine`) after a `put` or `delete`. It refuses a state folder where the engine never ran. Anyone who can run it can already read and write the state folder.
 
 `make proctor` checks the `docker inspect` and `docker network inspect` lines for a session's container and the Compose services with Proctor's docker driver (`proctor/specs/stack.yaml`, SES-001; [Proctor's specifications](proctor.md)), and a Docker session's container, its Docker volume and the kind at each Wake (SES-008 and SES-009), except its masked and read-only paths, which the driver doesn't read, and whether its daemon starts; the `docker exec` lines, the nested daemon's behavior ([Hand checks for the gate and reviews](gate-hand-checks.md)), reviewer containers, verification containers and action containers stay by hand; STK-004 checks that no verification container is left over.
 

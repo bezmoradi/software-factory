@@ -36,7 +36,7 @@ The generated CI pipeline (`.github/workflows/ci.yml`) already runs `make arch-c
 
 ## This project's stack
 - HTTP: the standard library's `net/http` — the page server in `internal/adapters/http/page`
-- Datastore: SQLite through `modernc.org/sqlite` (pure Go, no cgo) — adapter in `internal/adapters/store/sqlite`, behind the storage port in `internal/core/storage`, which promises only what the cloud key-value store can keep too: no query across partitions, no index, no filter by value, and no order but the sort key's bytes. Not wired into the engine yet
+- Datastore: SQLite through `modernc.org/sqlite` (pure Go, no cgo) — adapter in `internal/adapters/store/sqlite`, behind the storage port in `internal/core/storage`, which promises only what the cloud key-value store can keep too: no query across partitions, no index, no filter by value, and no order but the sort key's bytes. The engine opens `engine.db` and `secrets.db` in its state folder once it holds the state folder's lock, and `internal/adapters/git/state` reads and writes records through the port; the kinds not yet moved there are still JSON files beside them
 - Logger: `slog` — adapter in `internal/adapters/loggers/slog`
 - Telemetry: OpenTelemetry — adapter in `internal/adapters/telemetry/otel`, off until an OTLP endpoint is set ([docs/telemetry.md](../../docs/telemetry.md))
 

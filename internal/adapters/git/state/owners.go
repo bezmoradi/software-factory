@@ -18,8 +18,6 @@ var ownedRecords = map[string][]ownedPart{
 	reviewerAgentsFile:  {{path: []string{"files", "[]"}}, {path: []string{"roles", "[]"}}},
 	packsFile:           {{path: []string{"packs", "[]"}}, {path: []string{"choices", "[]"}}},
 	workFile:            {{path: []string{"teams", "{}"}}, {path: []string{"projects", "{}"}}, {path: []string{"removed", "[]"}}, {path: []string{"removedTeams", "[]"}}, {path: []string{"sessions", "{}"}}},
-	identityFile:        {{}},
-	updateFile:          {{}},
 	reviewsFile:         {{path: []string{"reviews", "[]"}, only: "override"}},
 	egressFile:          {{path: []string{"added", "[]"}}, {path: []string{"gateway"}}},
 	grantsFile:          {{path: []string{"grants", "[]"}}},
@@ -28,7 +26,6 @@ var ownedRecords = map[string][]ownedPart{
 	capsFile:            {{path: []string{"projects", "{}"}}, {path: []string{"removed", "[]"}}, {path: []string{"sessions", "[]", "own"}}},
 	decisionLogFile:     {{path: []string{"projects", "[]", "entries", "[]"}}, {path: []string{"removed", "[]", "entries", "[]"}}},
 	savedPromptsFile:    {{path: []string{"projects", "[]", "prompts", "[]"}}, {path: []string{"removed", "[]", "prompts", "[]"}}},
-	haltFile:            {{}},
 	lookupsFile:         {{}},
 	keyRoutesFile:       {{path: []string{"sides", "{}"}}},
 	projectCommandsFile: {{path: []string{"projects", "[]"}}},
@@ -133,46 +130,4 @@ func loadsCleanly(name, dir string) bool {
 		return loaded(NewSessions(dir).Load) == nil
 	}
 	return checkStore(name, dir, "") == nil
-}
-
-func reownKept(dir, from, to string) {
-	for name := range ownedRecords {
-		row, ok := rowOf(name)
-		if !ok || row.place != placeKeepOwn {
-			continue
-		}
-		data, err := read(dir, name)
-		if err != nil || data == nil || !loadsCleanly(name, dir) {
-			continue
-		}
-		dec := json.NewDecoder(bytes.NewReader(data))
-		dec.UseNumber()
-		var doc any
-		if dec.Decode(&doc) != nil {
-			continue
-		}
-		if reown(doc, from, to) > 0 {
-			_ = write(dir, name, doc)
-		}
-	}
-}
-
-func reown(v any, from, to string) int {
-	n := 0
-	switch x := v.(type) {
-	case map[string]any:
-		for k, item := range x {
-			if s, ok := item.(string); ok && k == "owner" && s == from {
-				x[k] = to
-				n++
-				continue
-			}
-			n += reown(item, from, to)
-		}
-	case []any:
-		for _, item := range x {
-			n += reown(item, from, to)
-		}
-	}
-	return n
 }

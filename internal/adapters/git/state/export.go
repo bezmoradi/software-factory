@@ -87,9 +87,9 @@ var stores = map[string]storeRow{
 	actionsFile:         {class: classDropped, version: actionsVersion, label: "saved actions, which name credentials an export never holds"},
 	capsFile:            {class: classKept, version: 1, label: "caps"},
 	deniedFile:          {class: classKept, version: deniedVersion, label: "denied commits"},
-	haltFile:            {class: classKept, version: 1, place: placeKeepOwn, label: "away mode"},
-	identityFile:        {class: classKept, version: 1, place: placeKeepOwn, label: "the name and email agents commit with"},
-	personFile:          {class: classKept, version: 1, label: "the local person's id, which saved records and audit lines carry; the importing engine takes it as its own"},
+	haltFile:            {class: classOut, label: "away mode, which this engine keeps in its database, which this export doesn't hold yet"},
+	identityFile:        {class: classOut, label: "the name and email agents commit with, which this engine keeps in its database, which this export doesn't hold yet"},
+	personFile:          {class: classOut, label: "the local person's id, which this engine keeps in its database, which this export doesn't hold yet"},
 	portsFile:           {class: classKept, version: 1, label: "port ranges"},
 	modelsFile:          {class: classKept, version: 1, label: "model choices"},
 	savedPromptsFile:    {class: classKept, version: 1, label: "saved prompts"},
@@ -97,9 +97,9 @@ var stores = map[string]storeRow{
 	walkthroughsFile:    {class: classKept, version: 1, label: "manual test lists"},
 	recapSeenFile:       {class: classKept, version: 1, label: "recap marks"},
 	viewedFile:          {class: classKept, version: 1, label: "files marked viewed in the Changes view"},
-	dropsFile:           {class: classKept, version: 1, place: placeKeepOwn, label: "counts of dropped records"},
+	dropsFile:           {class: classOut, label: "counts of dropped records, which this engine keeps in its database, which this export doesn't hold yet"},
 	prefsFile:           {class: classKept, limit: maxPrefsFile, place: placeKeepOwn, label: "the page's old preferences, which software-factory-client now keeps"},
-	updateFile:          {class: classKept, version: 1, place: placeKeepOwn, label: "whether the engine checks for updates, and the release put off with Remind me later"},
+	updateFile:          {class: classOut, label: "whether the engine checks for updates, and the release put off with Remind me later, which this engine keeps in its database, which this export doesn't hold yet"},
 	ApprovedFolder:      {class: classDisplay, version: approvedVersion, label: "the engine's copies of the requirements, plans and root causes the person approved, one file per session, for display only"},
 	auditFile:           {class: classKept, limit: maxAuditFile, place: placeAudit, label: "the audit"},
 	"audit.1.jsonl":     {class: classKept, limit: maxAuditFile, place: placeAudit, label: "the audit's older part"},
@@ -107,6 +107,12 @@ var stores = map[string]storeRow{
 	credentialsFile:     {class: classOut, label: "credentials for access grants are never exported"},
 	boxesFile:           {class: classOut, label: "session containers belong to the stack that made them"},
 	"engine.sock":       {class: classOut, label: "the lock socket is runtime only"},
+	"engine.db":         {class: classOut, label: "the engine's database, whose records this export doesn't hold yet"},
+	"engine.db-wal":     {class: classOut, label: "the engine's database's log"},
+	"engine.db-shm":     {class: classOut, label: "the engine's database's shared memory"},
+	"secrets.db":        {class: classOut, label: "git host tokens and credentials are never exported"},
+	"secrets.db-wal":    {class: classOut, label: "git host tokens and credentials are never exported"},
+	"secrets.db-shm":    {class: classOut, label: "git host tokens and credentials are never exported"},
 	stampFile:           {class: classOut, label: "which engine last ran here"},
 	importReportFile:    {class: classOut, label: "this engine's own last import"},
 	KeepFolder:          {class: classOut, label: "the engine's copies of session commits are never exported"},
@@ -195,12 +201,6 @@ func checkStore(name, d, workspace string) error {
 		err = loaded(NewCaps(d).Load)
 	case deniedFile:
 		err = loaded(NewDenials(d).Load)
-	case haltFile:
-		err = loaded(NewHalt(d).Load)
-	case identityFile:
-		err = loaded(NewIdentity(d).Load)
-	case personFile:
-		_, err = loadPerson(d)
 	case portsFile:
 		err = loaded(NewPorts(d).Load)
 	case modelsFile:
@@ -217,12 +217,8 @@ func checkStore(name, d, workspace string) error {
 		err = loaded(NewDecisionLog(d).Load)
 	case lessonsFile:
 		err = loaded(NewLessons(d).Load)
-	case dropsFile:
-		err = loaded(Drops{Dir: d}.Load)
 	case prefsFile:
 		err = checkPrefs(d)
-	case updateFile:
-		err = loaded(NewUpdatePrefs(d).Load)
 	}
 	return err
 }
@@ -304,6 +300,7 @@ type manifestJSON struct {
 const holdsText = "Software Factory's engine state: projects, sessions, review records, settings and the audit, with the name and email agents commit with and the reasons the person typed. No git host token."
 
 type Archive struct {
+	Base      Base
 	Dir       string
 	Workspace string
 	Version   string

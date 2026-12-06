@@ -60,14 +60,14 @@ func startState(cfg PageConfig, getenv func(string) string, logger shared.Logger
 		}
 		logger.Warn("development audit rotation size switched on", "variable", "SF_DEV_AUDIT_ROTATE", "bytes", n)
 	}
-	before, err := state.StampEngine(cfg.StateDir, Version)
+	before, err := state.StampEngine(cfg.records, Version)
 	if err != nil {
 		return out, fmt.Errorf("state folder: %w", err)
 	}
 	if before != "" && before != Version {
 		logger.Info("engine version changed", "before", before, "now", Version)
 	}
-	if _, err := state.LocalPerson(cfg.StateDir); err != nil {
+	if _, err := state.LocalPerson(cfg.records); err != nil {
 		logger.Warn("local person", "event", "unreadable", "why", "person-json")
 	}
 	report, ok, err := state.ApplyImport(cfg.StateDir, time.Now())
@@ -89,7 +89,7 @@ func startState(cfg PageConfig, getenv func(string) string, logger shared.Logger
 
 func useBackups(srv *page.Server, parts engineParts, cfg PageConfig, start stateStart, hook *restartHook, logger shared.Logger) {
 	bc := session.BackupsConfig{
-		Archive: state.Archive{Dir: cfg.StateDir, Workspace: cfg.Workspace, Version: Version},
+		Archive: state.Archive{Base: cfg.records, Dir: cfg.StateDir, Workspace: cfg.Workspace, Version: Version},
 		Repos:   parts.repos,
 		Audit:   state.NewAudit(cfg.StateDir),
 		Restart: hook.restart,

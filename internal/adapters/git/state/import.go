@@ -751,12 +751,6 @@ func apply(dir, out string, report *session.ImportReport) error {
 		if err := os.Rename(filepath.Join(out, name), filepath.Join(dir, name)); err != nil {
 			return fmt.Errorf("%s couldn't be put in place", name)
 		}
-		if name == personFile {
-			if old, now := adoptPerson(dir); old != "" && old != now {
-				report.FormerPerson = old
-				reownKept(dir, old, now)
-			}
-		}
 	}
 	shown := filepath.Join(dir, importedFolder)
 	if err := ownFolder(shown); err != nil {

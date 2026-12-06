@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
+	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
 const (
@@ -44,28 +45,31 @@ type stampJSON struct {
 	Engine  string `json:"engine"`
 }
 
-func StampEngine(dir, version string) (string, error) {
-	if !ownDir(dir) {
+var stampKey = storage.Key{Part: "meta", Sort: "engine-version"}
+
+func StampEngine(b Base, version string) (string, error) {
+	if !ownDir(b.Dir) {
 		return "", errDir
 	}
 	stampsMu.Lock()
 	defer stampsMu.Unlock()
+	d := doc{store: b.records, key: stampKey}
 	before := ""
-	if data, err := read(dir, stampFile); err == nil && data != nil {
+	data, found, err := d.load()
+	if err != nil {
+		return "", err
+	}
+	if found {
 		var s stampJSON
 		if json.Unmarshal(data, &s) == nil && s.Version == 1 && versionText.MatchString(s.Engine) {
 			before = s.Engine
 		}
 	}
-	earlier[dir] = before
+	earlier[b.Dir] = before
 	if !versionText.MatchString(version) {
 		return before, errors.New("the engine version isn't one a backup folder can be named after")
 	}
-	data, err := encode(stampJSON{Version: 1, Engine: version})
-	if err != nil {
-		return before, err
-	}
-	return before, writeFile(dir, stampFile, data)
+	return before, d.save(stampJSON{Version: 1, Engine: version})
 }
 
 func copyFolder(dir string) string {

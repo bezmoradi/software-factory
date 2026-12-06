@@ -48,7 +48,7 @@ func releaseSource(getenv func(string) string, cfg PageConfig, dev bool, logger 
 
 func newUpdates(getenv func(string) string, cfg PageConfig, logger shared.Logger) *session.Updates {
 	dev := developmentImage(boxes.DevMarker)
-	ucfg := session.UpdatesConfig{Version: Version, Store: state.NewUpdatePrefs(cfg.StateDir), Forced: getenv("SF_NO_UPDATE_CHECK") != "", Development: dev, Logger: logger}
+	ucfg := session.UpdatesConfig{Version: Version, Store: state.NewUpdatePrefs(cfg.records), Forced: getenv("SF_NO_UPDATE_CHECK") != "", Development: dev, Logger: logger}
 	if !ucfg.Forced {
 		src, fake, err := releaseSource(getenv, cfg, dev, logger)
 		if err != nil {

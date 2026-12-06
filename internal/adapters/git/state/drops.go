@@ -41,19 +41,17 @@ func auditLimit() int64 {
 }
 
 type Drops struct {
-	Dir string
+	rows rows
 }
+
+func NewDrops(b Base) Drops { return Drops{rows: rows{store: b.records, part: "drops"}} }
 
 type dropJSON struct {
-	Store string    `json:"store"`
-	Count int       `json:"count"`
-	Since time.Time `json:"since"`
-	Last  time.Time `json:"last"`
-}
-
-type dropsJSON struct {
-	Version int        `json:"version"`
-	Drops   []dropJSON `json:"drops"`
+	Version int       `json:"version"`
+	Store   string    `json:"store"`
+	Count   int       `json:"count"`
+	Since   time.Time `json:"since"`
+	Last    time.Time `json:"last"`
 }
 
 func dropOK(d dropJSON) bool {
@@ -61,17 +59,17 @@ func dropOK(d dropJSON) bool {
 }
 
 func (d Drops) load() ([]dropJSON, error) {
-	data, err := read(d.Dir, dropsFile)
-	if err != nil || data == nil {
+	items, err := d.rows.load()
+	if err != nil {
 		return nil, err
 	}
-	var f dropsJSON
-	if err := json.Unmarshal(data, &f); err != nil || !readsVersion(dropsFile, f.Version) {
-		return nil, errors.New("drops.json isn't a record of dropped records this engine reads")
-	}
 	var out []dropJSON
-	for _, r := range f.Drops {
-		if dropOK(r) && len(out) < maxDropRows && !slices.ContainsFunc(out, func(x dropJSON) bool { return x.Store == r.Store }) {
+	for _, it := range items {
+		var r dropJSON
+		if err := json.Unmarshal(it.Value, &r); err != nil || r.Version != 1 {
+			return nil, errors.New("the record of dropped records isn't one this engine reads")
+		}
+		if dropOK(r) && r.Store == it.Key.Sort && len(out) < maxDropRows {
 			out = append(out, r)
 		}
 	}
@@ -94,16 +92,21 @@ func (d Drops) Load() ([]session.DroppedRecords, error) {
 }
 
 func (a Archive) Drops() ([]session.DroppedRecords, error) {
-	return Drops{Dir: a.Dir}.Load()
+	return NewDrops(a.Base).Load()
 }
 
 func noteDropped(dir, store string, n int) {
 	if n <= 0 {
 		return
 	}
+	b, ok := baseIn(dir)
+	if !ok {
+		return
+	}
 	dropsMu.Lock()
 	defer dropsMu.Unlock()
-	list, err := Drops{Dir: dir}.load()
+	d := NewDrops(b)
+	list, err := d.load()
 	if err != nil {
 		return
 	}
@@ -114,11 +117,19 @@ func noteDropped(dir, store string, n int) {
 		list[i].Count = min(list[i].Count+n, 1<<40)
 		list[i].Last = now
 	case len(list) < maxDropRows:
-		list = append(list, dropJSON{Store: store, Count: n, Since: now, Last: now})
+		list = append(list, dropJSON{Version: 1, Store: store, Count: n, Since: now, Last: now})
 	default:
 		return
 	}
-	_ = write(dir, dropsFile, dropsJSON{Version: writesVersion(dropsFile), Drops: list})
+	want := make([]row, 0, len(list))
+	for _, r := range list {
+		value, err := encodeValue(r)
+		if err != nil {
+			return
+		}
+		want = append(want, row{sort: r.Store, value: value})
+	}
+	_ = d.rows.save(want)
 }
 
 func countLines(path string) int {

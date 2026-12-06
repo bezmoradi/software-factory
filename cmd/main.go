@@ -32,7 +32,7 @@ func main() {
 		os.Exit(1)
 	}
 	logger := slog.New()
-	if len(os.Args) > 1 && (os.Args[1] == "mcp" || os.Args[1] == "sandbox-probe") {
+	if len(os.Args) > 1 && (os.Args[1] == "mcp" || os.Args[1] == "sandbox-probe" || os.Args[1] == "store") {
 		logger = slog.New("/dev/stderr")
 	}
 	if err := run(os.Args[1:], logger); err != nil {
@@ -49,7 +49,7 @@ func run(args []string, logger shared.Logger) error {
 		role = args[0]
 	}
 	switch role {
-	case "", "egress", "install-agents":
+	case "", "egress", "install-agents", "store":
 		configs.LoadEnv()
 	}
 	if err := server.ApplyUmask(os.Getenv); err != nil {
@@ -79,6 +79,8 @@ func run(args []string, logger shared.Logger) error {
 		return server.InstallAgents(ctx, args[1:], logger)
 	case "check-pins":
 		return server.CheckPins(ctx, args[1:], os.Stdout)
+	case "store":
+		return server.StoreCommand(ctx, args[1:], os.Stdin, os.Stdout)
 	}
 	return fmt.Errorf("unknown role %q", role)
 }

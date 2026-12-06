@@ -60,6 +60,7 @@ type PageConfig struct {
 	Sandbox      SandboxConfig
 	Install      InstallConfig
 	Review       ReviewConfig
+	records      state.Base
 }
 
 func ParsePageConfig(getenv func(string) string) (PageConfig, error) {
@@ -398,7 +399,7 @@ func starter(base, sends context.Context, cfg PageConfig, reg *session.Registry,
 		logger.Warn("development ACP agent switched on", "variable", "SF_DEV_ACP_AGENT")
 	}
 	devChecks := devCheckKeys(cfg.DevACPAgent, developmentImage(boxes.DevMarker), logger)
-	identity := session.NewIdentities(state.NewIdentity(cfg.StateDir), logger)
+	identity := session.NewIdentities(state.NewIdentity(cfg.records), logger)
 	var d *session.Dispatcher
 	catalogs := knackpackCatalog(pins, logger)
 	work, err := workflowParts(cfg, reg, repos, reviews, pins, packs, catalogs, func(sid string) (session.PushTarget, bool) { return d.PushTarget(sid) }, func(sid string) bool { return d.Doubled(sid) }, func(sid string) (session.PushTarget, bool) { return d.HeldTarget(sid) }, func(sid string) error { return d.HistoryOnly(sid) }, agentFiles, logger)
@@ -575,6 +576,18 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error
 		return fmt.Errorf("state folder lock: %w", err)
 	}
 	defer func() { _ = lock.Close() }()
+	opened, err := openStores(ctx, cfg.StateDir)
+	if err != nil {
+		return fmt.Errorf("state folder: %w", err)
+	}
+	defer func() {
+		if err := opened.close(); err != nil {
+			logger.Warn("state folder", "event", "close-failed", "err", err.Error())
+		}
+	}()
+	if cfg.records, err = opened.base(cfg.StateDir); err != nil {
+		return fmt.Errorf("state folder: %w", err)
+	}
 	begun, err := startState(cfg, os.Getenv, logger)
 	if err != nil {
 		return err
