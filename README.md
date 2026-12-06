@@ -50,7 +50,7 @@ npm start
 
 Until a release of this engine works with the client, start the engine from a checkout of this repository: `SF_ENGINE_DIR=/absolute/path/to/software-factory npm start`. [Run it with Docker](https://github.com/bezmoradi/software-factory-client/blob/main/docs.md#run-it-with-docker) has the details.
 
-To run the engine alone, from this folder: `SF_CLIENT_ORIGIN=http://127.0.0.1:7790 make up` serves the API at <http://127.0.0.1:7799>, and the client then runs with `SF_ENGINE_URL=http://127.0.0.1:7799 npm start`.
+To run the engine alone, from this folder: `make up` serves the API at <http://127.0.0.1:7799> and trusts a client at <http://127.0.0.1:7790> (`SF_CLIENT_ORIGIN` changes that), and the client then runs with `SF_ENGINE_URL=http://127.0.0.1:7799 npm start`.
 
 ## Get started
 

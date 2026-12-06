@@ -83,7 +83,7 @@ acc a "\"op\":\"action-run\",\"action\":\"$(aid pick)\",\"args\":{\"file\":\"/in
 3. Answer a question card and a permission card from the page, with Yes, No and a typed answer.
 4. Press Review, wait for both reviewers, then Push. With a `BLOCK-REVIEW` file, see the push held, Deny it, and see that the reviews finishing never push it.
 5. Run two sessions at once, and check that cards, files and pushes stay with their own session.
-6. Reload the page with a card open, then `docker compose restart engine`: the page reloads itself and signs in again, the session comes back Stopped with its work type and approvals, and **Wake** continues its conversation.
+6. Reload the page with a card open, then `docker compose restart engine`: the page signs in again without a reload (it no longer reloads itself: the client's server, not the engine, serves its files), the session comes back Stopped with its work type and approvals, and **Wake** continues its conversation.
 7. Make the sandbox check fail, as below, and check that starts are refused and every running session shows Held.
 8. In a session's container, `curl --connect-to gitlab.com:443:claude.ai:443 https://gitlab.com/` fails and `curl https://github.com` is refused.
 

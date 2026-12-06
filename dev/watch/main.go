@@ -122,9 +122,9 @@ func run(ctx context.Context) error {
 		owed = change{}
 		switch {
 		case image:
-			say("Rebuilt the images and recreated the whole stack. The restart stopped the running sessions: each gets the new plugin and settings in a new container when you wake it, and each reviewer container from its next start. The page reloads itself once it reconnects.")
+			say("Rebuilt the images and recreated the whole stack. The restart stopped the running sessions: each gets the new plugin and settings in a new container when you wake it, and each reviewer container from its next start. The page signs in again once the engine is back; reload it in the browser for a page change, which npm run dev in software-factory-client rebuilds.")
 		default:
-			say("Restarted the engine, egress and box helper with the new code; each session's container runs it from its next start or wake, and each reviewer container from its start. The page reloads itself once it reconnects.")
+			say("Restarted the engine, egress and box helper with the new code; each session's container runs it from its next start or wake, and each reviewer container from its start. The page signs in again once the engine is back; reload it in the browser for a page change, which npm run dev in software-factory-client rebuilds.")
 		}
 	}
 }
