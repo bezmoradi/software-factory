@@ -86,7 +86,7 @@ func (s *server) verifiers(base context.Context, w http.ResponseWriter, r *http.
 			s.failed(w, r, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, verifierAnswerJSON{Version: WireVersion, Verifier: &verifierJSON{Run: info.Run, State: "started", Image: info.Image, Digest: info.Digest,
+		writeJSON(w, http.StatusOK, verifierAnswerJSON{Version: WireVersion, Verifier: &verifierJSON{Run: info.ID, State: "started", Image: info.Image, Digest: info.Digest,
 			LimitSeconds: int64(info.Limit / time.Second), Recipe: info.Recipe}})
 	case rt.name == routeVerifyLog:
 		text, err := s.cfg.Verifiers.VerifierLog(ctx, rt.id)
@@ -121,7 +121,7 @@ func (s *server) verifiers(base context.Context, w http.ResponseWriter, r *http.
 	}
 }
 
-func stateJSONOf(st session.VerifierState) *verifierJSON {
+func stateJSONOf(st session.WorkloadState) *verifierJSON {
 	return &verifierJSON{Run: st.Run, State: st.State, ExitCode: st.ExitCode, OOMKilled: st.OOMKilled, Error: st.Error, StartedAt: millisOf(st.StartedAt),
 		FinishedAt: millisOf(st.FinishedAt), Image: st.Image, Digest: st.Digest, LimitSeconds: int64(st.Limit / time.Second)}
 }

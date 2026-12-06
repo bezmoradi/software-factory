@@ -119,7 +119,7 @@ func (v *Verifier) StartMain(ctx context.Context, repo string, kind VerifyKind, 
 	if kind != VerifyCheck {
 		return VerifyRun{}, invalid("kind", "The engine runs verification runs of one kind on main: check.")
 	}
-	if v.cfg.Host == nil || v.cfg.Trees == nil {
+	if v.cfg.Workloads == nil || v.cfg.Trees == nil {
 		return VerifyRun{}, conflict("no-helper", "This engine has no box helper or verification folder, so it runs no verification.")
 	}
 	r, err := v.repository(repo)

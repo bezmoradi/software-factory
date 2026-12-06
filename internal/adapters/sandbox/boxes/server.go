@@ -65,7 +65,7 @@ var _ BoxMaker = (*Helper)(nil)
 type ServerConfig struct {
 	Boxes     BoxMaker
 	Reviewers ReviewerMaker
-	Verifiers session.VerifierHost
+	Verifiers VerifierMaker
 	Actions   session.ActionHost
 	KeyFile   string
 	Base      context.Context

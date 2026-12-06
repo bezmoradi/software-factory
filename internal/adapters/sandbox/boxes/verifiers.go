@@ -70,7 +70,16 @@ var (
 	browserPaths    = []string{"/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/ms-playwright"}
 )
 
-var _ session.VerifierHost = (*Helper)(nil)
+type VerifierMaker interface {
+	StartVerifier(ctx context.Context, run, digest string, browser bool) (session.Workload, error)
+	VerifierState(ctx context.Context, run string) (session.WorkloadState, error)
+	VerifierLog(ctx context.Context, run string) (string, error)
+	VerifierOut(ctx context.Context, run string) (io.ReadCloser, error)
+	RemoveVerifier(ctx context.Context, run string) error
+	ListVerifiers(ctx context.Context) ([]session.BoxInfo, error)
+}
+
+var _ VerifierMaker = (*Helper)(nil)
 
 type verifyImage struct {
 	id         string
@@ -251,12 +260,12 @@ func (h *Helper) logVerifier(ctx context.Context, action, run, digest, recipe st
 	shared.For(ctx, h.logger).Warn("verifier", append(fields, "outcome", "refused", "reason", reason, "message", message)...)
 }
 
-func (h *Helper) StartVerifier(ctx context.Context, run, digest string, browser bool) (session.VerifierInfo, error) {
+func (h *Helper) StartVerifier(ctx context.Context, run, digest string, browser bool) (session.Workload, error) {
 	if err := badVerifier(run, digest); err != nil {
-		return session.VerifierInfo{}, err
+		return session.Workload{}, err
 	}
 	if digest == "" {
-		return session.VerifierInfo{}, refuse(http.StatusBadRequest, ReasonInput, "a verification run needs the digest of its project's image")
+		return session.Workload{}, refuse(http.StatusBadRequest, ReasonInput, "a verification run needs the digest of its project's image")
 	}
 	unlock := h.locks.lock(verifierLock(run))
 	defer unlock()
@@ -265,33 +274,33 @@ func (h *Helper) StartVerifier(ctx context.Context, run, digest string, browser 
 	return info, err
 }
 
-func (h *Helper) startVerifier(ctx context.Context, run, digest string, browser bool) (session.VerifierInfo, error) {
+func (h *Helper) startVerifier(ctx context.Context, run, digest string, browser bool) (session.Workload, error) {
 	volume, err := h.stackVolume(ctx, volumeVerify)
 	if err != nil {
-		return session.VerifierInfo{}, err
+		return session.Workload{}, err
 	}
 	if err := h.noVerifyStrays(ctx, volume); err != nil {
-		return session.VerifierInfo{}, err
+		return session.Workload{}, err
 	}
 	if err := h.teardownVerifier(ctx, run); err != nil {
-		return session.VerifierInfo{}, err
+		return session.Workload{}, err
 	}
 	if err := h.runtimeReady(ctx); err != nil {
-		return session.VerifierInfo{}, err
+		return session.Workload{}, err
 	}
 	img, err := h.verifyImage(ctx, digest)
 	if err != nil {
-		return session.VerifierInfo{}, err
+		return session.Workload{}, err
 	}
 	release, err := h.reserveVerifier(ctx, run)
 	if err != nil {
-		return session.VerifierInfo{}, err
+		return session.Workload{}, err
 	}
 	defer release()
 	out := ""
 	if browser {
 		if out, err = h.verifierOutVolume(ctx, run, digest); err != nil {
-			return session.VerifierInfo{}, err
+			return session.Workload{}, err
 		}
 	}
 	name := verifierName(h.rec.project, run)
@@ -300,7 +309,7 @@ func (h *Helper) startVerifier(ctx context.Context, run, digest string, browser 
 	want := h.rec.verifierView(body, img, g)
 	recipe := hashOf(want)
 	body.Labels[LabelRecipe] = recipe
-	info := session.VerifierInfo{Run: run, Image: img.id, Digest: digest, Limit: time.Duration(h.cfg.VerifyMinutes) * time.Minute, Recipe: recipe}
+	info := session.Workload{Kind: session.WorkloadVerification, ID: run, Image: img.id, Digest: digest, Limit: time.Duration(h.cfg.VerifyMinutes) * time.Minute, Recipe: recipe}
 	var created createdJSON
 	if err := h.docker.post(ctx, "/containers/create", url.Values{"name": {name}}, body, &created); err != nil {
 		var de *DockerError
@@ -309,7 +318,7 @@ func (h *Helper) startVerifier(ctx context.Context, run, digest string, browser 
 		}
 		return info, verifyFolderOr(dockerFailed("make the verification container", err), err, run)
 	}
-	fail := func(r *Refusal) (session.VerifierInfo, error) {
+	fail := func(r *Refusal) (session.Workload, error) {
 		out := *r
 		out.Message += h.dropVerifier(ctx, created.ID)
 		return info, &out
@@ -569,18 +578,18 @@ func dockerTime(s string) time.Time {
 	return t
 }
 
-func (h *Helper) VerifierState(ctx context.Context, run string) (session.VerifierState, error) {
+func (h *Helper) VerifierState(ctx context.Context, run string) (session.WorkloadState, error) {
 	if err := badVerifier(run, ""); err != nil {
-		return session.VerifierState{}, err
+		return session.WorkloadState{}, err
 	}
 	ci, err := h.verifierContainer(ctx, run)
 	if err != nil {
-		return session.VerifierState{}, err
+		return session.WorkloadState{}, err
 	}
 	if ci == nil {
-		return session.VerifierState{}, refuse(http.StatusNotFound, ReasonUnknown, "the box helper has no verification container for the run %s", run)
+		return session.WorkloadState{}, refuse(http.StatusNotFound, ReasonUnknown, "the box helper has no verification container for the run %s", run)
 	}
-	st := session.VerifierState{
+	st := session.WorkloadState{
 		Run: run, State: oneLine(ci.State.Status), ExitCode: ci.State.ExitCode, OOMKilled: ci.State.OOMKilled, Error: oneLine(ci.State.Error),
 		StartedAt: dockerTime(ci.State.StartedAt), FinishedAt: dockerTime(ci.State.FinishedAt), Image: ci.Image, Digest: ci.Config.Labels[LabelVerifyImage],
 		Limit: time.Duration(h.cfg.VerifyMinutes) * time.Minute,

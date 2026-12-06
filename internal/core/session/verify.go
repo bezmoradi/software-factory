@@ -87,36 +87,6 @@ func VerifyDigest(image string) string {
 	return digest
 }
 
-type VerifierInfo struct {
-	Run    string
-	Image  string
-	Digest string
-	Limit  time.Duration
-	Recipe string
-}
-
-type VerifierState struct {
-	Run        string
-	State      string
-	ExitCode   int
-	OOMKilled  bool
-	Error      string
-	StartedAt  time.Time
-	FinishedAt time.Time
-	Image      string
-	Digest     string
-	Limit      time.Duration
-}
-
-type VerifierHost interface {
-	StartVerifier(ctx context.Context, run, digest string, browser bool) (VerifierInfo, error)
-	VerifierState(ctx context.Context, run string) (VerifierState, error)
-	VerifierLog(ctx context.Context, run string) (string, error)
-	VerifierOut(ctx context.Context, run string) (io.ReadCloser, error)
-	RemoveVerifier(ctx context.Context, run string) error
-	ListVerifiers(ctx context.Context) ([]BoxInfo, error)
-}
-
 type VerifyTrees interface {
 	Write(repo, commit, run, command string) error
 	Remove(run string) error
@@ -191,20 +161,20 @@ type VerifyPage interface {
 }
 
 type VerifyConfig struct {
-	Host    VerifierHost
-	Trees   VerifyTrees
-	Files   VerifyFiles
-	Store   VerifyStore
-	Heads   Heads
-	Targets func(sid string) (PushTarget, bool)
-	Project func(name string) (ProjectID, ProjectCommands, bool)
-	Kinds   func(project string) []string
-	Mains   MainRepos
-	Audit   Audit
-	Base    context.Context
-	Now     func() time.Time
-	Logger  shared.Logger
-	MaxRuns int
+	Workloads Workloads
+	Trees     VerifyTrees
+	Files     VerifyFiles
+	Store     VerifyStore
+	Heads     Heads
+	Targets   func(sid string) (PushTarget, bool)
+	Project   func(name string) (ProjectID, ProjectCommands, bool)
+	Kinds     func(project string) []string
+	Mains     MainRepos
+	Audit     Audit
+	Base      context.Context
+	Now       func() time.Time
+	Logger    shared.Logger
+	MaxRuns   int
 }
 
 type verifyLive struct {
@@ -354,7 +324,7 @@ func verifyNoBranch(branch string) string {
 
 func (v *Verifier) startOffLocked(sid, head, branch string, kind VerifyKind, cmds ProjectCommands, known bool) string {
 	switch {
-	case v.cfg.Host == nil || v.cfg.Trees == nil:
+	case v.cfg.Workloads == nil || v.cfg.Trees == nil:
 		return saidVerifyNoHelper
 	case head == "":
 		return verifyNoBranch(branch)
@@ -491,7 +461,7 @@ func (v *Verifier) start(ctx context.Context, sid string, kind VerifyKind, by st
 	if !slices.Contains(VerifyKinds, kind) {
 		return VerifyRun{}, invalid("kind", "The engine runs two kinds of verification: check and browser.")
 	}
-	if v.cfg.Host == nil || v.cfg.Trees == nil {
+	if v.cfg.Workloads == nil || v.cfg.Trees == nil {
 		return VerifyRun{}, conflict("no-helper", saidVerifyNoHelper)
 	}
 	t, ok := v.targetOf(sid)
@@ -749,7 +719,7 @@ func (v *Verifier) execute(ctx context.Context, rec VerifyRun, t PushTarget, com
 	defer done(end.state)
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), verifyRemoveFor)
 	defer cancel()
-	if err := v.cfg.Host.RemoveVerifier(rctx, rec.ID); err != nil {
+	if err := v.cfg.Workloads.RemoveWorkload(rctx, WorkloadVerification, rec.ID); err != nil {
 		log.Warn("verify", "event", "container-not-removed", "run", rec.ID, "fix", "the engine's sweep removes it within 5 minutes")
 	}
 	if err := v.cfg.Trees.Remove(rec.ID); err != nil {
@@ -766,12 +736,12 @@ func (v *Verifier) attempt(ctx context.Context, rec VerifyRun, t PushTarget, com
 		return end
 	}
 	sctx, cancel := context.WithTimeout(ctx, verifyStartFor)
-	info, err := v.cfg.Host.StartVerifier(sctx, rec.ID, VerifyDigest(rec.Image), rec.Kind == VerifyBrowser)
+	info, err := v.cfg.Workloads.StartWorkload(sctx, WorkloadRequest{Kind: WorkloadVerification, ID: rec.ID, Files: rec.ID, Digest: VerifyDigest(rec.Image), Browser: rec.Kind == VerifyBrowser})
 	cancel()
 	if err != nil {
 		return verifyEnd{state: RunError, reason: "The box helper didn't start the run's container: " + cleanReason(errText(err))}
 	}
-	if info.Run != rec.ID || info.Limit <= 0 || info.Image == "" || info.Digest != VerifyDigest(rec.Image) {
+	if info.Kind != WorkloadVerification || info.ID != rec.ID || info.Limit <= 0 || info.Image == "" || info.Digest != VerifyDigest(rec.Image) {
 		return verifyEnd{state: RunError, reason: "The box helper's answer doesn't describe the run the engine asked for."}
 	}
 	v.mu.Lock()
@@ -783,7 +753,7 @@ func (v *Verifier) attempt(ctx context.Context, rec VerifyRun, t PushTarget, com
 	v.mu.Unlock()
 	v.notifyRun(rec)
 	deadline := v.cfg.Now().Add(info.Limit + verifySlack)
-	var st VerifierState
+	var st WorkloadState
 	fails := 0
 	ended := false
 	for !ended {
@@ -800,7 +770,7 @@ func (v *Verifier) attempt(ctx context.Context, rec VerifyRun, t PushTarget, com
 		case <-timer.C:
 		}
 		cctx, cancel := context.WithTimeout(ctx, verifyCallFor)
-		got, err := v.cfg.Host.VerifierState(cctx, rec.ID)
+		got, err := v.cfg.Workloads.WorkloadState(cctx, WorkloadVerification, rec.ID)
 		cancel()
 		switch {
 		case err != nil:
@@ -825,7 +795,7 @@ func (v *Verifier) attempt(ctx context.Context, rec VerifyRun, t PushTarget, com
 		end.attached, end.note = v.collect(ctx, rec.ID)
 	}
 	lctx, cancel := context.WithTimeout(ctx, verifyCallFor)
-	text, err := v.cfg.Host.VerifierLog(lctx, rec.ID)
+	text, err := v.cfg.Workloads.WorkloadLog(lctx, WorkloadVerification, rec.ID)
 	cancel()
 	if err != nil {
 		if end.reason == "" {
@@ -870,9 +840,9 @@ func minutes(d time.Duration) string {
 	return strconv.Itoa(n) + " minutes"
 }
 
-func verdictOf(info VerifierInfo, st VerifierState, digest string) verifyEnd {
+func verdictOf(info Workload, st WorkloadState, digest string) verifyEnd {
 	switch {
-	case st.Run != info.Run || st.Image == "" || st.Image != info.Image || st.Digest != digest || digest == "":
+	case st.Run != info.ID || st.Image == "" || st.Image != info.Image || st.Digest != digest || digest == "":
 		return verifyEnd{state: RunError, code: -1, reason: "Docker's record of the container isn't the one the engine started, so the run doesn't count."}
 	case st.State != "exited":
 		return verifyEnd{state: RunError, code: -1, reason: "The container ended as " + clip(oneWord(st.State), 32) + ", not exited, so the run has no result."}
@@ -1257,10 +1227,10 @@ func lastRunWhy(r VerifyRun) string {
 }
 
 func (v *Verifier) Sweep(ctx context.Context) error {
-	if v.cfg.Host == nil {
+	if v.cfg.Workloads == nil {
 		return nil
 	}
-	list, err := v.cfg.Host.ListVerifiers(ctx)
+	list, err := v.cfg.Workloads.ListWorkloads(ctx, WorkloadVerification)
 	if err != nil {
 		return err
 	}
@@ -1272,7 +1242,7 @@ func (v *Verifier) Sweep(ctx context.Context) error {
 		if ours {
 			continue
 		}
-		if err := v.cfg.Host.RemoveVerifier(ctx, c.Box); err != nil {
+		if err := v.cfg.Workloads.RemoveWorkload(ctx, WorkloadVerification, c.Box); err != nil {
 			v.cfg.Logger.Warn("verify", "event", "leftover-not-removed", "run", c.Box)
 			failed = errors.Join(failed, err)
 			continue

@@ -12,13 +12,13 @@ import (
 )
 
 func useVerify(base context.Context, srv *page.Server, reg *session.Registry, parts engineParts, work *session.SessionWork, facts *session.ProjectFacts, cfg PageConfig, logger shared.Logger) *session.Verifier {
-	host, ok := parts.boxes.(session.VerifierHost)
+	workloads, ok := parts.boxes.(session.Workloads)
 	if !ok || work == nil || parts.dispatcher == nil || cfg.Verify == "" {
 		logger.Info("verify", "event", "off")
 		return nil
 	}
 	vc := session.VerifyConfig{
-		Host: host, Trees: files.Verify{Dir: cfg.Verify, Volume: workspace.Disk{}.Volume, Runs: reg.RunLimits().InUse().VerifyRuns}, Files: state.VerifyFiles{Dir: cfg.StateDir}, Store: state.NewVerifyRuns(cfg.records), Heads: files.Reviews{},
+		Workloads: workloads, Trees: files.Verify{Dir: cfg.Verify, Volume: workspace.Disk{}.Volume, Runs: reg.RunLimits().InUse().VerifyRuns}, Files: state.VerifyFiles{Dir: cfg.StateDir}, Store: state.NewVerifyRuns(cfg.records), Heads: files.Reviews{},
 		Targets: parts.dispatcher.PushTarget, Project: work.ProjectOf, Audit: state.NewAudit(cfg.records), Base: base, Logger: logger,
 		MaxRuns: reg.RunLimits().InUse().VerifyRuns,
 	}
