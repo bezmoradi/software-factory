@@ -222,7 +222,7 @@ var (
 
 func projectURL(dir, name, given string) string {
 	if given == "" && name != "" {
-		if recs, err := (Repos{Dir: dir}).Load(); err == nil {
+		if recs, err := reposIn(dir); err == nil {
 			if i := slices.IndexFunc(recs, func(r session.Record) bool { return r.Name == name }); i >= 0 {
 				given = recs[i].URL
 			}

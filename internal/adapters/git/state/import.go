@@ -17,7 +17,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
-	"github.com/bezmoradi/software-factory/internal/core/workflow"
 )
 
 const (
@@ -368,13 +367,6 @@ func (a Archive) transform(in, out string, report *session.ImportReport) error {
 		var err error
 		switch {
 		case row.class == classDropped:
-		case name == sessionsFile:
-			err = historyOnly(in, out, report)
-		case name == workFile:
-			err = workOff(in, out, report)
-			if err == nil {
-				err = copyRaw(in, shown, name, row.limit)
-			}
 		case name == reviewsFile:
 			err = displayReviews(in, shown)
 			if err == nil {
@@ -385,13 +377,7 @@ func (a Archive) transform(in, out string, report *session.ImportReport) error {
 		case row.class == classDisplay:
 			err = copyRaw(in, shown, name, row.limit)
 		default:
-			if name == reposFile {
-				recs, lerr := (Repos{Dir: in}).Load()
-				report.Projects, err = len(recs), lerr
-			}
-			if err == nil {
-				err = copyRaw(in, out, name, row.limit)
-			}
+			err = copyRaw(in, out, name, row.limit)
 		}
 		if err != nil {
 			return fmt.Errorf("%s couldn't be prepared: %w", name, err)
@@ -434,64 +420,6 @@ func carriedBlocks(in, out string) error {
 		}
 	}
 	return Reviews{Dir: out}.Save(blocks)
-}
-
-func historyOnly(in, out string, report *session.ImportReport) error {
-	runs, err := NewSessions(in).Load()
-	if err != nil {
-		return err
-	}
-	for i := range runs {
-		runs[i].Sandboxed = false
-		runs[i].InterruptedAt = time.Time{}
-		runs[i].InTurnSince = time.Time{}
-		runs[i].HistoryOnly = true
-	}
-	report.Sessions = len(runs)
-	return NewSessions(out).Save(runs)
-}
-
-func workOff(in, out string, report *session.ImportReport) error {
-	st, err := NewWork(in).Load()
-	if err != nil {
-		return err
-	}
-	if n := len(st.Teams); n > 0 {
-		report.Off = append(report.Off, plural(n, "team file approval")+" kept for display only: approve the team file again")
-	}
-	st.Teams, st.RemovedTeams = map[string]session.TeamApproval{}, nil
-	for name, p := range st.Projects {
-		if p.Findings {
-			report.Off = append(report.Off, name+": sending blocking findings to the agent on its own is off")
-		}
-		if p.PRComment {
-			report.Off = append(report.Off, name+": the comment on the pull request after each push is off")
-		}
-		if p.Docker {
-			report.Off = append(report.Off, name+": Docker in its sessions is off; turn it on again to accept its risk")
-		}
-		if depthJSONOf(p.Depth) != nil {
-			report.Off = append(report.Off, name+": added reviewers and deeper review of big changes are off; set them again to turn them on")
-		}
-		p.Findings, p.PRComment, p.Docker, p.Depth = false, false, false, workflow.Depth{}
-		st.Projects[name] = p
-	}
-	for i := range st.Removed {
-		p := &st.Removed[i].Data
-		p.Findings, p.PRComment, p.Docker, p.Depth = false, false, false, workflow.Depth{}
-	}
-	approvals := 0
-	for sid, w := range st.Sessions {
-		if w.Requirements != nil || w.Plan != nil || len(w.Allowed) > 0 || w.Lock != nil {
-			approvals++
-		}
-		w.Requirements, w.Plan, w.Allowed, w.Lock = nil, nil, nil, nil
-		st.Sessions[sid] = w
-	}
-	if approvals > 0 {
-		report.Off = append(report.Off, plural(approvals, "session")+" had requirement, plan or flagged-file approvals or locked tests, kept for display only")
-	}
-	return NewWork(out).Save(st)
 }
 
 func lessonsShown(in, out string, report *session.ImportReport) error {
@@ -586,8 +514,9 @@ func exists(dir, name string) bool {
 	return err == nil
 }
 
-func ApplyImport(dir string, now time.Time) (session.ImportReport, bool, error) {
-	a := Archive{Dir: dir}
+func ApplyImport(b Base, now time.Time) (session.ImportReport, bool, error) {
+	dir := b.Dir
+	a := Archive{Base: b, Dir: dir}
 	stage := a.staging()
 	out := filepath.Join(stage, "out")
 	if !exists(out, readyMark) {
@@ -607,8 +536,8 @@ func ApplyImport(dir string, now time.Time) (session.ImportReport, bool, error) 
 	}
 	report := reportOf(j)
 	report.At = now
-	recs, rerr := Repos{Dir: dir}.Load()
-	runs, serr := NewSessions(dir).Load()
+	recs, rerr := NewRepos(b).Load()
+	runs, serr := NewSessions(b).Load()
 	switch {
 	case rerr != nil || serr != nil:
 		report.State, report.Why = session.ImportRefused, "the engine couldn't read its own projects or sessions, so it imported nothing"

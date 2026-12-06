@@ -78,7 +78,7 @@ P=http://127.0.0.1:7799
 key() { curl -sS -X POST -H 'Content-Type: application/json' -H "Origin: $P" "$P/api/session" -d '{}' | sed -E 's/.*"token":"([^"]+)".*/\1/' > /tmp/sf-key; }
 sf() { curl -sS -w ' %{http_code}\n' -X POST -H 'Content-Type: application/json' -H "Origin: $P" -H "Authorization: Bearer $(cat /tmp/sf-key)" "$P$1" -d "$2"; }
 events() { curl -sS -N -m 5 -H "Origin: $P" -H "Authorization: Bearer $(cat /tmp/sf-key)" "$P/api/events" 2>/dev/null | head -n 1; }
-start() { r=$(sf /api/dispatch "{\"path\":\"/workspace/base/demo\",\"agent\":\"dev-acp\",\"name\":\"$1\"}" | sed -nE 's/.*"id":"([^"]+)".*"sid":"([^"]+)".*/\2 \1/p'); [ "${2:-quick}" = none ] || sf /api/size "{\"sid\":\"${r%% *}\",\"size\":\"${2:-quick}\"}" >/dev/null; sleep 3; w=$(docker compose -f compose.yaml -f compose.dev.yaml exec -T engine grep -A9 "\"sid\": \"${r%% *}\"" /var/lib/software-factory/sessions.json | sed -nE 's/.*"(cwd|box)": "([^"]+)".*/\2/p'); echo $r $w > /tmp/sf-hand/$1; cat /tmp/sf-hand/$1; }
+start() { r=$(sf /api/dispatch "{\"path\":\"/workspace/base/demo\",\"agent\":\"dev-acp\",\"name\":\"$1\"}" | sed -nE 's/.*"id":"([^"]+)".*"sid":"([^"]+)".*/\2 \1/p'); [ "${2:-quick}" = none ] || sf /api/size "{\"sid\":\"${r%% *}\",\"size\":\"${2:-quick}\"}" >/dev/null; sleep 3; w=$(store get sessions "${r%% *}" | tr ',' '\n' | sed -nE 's/^"(cwd|box)":"([^"]+)"$/\2/p'); echo $r $w > /tmp/sf-hand/$1; cat /tmp/sf-hand/$1; }
 sid() { cut -d' ' -f1 /tmp/sf-hand/$1; }
 branch() { echo sf/$(cut -d' ' -f2 /tmp/sf-hand/$1); }
 wt() { cut -d' ' -f3 /tmp/sf-hand/$1; }
@@ -428,7 +428,7 @@ start k; commit k SLOW-REVIEW slow; apush k; sleep 5; commit k notes.txt moved
 **A block stays for its commit in every session** (REQ-33). `fork <name> <from>` starts a `quick` session from another session's branch, at its commit, as `start` does. `BLOCK-ONCE` makes each fake reviewer block the first review of a commit and pass every later one. `reviewsjson` prints the engine's review records.
 
 ```bash
-fork() { r=$(sf /api/dispatch "{\"path\":\"/workspace/base/demo\",\"agent\":\"dev-acp\",\"name\":\"$1\",\"from\":{\"sid\":\"$(sid $2)\"}}" | sed -nE 's/.*"id":"([^"]+)".*"sid":"([^"]+)".*/\2 \1/p'); sf /api/size "{\"sid\":\"${r%% *}\",\"size\":\"quick\"}" >/dev/null; sleep 3; w=$(docker compose -f compose.yaml -f compose.dev.yaml exec -T engine grep -A9 "\"sid\": \"${r%% *}\"" /var/lib/software-factory/sessions.json | sed -nE 's/.*"(cwd|box)": "([^"]+)".*/\2/p'); echo $r $w > /tmp/sf-hand/$1; cat /tmp/sf-hand/$1; }
+fork() { r=$(sf /api/dispatch "{\"path\":\"/workspace/base/demo\",\"agent\":\"dev-acp\",\"name\":\"$1\",\"from\":{\"sid\":\"$(sid $2)\"}}" | sed -nE 's/.*"id":"([^"]+)".*"sid":"([^"]+)".*/\2 \1/p'); sf /api/size "{\"sid\":\"${r%% *}\",\"size\":\"quick\"}" >/dev/null; sleep 3; w=$(store get sessions "${r%% *}" | tr ',' '\n' | sed -nE 's/^"(cwd|box)":"([^"]+)"$/\2/p'); echo $r $w > /tmp/sf-hand/$1; cat /tmp/sf-hand/$1; }
 reviewsjson() { docker compose -f compose.yaml -f compose.dev.yaml exec -T engine cat /var/lib/software-factory/reviews.json; }
 start bz; commit bz BLOCK-ONCE once; reviewed bz
 fork bb bz; reviewed bb; gate bb; apush bb; sleep 5; audit

@@ -327,7 +327,7 @@ func repositories(base context.Context, cfg PageConfig, reg *session.Registry, l
 	}
 	return session.NewRepos(session.ReposConfig{
 		Workspace: cfg.Workspace,
-		Records:   state.Repos{Dir: cfg.StateDir},
+		Records:   state.NewRepos(cfg.records),
 		Tokens:    state.NewTokens(cfg.records),
 		Remote:    remote.Remote{Workspace: cfg.Workspace, CAFile: cfg.DevGitCA, OpenBox: files.OpenBox},
 		Commits:   files.Reader{},
@@ -431,7 +431,7 @@ func starter(base, sends context.Context, cfg PageConfig, reg *session.Registry,
 		Workflow:     knackpackDir(pins),
 		Refused:      knackpackRefused(pins),
 		Workspace:    cfg.Workspace,
-		Runs:         state.NewSessions(cfg.StateDir),
+		Runs:         state.NewSessions(cfg.records),
 		Versions:     agentVersions,
 		Note:         reg.NoteFor("restart"),
 		Audit:        state.NewAudit(cfg.StateDir),

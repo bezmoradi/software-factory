@@ -58,6 +58,10 @@ func (o ordered) load() ([]storage.Item, error) {
 	if err != nil {
 		return nil, err
 	}
+	return o.inOrder(list)
+}
+
+func (o ordered) inOrder(list []storage.Item) ([]storage.Item, error) {
 	orders, err := o.orders(list)
 	if err != nil {
 		return nil, err
@@ -66,6 +70,29 @@ func (o ordered) load() ([]storage.Item, error) {
 		return cmp.Or(cmp.Compare(orders[a.Key.Sort], orders[b.Key.Sort]), strings.Compare(a.Key.Sort, b.Key.Sort))
 	})
 	return list, nil
+}
+
+func (r rows) placed(current []storage.Item, prefix string, want []orderedRow) ([]row, error) {
+	var mine []storage.Item
+	for _, it := range current {
+		if strings.HasPrefix(it.Key.Sort, prefix) {
+			mine = append(mine, it)
+		}
+	}
+	have, err := ordered{r}.orders(mine)
+	if err != nil {
+		return nil, err
+	}
+	orders := placeOrders(want, have)
+	out := make([]row, 0, len(want))
+	for i, w := range want {
+		value, err := w.encode(orders[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, row{sort: w.sort, value: value})
+	}
+	return out, nil
 }
 
 func (o ordered) save(want []orderedRow) error {

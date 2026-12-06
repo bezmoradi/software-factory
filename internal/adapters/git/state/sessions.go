@@ -36,11 +36,14 @@ var (
 )
 
 type Sessions struct {
-	Dir string
-	mu  *sync.Mutex
+	dir  string
+	rows ordered
+	mu   *sync.Mutex
 }
 
-func NewSessions(dir string) Sessions { return Sessions{Dir: dir, mu: &sync.Mutex{}} }
+func NewSessions(b Base) Sessions {
+	return Sessions{dir: b.Dir, rows: ordered{rows{store: b.records, part: "sessions"}}, mu: &sync.Mutex{}}
+}
 
 var _ session.RunStore = Sessions{}
 
@@ -79,10 +82,13 @@ type runJSON struct {
 	Owner       string `json:"owner,omitempty"`
 }
 
-type sessionsJSON struct {
-	Version  int       `json:"version"`
-	Sessions []runJSON `json:"sessions"`
+type runRowJSON struct {
+	Version int   `json:"version"`
+	Order   int64 `json:"order"`
+	runJSON
 }
+
+var errSessions = errors.New("sessions.json isn't a sessions record this engine reads")
 
 func (s Sessions) lock() func() {
 	if s.mu == nil {
@@ -115,19 +121,18 @@ func runOf(r runJSON) (session.SavedRun, bool) {
 
 func (s Sessions) Load() ([]session.SavedRun, error) {
 	defer s.lock()()
-	data, err := read(s.Dir, sessionsFile)
-	if err != nil || data == nil {
+	items, err := s.rows.load()
+	if err != nil {
 		return nil, err
 	}
-	var f sessionsJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return nil, errors.New("sessions.json isn't a sessions record this engine reads")
-	}
 	var out []session.SavedRun
-	seen := map[string]bool{}
-	for _, r := range f.Sessions {
-		v, ok := runOf(r)
-		if !ok || seen[v.SID] || len(out) >= maxSessions {
+	for _, it := range items {
+		var r runRowJSON
+		if err := json.Unmarshal(it.Value, &r); err != nil || r.Version != 1 || it.Key.Sort != r.SID {
+			return nil, errSessions
+		}
+		v, ok := runOf(r.runJSON)
+		if !ok || len(out) >= maxSessions {
 			continue
 		}
 		v.InTurnSince = r.InTurnSince
@@ -140,35 +145,42 @@ func (s Sessions) Load() ([]session.SavedRun, error) {
 			v.Box = r.Box
 		}
 		v.Docs = matching(r.Docs, sessionID)
-		lineageInto(&v, r)
-		seen[v.SID] = true
+		lineageInto(&v, r.runJSON)
 		out = append(out, v)
 	}
 	return out, nil
 }
 
 func (s Sessions) Save(runs []session.SavedRun) error {
-	owner := ownerIn(s.Dir)
+	owner := ownerIn(s.dir)
 	defer s.lock()()
-	f := sessionsJSON{Version: 1, Sessions: make([]runJSON, 0, len(runs))}
+	want := make([]orderedRow, 0, len(runs))
 	for _, r := range runs {
-		f.Sessions = append(f.Sessions, runJSON{Owner: owner, SID: r.SID, ID: r.ID, Agent: r.Agent, Repo: r.Repo, RepoPath: r.RepoPath, Base: r.Base, Name: r.Name,
+		if !sessionID.MatchString(r.SID) {
+			continue
+		}
+		j := runJSON{Owner: owner, SID: r.SID, ID: r.ID, Agent: r.Agent, Repo: r.Repo, RepoPath: r.RepoPath, Base: r.Base, Name: r.Name,
 			Branch: r.Branch, Cwd: r.Cwd, Display: r.Display, StartedAt: r.StartedAt.UTC(), Sandboxed: r.Sandboxed, InterruptedAt: r.InterruptedAt.UTC(),
 			AgentVersion: matching(r.AgentVersion, versionText), EngineVersion: matching(r.EngineVersion, versionText), WorkflowCommit: matching(r.WorkflowCommit, commitID),
-			ReviewerClaude: matching(r.ReviewerClaude, versionText), ReviewerPlugin: matching(r.ReviewerPlugin, commitID), Pack: savedPack(r.Pack)})
-		f.Sessions[len(f.Sessions)-1].InTurnSince = r.InTurnSince.UTC()
-		lineageJSONInto(&f.Sessions[len(f.Sessions)-1], r)
-		f.Sessions[len(f.Sessions)-1].HistoryOnly = r.HistoryOnly
-		f.Sessions[len(f.Sessions)-1].RmDone = r.RmDone
+			ReviewerClaude: matching(r.ReviewerClaude, versionText), ReviewerPlugin: matching(r.ReviewerPlugin, commitID), Pack: savedPack(r.Pack)}
+		j.InTurnSince = r.InTurnSince.UTC()
+		lineageJSONInto(&j, r)
+		j.HistoryOnly = r.HistoryOnly
+		j.RmDone = r.RmDone
 		if cleanText(r.Aside, maxAside) {
-			f.Sessions[len(f.Sessions)-1].Aside = r.Aside
+			j.Aside = r.Aside
 		}
 		if session.ValidBox(r.Box) {
-			f.Sessions[len(f.Sessions)-1].Box = r.Box
+			j.Box = r.Box
 		}
-		f.Sessions[len(f.Sessions)-1].Docs = matching(r.Docs, sessionID)
+		j.Docs = matching(r.Docs, sessionID)
+		row := runRowJSON{Version: 1, runJSON: j}
+		want = append(want, orderedRow{sort: r.SID, encode: func(n int64) ([]byte, error) {
+			row.Order = n
+			return encodeValue(row)
+		}})
 	}
-	return write(s.Dir, sessionsFile, f)
+	return s.rows.saveEach(want)
 }
 
 func approvalOf(a *workApprovalJSON) (*session.SavedApproval, bool) {

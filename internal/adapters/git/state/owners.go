@@ -12,13 +12,9 @@ type ownedPart struct {
 }
 
 var ownedRecords = map[string][]ownedPart{
-	reposFile:        {{path: []string{"repos", "[]"}}},
-	workFile:         {{path: []string{"teams", "{}"}}, {path: []string{"projects", "{}"}}, {path: []string{"removed", "[]"}}, {path: []string{"removedTeams", "[]"}}, {path: []string{"sessions", "{}"}}},
 	reviewsFile:      {{path: []string{"reviews", "[]"}, only: "override"}},
-	capsFile:         {{path: []string{"projects", "{}"}}, {path: []string{"removed", "[]"}}, {path: []string{"sessions", "[]", "own"}}},
 	decisionLogFile:  {{path: []string{"projects", "[]", "entries", "[]"}}, {path: []string{"removed", "[]", "entries", "[]"}}},
 	savedPromptsFile: {{path: []string{"projects", "[]", "prompts", "[]"}}, {path: []string{"removed", "[]", "prompts", "[]"}}},
-	sessionsFile:     {{path: []string{"sessions", "[]"}}},
 	deniedFile:       {{path: []string{"denied", "[]"}}},
 }
 
@@ -110,11 +106,5 @@ func stampAt(v any, path []string, only, owner string) int {
 }
 
 func loadsCleanly(name, dir string) bool {
-	switch name {
-	case reposFile:
-		return loaded(Repos{Dir: dir}.Load) == nil
-	case sessionsFile:
-		return loaded(NewSessions(dir).Load) == nil
-	}
 	return checkStore(name, dir, "") == nil
 }

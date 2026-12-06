@@ -70,7 +70,7 @@ func startState(cfg PageConfig, getenv func(string) string, logger shared.Logger
 	if _, err := state.LocalPerson(cfg.records); err != nil {
 		logger.Warn("local person", "event", "unreadable", "why", "person-json")
 	}
-	report, ok, err := state.ApplyImport(cfg.StateDir, time.Now())
+	report, ok, err := state.ApplyImport(cfg.records, time.Now())
 	if err != nil {
 		logger.Warn("backup", "event", "import-not-finished")
 	}

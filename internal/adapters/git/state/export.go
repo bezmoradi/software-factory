@@ -59,9 +59,9 @@ func loaded[T any](load func() (T, error)) error {
 }
 
 var stores = map[string]storeRow{
-	reposFile:           {class: classKept, version: 1, label: "projects, which come back needing a clone"},
-	sessionsFile:        {class: classKept, version: 1, label: "sessions, which come back stopped and as history only"},
-	workFile:            {class: classKept, version: 1, label: "project settings and work types; approvals come back for display only and automatic sends off"},
+	reposFile:           {class: classOut, label: "projects, which this engine keeps in its database, which this export doesn't hold yet"},
+	sessionsFile:        {class: classOut, label: "sessions, which this engine keeps in its database, which this export doesn't hold yet"},
+	workFile:            {class: classOut, label: "project settings and work types, which this engine keeps in its database, which this export doesn't hold yet"},
 	reviewsFile:         {class: classDisplay, version: reviewsVersion, label: "review records and overrides"},
 	approvalsFile:       {class: classOut, label: "start-up approvals, which this engine keeps in its database, which this export doesn't hold yet"},
 	egressFile:          {class: classOut, label: "added hosts and the gateway, which this engine keeps in its database, which this export doesn't hold yet"},
@@ -84,7 +84,7 @@ var stores = map[string]storeRow{
 	grantsFile:          {class: classOut, label: "access grants, which this engine keeps in its database, which this export doesn't hold yet"},
 	presetsFile:         {class: classOut, label: "access presets, which this engine keeps in its database, which this export doesn't hold yet"},
 	actionsFile:         {class: classOut, label: "saved actions, which this engine keeps in its database, which this export doesn't hold yet"},
-	capsFile:            {class: classKept, version: 1, label: "caps"},
+	capsFile:            {class: classOut, label: "caps, which this engine keeps in its database, which this export doesn't hold yet"},
 	deniedFile:          {class: classKept, version: deniedVersion, label: "denied commits"},
 	haltFile:            {class: classOut, label: "away mode, which this engine keeps in its database, which this export doesn't hold yet"},
 	identityFile:        {class: classOut, label: "the name and email agents commit with, which this engine keeps in its database, which this export doesn't hold yet"},
@@ -164,22 +164,8 @@ func writesVersion(name string) int {
 func checkStore(name, d, workspace string) error {
 	var err error
 	switch name {
-	case reposFile:
-		err = loaded(Repos{Dir: d}.Load)
-		if err == nil {
-			err = checkImportedRepos(d)
-		}
-	case sessionsFile:
-		err = loaded(NewSessions(d).Load)
-		if err == nil {
-			err = checkImportedSessions(d, workspace)
-		}
-	case workFile:
-		err = loaded(NewWork(d).Load)
 	case reviewsFile:
 		err = loaded(Reviews{Dir: d}.Load)
-	case capsFile:
-		err = loaded(NewCaps(d).Load)
 	case deniedFile:
 		err = loaded(NewDenials(d).Load)
 	case savedPromptsFile:

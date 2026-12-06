@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
@@ -26,6 +27,13 @@ func encodeValue(v any) ([]byte, error) {
 func idSort(parts ...string) string {
 	h := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return hex.EncodeToString(h[:16])
+}
+
+func keyFor(prefix, id string) string {
+	if id != "" && utf8.ValidString(id) && !strings.ContainsRune(id, 0) && len(prefix)+len(id) <= storage.MaxSort {
+		return prefix + id
+	}
+	return prefix + "#" + idSort(id)
 }
 
 func firstOfEach[T any](list []T, sort func(T) string) []T {
@@ -155,6 +163,10 @@ func (r rows) saveGroups(want []row, group func(sort string) string) error {
 	if err != nil {
 		return err
 	}
+	return r.writeGroups(current, want, group)
+}
+
+func (r rows) writeGroups(current []storage.Item, want []row, group func(sort string) string) error {
 	have := make(map[string]storage.Item, len(current))
 	for _, it := range current {
 		have[it.Key.Sort] = it
