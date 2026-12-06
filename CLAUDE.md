@@ -26,6 +26,7 @@ internal/
   core/
     shared/    # cross-cutting contracts: the logger port
     session/ gate/ review/ push/ workflow/ level/ agent/  # core areas
+    caller/    # who is calling: the Callers port the page server asks about each request's bearer
   adapters/  # implement the ports; the only place third-party libs live
     engines/acp/  # the ACP client, for the development agent (Claude Code runs through the plugin and agent-host)
     sandbox/docker/  # the sandbox check and its probe
@@ -35,6 +36,7 @@ internal/
     git/{files,push,remote,state,workspace}/  # reading .git files and writing review snapshots; pushing; cloning and fetching; the repository record, host tokens and review records; the workspace volume's free space and worktree sizes
     git/keep/  # the engine's copy of each session's commits, and Restore branch
     http/page/  # the API server the page calls: routes, middleware, health probe
+    signin/pagekey/  # the page key: issues it, ends it, and answers the Callers port
     access/{sshsign,sts}/  # the engine's SSH signing and its AWS STS calls for access grants
     access/actions/  # engine-run actions: each run's spec in the actions volume, and the action container's runner and SSH agent
     agenthost/  # agent-host

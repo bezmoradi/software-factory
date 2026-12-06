@@ -18,12 +18,14 @@ components:
   workflow:   { in: internal/core/workflow }
   level:      { in: internal/core/level }
   agent:      { in: internal/core/agent }
+  caller:     { in: internal/core/caller }
   engines:    { in: internal/adapters/engines/* }
   sandbox:    { in: internal/adapters/sandbox/* }
   install:    { in: internal/adapters/install/* }
   git:        { in: internal/adapters/git/* }
   http:       { in: internal/adapters/http/* }
   access:     { in: internal/adapters/access/* }
+  signin:     { in: internal/adapters/signin/* }
   agenthost:  { in: internal/adapters/agenthost }
   egress:     { in: internal/adapters/egress }
   loggers:    { in: internal/adapters/loggers/* }
@@ -61,11 +63,13 @@ deps:
     mayDependOn: [shared, session, gate, review, push, workflow, level, agent]
     anyVendorDeps: true
   http:
-    mayDependOn: [shared, session, gate, review, push, workflow, level, agent]
+    mayDependOn: [shared, session, gate, review, push, workflow, level, agent, caller]
     anyVendorDeps: true
   access:
     mayDependOn: [shared, session, gate, review, push, workflow, level, agent]
     anyVendorDeps: true
+  signin:
+    mayDependOn: [caller]
   agenthost:
     mayDependOn: [shared, session, gate, review, push, workflow, level, agent]
     anyVendorDeps: true
@@ -83,5 +87,5 @@ deps:
     mayDependOn: [shared, session, gate, review, push, workflow, level, engines, sandbox, install, git, http, access, agenthost, egress, loggers, configs, tools, cmd-server, agent]
     anyVendorDeps: true
   cmd-server:
-    mayDependOn: [shared, session, gate, review, push, workflow, level, engines, sandbox, install, git, http, access, agenthost, egress, loggers, configs, tools, agent]
+    mayDependOn: [shared, session, gate, review, push, workflow, level, engines, sandbox, install, git, http, access, signin, agenthost, egress, loggers, configs, tools, agent, caller]
     anyVendorDeps: true

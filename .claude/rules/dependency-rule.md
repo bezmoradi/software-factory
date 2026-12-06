@@ -20,7 +20,7 @@ cmd  →  adapters  →  core
 
 Inner layers must never import outer ones. Concretely:
 
-- The core is grouped **by area** (`internal/core/session`, `gate`, `review`, `push`, `workflow`, `level`, `agent`): business rules and the ports (interfaces) the outside world implements. **No** framework, library, or transport imports — the standard library and other `internal/core/...` packages only — and **no serialization tags** (`json:"..."`): wire formatting is a transport concern the adapters own.
+- The core is grouped **by area** (`internal/core/session`, `gate`, `review`, `push`, `workflow`, `level`, `agent`, `caller`): business rules and the ports (interfaces) the outside world implements. **No** framework, library, or transport imports — the standard library and other `internal/core/...` packages only — and **no serialization tags** (`json:"..."`): wire formatting is a transport concern the adapters own.
 - `internal/core/shared/` — cross-cutting contracts (the logger) used across areas.
 - `internal/adapters/` — the only place third-party libraries live: agent protocol clients, the sandbox, git reading and pushing, the page server, agent-host, the egress proxy, and loggers that implement the ports. An adapter depends on the core, never on another adapter.
 - `cmd/` — the composition root: it constructs concrete adapters, injects them into the core, and starts the process.
@@ -44,7 +44,7 @@ The generated CI pipeline (`.github/workflows/ci.yml`) already runs `make arch-c
 1. Put the rule in the core area it belongs to, and the port (interface) it needs next to it.
 2. Implement the adapter under the matching `internal/adapters/...` package.
 3. Wire the concrete adapter into the composition root in `cmd/main.go`.
-4. A new package under `internal/core/`, or an adapter folder outside the globbed categories (`engines/*`, `sandbox/*`, `install/*`, `git/*`, `http/*`, `loggers/*`), attaches to no component in `.go-arch-lint.yml` until you add one, so `make arch` fails until you do (deny-by-default).
+4. A new package under `internal/core/`, or an adapter folder outside the globbed categories (`engines/*`, `sandbox/*`, `install/*`, `git/*`, `http/*`, `signin/*`, `loggers/*`), attaches to no component in `.go-arch-lint.yml` until you add one, so `make arch` fails until you do (deny-by-default).
 
 ## Conventions
 - Keep everything under `internal/core/**` free of framework, database, and HTTP imports (`make arch` enforces this).

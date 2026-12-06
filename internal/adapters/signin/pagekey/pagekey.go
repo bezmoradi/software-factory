@@ -1,12 +1,15 @@
-package page
+package pagekey
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"sync"
 	"time"
+
+	"github.com/bezmoradi/software-factory/internal/core/caller"
 )
 
 const (
@@ -21,7 +24,7 @@ type retiredKey struct {
 	why    string
 }
 
-type keys struct {
+type Keys struct {
 	mu      sync.Mutex
 	now     func() time.Time
 	active  string
@@ -30,8 +33,13 @@ type keys struct {
 	retired []retiredKey
 }
 
-func newKeys(now func() time.Time) *keys {
-	return &keys{now: now}
+var Local = caller.Principal{User: "local"}
+
+func New(now func() time.Time) *Keys {
+	if now == nil {
+		now = time.Now
+	}
+	return &Keys{now: now}
 }
 
 func randomSecret() string {
@@ -44,7 +52,7 @@ func same(given, expected string) bool {
 	return expected != "" && len(given) == len(expected) && subtle.ConstantTimeCompare([]byte(given), []byte(expected)) == 1
 }
 
-func (k *keys) issue() string {
+func (k *Keys) Issue() string {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	now := k.now()
@@ -55,7 +63,23 @@ func (k *keys) issue() string {
 	return k.active
 }
 
-func (k *keys) check(given string) bool {
+func (k *Keys) Who(_ context.Context, bearer string) (caller.Principal, caller.Refusal) {
+	if len(bearer) != secretLength {
+		return caller.Principal{}, caller.Missing
+	}
+	if k.check(bearer) {
+		return Local, caller.Accepted
+	}
+	switch k.why(bearer) {
+	case "replaced":
+		return caller.Principal{}, caller.Replaced
+	case "ended":
+		return caller.Principal{}, caller.Ended
+	}
+	return caller.Principal{}, caller.Unknown
+}
+
+func (k *Keys) check(given string) bool {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if len(given) != secretLength || !same(given, k.active) {
@@ -65,7 +89,7 @@ func (k *keys) check(given string) bool {
 	return true
 }
 
-func (k *keys) retire(why string) {
+func (k *Keys) retire(why string) {
 	if k.active == "" {
 		return
 	}
@@ -76,7 +100,7 @@ func (k *keys) retire(why string) {
 	k.active = ""
 }
 
-func (k *keys) why(given string) string {
+func (k *Keys) why(given string) string {
 	if len(given) != secretLength {
 		return ""
 	}
@@ -92,7 +116,7 @@ func (k *keys) why(given string) string {
 	return why
 }
 
-func (k *keys) expire(streams int) bool {
+func (k *Keys) Expire(streams int) bool {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.active == "" {
