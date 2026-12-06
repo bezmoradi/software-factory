@@ -48,7 +48,7 @@ func useReviewExtras(srv *page.Server, reg *session.Registry, parts engineParts,
 		parts.reviews.UseCitedLookup(lookup)
 	}
 	lc := session.LessonsConfig{Store: state.NewLessons(cfg.records), Reviews: parts.reviews, Sessions: reg.Sessions, Note: reg.NotesFor("lesson"),
-		Audit: state.NewAudit(cfg.StateDir), Logger: logger}
+		Audit: state.NewAudit(cfg.records), Logger: logger}
 	if d := parts.dispatcher; d != nil {
 		lc.History = d.HistoryOnly
 		lc.Branch = func(sid string) (string, bool) {

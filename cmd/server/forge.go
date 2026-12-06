@@ -21,7 +21,7 @@ func forges(base context.Context, cfg PageConfig, reg *session.Registry, d *sess
 	}
 	fc := session.ForgesConfig{
 		API: github.API{Client: client, Expiry: reg.Limits().TokenExpiry}, Repos: repos, Targets: d.PushTarget, Doubled: d.Doubled, Held: d.HeldTarget, Show: reg.SetForge, Note: reg.NotesFor("forge"),
-		Audit: state.NewAudit(cfg.StateDir), Base: base, Logger: logger, Version: Version,
+		Audit: state.NewAudit(cfg.records), Base: base, Logger: logger, Version: Version,
 		Cards: state.NewForgeCards(cfg.records), Commits: files.Reader{},
 	}
 	if work != nil {

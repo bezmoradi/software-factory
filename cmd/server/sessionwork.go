@@ -18,7 +18,7 @@ func useSessionWork(base context.Context, srv *page.Server, reg *session.Registr
 	wc := session.SessionWorkConfig{
 		Commands: state.NewProjectCommands(cfg.records), Queues: state.NewQueues(cfg.records),
 		Ports: state.NewPorts(cfg.records), Models: state.NewModels(cfg.records),
-		Audit: state.NewAudit(cfg.StateDir), Note: reg.NoteFor("check"), PortNote: reg.NoteFor("ports"), DockerNote: reg.NoteFor("docker"), Base: base, Logger: logger,
+		Audit: state.NewAudit(cfg.records), Note: reg.NoteFor("check"), PortNote: reg.NoteFor("ports"), DockerNote: reg.NoteFor("docker"), Base: base, Logger: logger,
 		HelperCount: func(box string) (int, error) { return files.HelperCount(cfg.Workspace, box) },
 	}
 	if parts.repos != nil {

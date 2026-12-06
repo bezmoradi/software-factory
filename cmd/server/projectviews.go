@@ -32,12 +32,12 @@ func useProjectViews(srv *page.Server, parts engineParts, cfg PageConfig, reg *s
 	if parts.repos == nil {
 		return
 	}
-	audit := state.NewAudit(cfg.StateDir)
+	audit := state.NewAudit(cfg.records)
 	follows := state.NewPRFollows(cfg.records)
 	decisions := session.NewDecisionLog(session.DecisionLogConfig{Store: state.NewDecisionLog(cfg.records), Audit: audit, Writer: audit, Follows: follows.Load,
 		Repos: parts.repos, Note: reg.NoteFor(session.DecisionNoteSource), Logger: logger})
-	srv.UseMetrics(session.NewMetrics(session.MetricsConfig{Repos: parts.repos, Audit: audit, Reviews: state.Reviews{Dir: cfg.StateDir}.Load,
-		Imported: state.ImportedReviews(cfg.StateDir), Runs: state.NewSessions(cfg.records).Load, Caps: state.NewCaps(cfg.records).Load, Follows: follows.Load,
+	srv.UseMetrics(session.NewMetrics(session.MetricsConfig{Repos: parts.repos, Audit: audit, Reviews: state.NewReviews(cfg.records).Load,
+		Imported: state.ImportedReviews(cfg.records), Runs: state.NewSessions(cfg.records).Load, Caps: state.NewCaps(cfg.records).Load, Follows: follows.Load,
 		Spans: decisions.Spans}))
 	parts.repos.UseProjectData(decisions)
 	srv.UseDecisionLog(decisions)

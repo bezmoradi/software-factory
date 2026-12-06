@@ -79,19 +79,26 @@ func (d doc) save(v any) error {
 	if err != nil {
 		return err
 	}
-	ctx := context.Background()
-	item, found, err := d.store.Get(ctx, d.key)
-	if err != nil {
+	ops, err := d.put(value)
+	if err != nil || len(ops) == 0 {
 		return err
+	}
+	return d.store.Apply(context.Background(), ops)
+}
+
+func (d doc) put(value []byte) ([]storage.Op, error) {
+	item, found, err := d.store.Get(context.Background(), d.key)
+	if err != nil {
+		return nil, err
 	}
 	expect := storage.Absent
 	if found {
 		if bytes.Equal(item.Value, value) {
-			return nil
+			return nil, nil
 		}
 		expect = storage.Exactly(item.Version)
 	}
-	return d.store.Apply(ctx, []storage.Op{{Action: storage.Put, Key: d.key, Value: value, Expect: expect}})
+	return []storage.Op{{Action: storage.Put, Key: d.key, Value: value, Expect: expect}}, nil
 }
 
 type rows struct {
@@ -130,6 +137,14 @@ func (r rows) save(want []row) error {
 }
 
 func (r rows) write(current []storage.Item, want []row) error {
+	puts, deletes, err := r.diff(current, want)
+	if err != nil {
+		return err
+	}
+	return applyOps(r.store, puts, deletes)
+}
+
+func (r rows) diff(current []storage.Item, want []row) ([]storage.Op, []storage.Op, error) {
 	have := make(map[string]storage.Item, len(current))
 	for _, it := range current {
 		have[it.Key.Sort] = it
@@ -138,7 +153,7 @@ func (r rows) write(current []storage.Item, want []row) error {
 	var puts, deletes []storage.Op
 	for _, w := range want {
 		if seen[w.sort] {
-			return fmt.Errorf("%s holds %s twice", r.part, w.sort)
+			return nil, nil, fmt.Errorf("%s holds %s twice", r.part, w.sort)
 		}
 		seen[w.sort] = true
 		key := storage.Key{Part: r.part, Sort: w.sort}
@@ -155,7 +170,7 @@ func (r rows) write(current []storage.Item, want []row) error {
 			deletes = append(deletes, storage.Op{Action: storage.Delete, Key: it.Key, Expect: storage.Exactly(it.Version)})
 		}
 	}
-	return applyOps(r.store, puts, deletes)
+	return puts, deletes, nil
 }
 
 func (r rows) saveGroups(want []row, group func(sort string) string) error {

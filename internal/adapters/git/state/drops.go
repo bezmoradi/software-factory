@@ -1,14 +1,11 @@
 package state
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
-	"os"
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
@@ -130,59 +127,4 @@ func noteDropped(dir, store string, n int) {
 		want = append(want, row{sort: r.Store, value: value})
 	}
 	_ = d.rows.save(want)
-}
-
-func countLines(path string) int {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return 0
-	}
-	defer func() { _ = f.Close() }()
-	n := 0
-	buf := make([]byte, 64<<10)
-	for {
-		k, err := f.Read(buf)
-		n += bytes.Count(buf[:k], []byte{'\n'})
-		if err != nil {
-			return n
-		}
-	}
-}
-
-type reviewKeyJSON struct {
-	Commit string `json:"commit"`
-	Branch string `json:"branch"`
-	Agent  string `json:"agent"`
-}
-
-func reviewsBefore(dir string) ([]reviewKeyJSON, *lostJSON, error) {
-	data, err := read(dir, reviewsFile)
-	if err != nil || data == nil {
-		return nil, nil, err
-	}
-	var f struct {
-		Lost    *lostJSON       `json:"lost"`
-		Reviews []reviewKeyJSON `json:"reviews"`
-	}
-	if err := json.Unmarshal(data, &f); err != nil {
-		return nil, nil, errors.New("it isn't a review record this engine reads")
-	}
-	if f.Lost != nil {
-		f.Lost.Blocks = max(f.Lost.Blocks, 1)
-	}
-	return f.Reviews, f.Lost, nil
-}
-
-func reviewsGone(before []reviewKeyJSON, kept []session.ReviewEntry) int {
-	keep := make(map[reviewKeyJSON]bool, len(kept))
-	for _, e := range kept {
-		keep[reviewKeyJSON{Commit: e.Key.Commit, Branch: e.Key.Branch, Agent: e.Key.Agent}] = true
-	}
-	gone := 0
-	for _, k := range before {
-		if !keep[k] {
-			gone++
-		}
-	}
-	return gone
 }

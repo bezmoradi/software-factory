@@ -19,7 +19,7 @@ func useVerify(base context.Context, srv *page.Server, reg *session.Registry, pa
 	}
 	vc := session.VerifyConfig{
 		Host: host, Trees: files.Verify{Dir: cfg.Verify, Volume: workspace.Disk{}.Volume}, Files: state.VerifyFiles{Dir: cfg.StateDir}, Store: state.NewVerifyRuns(cfg.records), Heads: files.Reviews{},
-		Targets: parts.dispatcher.PushTarget, Project: work.ProjectOf, Audit: state.NewAudit(cfg.StateDir), Base: base, Logger: logger,
+		Targets: parts.dispatcher.PushTarget, Project: work.ProjectOf, Audit: state.NewAudit(cfg.records), Base: base, Logger: logger,
 	}
 	if parts.work != nil {
 		vc.Kinds = parts.work.VerifyKinds

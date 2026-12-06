@@ -2,8 +2,6 @@ package server
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
@@ -77,13 +75,6 @@ func startState(cfg PageConfig, getenv func(string) string, logger shared.Logger
 	if ok {
 		out.applied = &report
 	}
-	stamped, err := state.StampOwners(cfg.StateDir)
-	if err != nil {
-		logger.Warn("local person", "event", "owners-not-written", "why", "store-unreadable")
-	}
-	if len(stamped) > 0 {
-		logger.Info("local person", "event", "owners-written", "stores", len(stamped))
-	}
 	return out, nil
 }
 
@@ -91,7 +82,7 @@ func useBackups(srv *page.Server, parts engineParts, cfg PageConfig, start state
 	bc := session.BackupsConfig{
 		Archive: state.Archive{Base: cfg.records, Dir: cfg.StateDir, Workspace: cfg.Workspace, Version: Version},
 		Repos:   parts.repos,
-		Audit:   state.NewAudit(cfg.StateDir),
+		Audit:   state.NewAudit(cfg.records),
 		Restart: hook.restart,
 		Logger:  logger,
 	}
@@ -110,11 +101,7 @@ func useBackups(srv *page.Server, parts engineParts, cfg PageConfig, start state
 	if len(branches) == 0 {
 		return
 	}
-	shown := filepath.Join(cfg.StateDir, "imported")
-	if _, err := os.Lstat(shown); err != nil {
-		return
-	}
-	list, err := state.Reviews{Dir: shown}.Load()
+	list, err := state.ImportedReviews(cfg.records)()
 	if err != nil {
 		logger.Warn("backup", "event", "imported-reviews-not-read")
 		return

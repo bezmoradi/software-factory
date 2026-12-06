@@ -225,7 +225,7 @@ func useAgentReports(base context.Context, srv *page.Server, parts engineParts, 
 	if parts.routes != nil && parts.dispatcher != nil && parts.repos != nil {
 		report.home = &session.HomeSettings{Store: state.NewHomeSettings(cfg.records), MCP: mcpList(cfg), Logger: logger}
 		parts.dispatcher.UseHomeSettings(report.home)
-		rules = &session.AllowRules{Hosts: parts.dispatcher.RuleHosts, Repos: parts.repos, Audit: state.NewAudit(cfg.StateDir)}
+		rules = &session.AllowRules{Hosts: parts.dispatcher.RuleHosts, Repos: parts.repos, Audit: state.NewAudit(cfg.records)}
 	}
 	srv.UseAgentReports(report, rules)
 }

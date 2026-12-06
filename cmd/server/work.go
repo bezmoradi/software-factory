@@ -18,7 +18,7 @@ func workflowParts(cfg PageConfig, reg *session.Registry, repos *session.Repos, 
 	wc := session.WorkConfig{
 		Targets: targets, Doubled: doubled, Held: held, Heads: files.Reviews{}, History: files.Reader{}, Files: files.Reader{}, Bounded: files.Reader{}, Blobs: files.Reader{}, Repos: repos,
 		Reported: reg.Workflow, Store: state.NewWork(cfg.records), Logger: logger,
-		Contents: files.Reader{}, Audit: state.NewAudit(cfg.StateDir), Tell: tellSession(reg), Note: reg.NoteFor("work-type"), HistoryOnly: history, Texts: state.NewApprovedTexts(cfg.StateDir),
+		Contents: files.Reader{}, Audit: state.NewAudit(cfg.records), Tell: tellSession(reg), Note: reg.NoteFor("work-type"), HistoryOnly: history, Texts: state.NewApprovedTexts(cfg.StateDir),
 		Changes: files.Reader{}, Level: reg.PushLevel,
 	}
 	if reviews != nil {
@@ -83,7 +83,7 @@ func (p engineParts) auditPage(cfg PageConfig) session.AuditPage {
 	if p.dispatcher == nil {
 		return nil
 	}
-	return session.NewAuditLog(state.NewAudit(cfg.StateDir), p.dispatcher.PushTarget, p.dispatcher.HeldTarget)
+	return session.NewAuditLog(state.NewAudit(cfg.records), p.dispatcher.PushTarget, p.dispatcher.HeldTarget)
 }
 
 func (p engineParts) workPage() session.WorkPage {

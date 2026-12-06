@@ -26,7 +26,7 @@ func newWorkspace(parts engineParts, cfg PageConfig, logger shared.Logger) *sess
 		return nil
 	}
 	return session.NewWorkspace(session.WorkspaceConfig{Dir: cfg.Workspace, Disk: workspace.Disk{}, Sizes: workspace.Sizes{OpenTree: files.OpenTree}, Sessions: d.WorkspaceSessions,
-		Heads: files.Reviews{}, History: files.Reader{}, Main: parts.repos.Main, Audit: state.NewAudit(cfg.StateDir), Remove: d.Remove, Logger: logger})
+		Heads: files.Reviews{}, History: files.Reader{}, Main: parts.repos.Main, Audit: state.NewAudit(cfg.records), Remove: d.Remove, Logger: logger})
 }
 
 func useViews(srv *page.Server, parts engineParts, cfg PageConfig, reg *session.Registry, w *session.Workspace, logger shared.Logger) {
@@ -34,7 +34,7 @@ func useViews(srv *page.Server, parts engineParts, cfg PageConfig, reg *session.
 	if d == nil {
 		return
 	}
-	audit := state.NewAudit(cfg.StateDir)
+	audit := state.NewAudit(cfg.records)
 	recaps := session.NewRecaps(session.RecapsConfig{Audit: audit, Store: state.NewRecapSeen(cfg.records), Targets: d.PushTarget, Doubled: d.Doubled, Held: d.HeldTarget, Waiting: waitingIn(reg), Logger: logger})
 	var ws session.WorkspacePage
 	if w != nil {

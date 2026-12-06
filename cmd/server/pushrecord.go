@@ -10,7 +10,7 @@ func usePushRecords(srv *page.Server, reg *session.Registry, parts engineParts, 
 	if parts.dispatcher == nil || parts.pushes == nil {
 		return
 	}
-	rc := session.PushRecordsConfig{Encoder: page.PushRecordJSON{}, Targets: parts.dispatcher.PushTarget, Audit: state.NewAudit(cfg.StateDir), Checks: reg.AgentChecks, CardChecks: parts.pushes.CardChecks, Version: Version}
+	rc := session.PushRecordsConfig{Encoder: page.PushRecordJSON{}, Targets: parts.dispatcher.PushTarget, Audit: state.NewAudit(cfg.records), Checks: reg.AgentChecks, CardChecks: parts.pushes.CardChecks, Version: Version}
 	if parts.reviews != nil {
 		rc.Reviews = parts.reviews.Entries
 	}

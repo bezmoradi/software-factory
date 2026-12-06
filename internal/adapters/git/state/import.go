@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -28,7 +27,6 @@ const (
 	maxUnpacked      = 512 << 20
 	maxReportLines   = 200
 	maxReportText    = 300
-	keptReviews      = 500
 )
 
 type importedStoreJSON struct {
@@ -241,7 +239,7 @@ func unpack(r io.Reader, in string) (session.ImportReport, error) {
 		case row.class == classOut:
 			report.LeftOut = append(report.LeftOut, text(h.Name)+": "+row.label)
 			continue
-		case nested && name != reviewsFile:
+		case nested:
 			report.LeftOut = append(report.LeftOut, text(h.Name)+": not kept from an earlier import")
 			continue
 		case h.Size < 0 || h.Size > row.limit:
@@ -335,16 +333,6 @@ func (a Archive) checkStaged(in string, report *session.ImportReport) error {
 		}
 		report.Stores = append(report.Stores, session.ImportedStore{File: name, Class: string(row.class), Version: v, Label: row.label})
 	}
-	nested := filepath.Join(in, importedFolder)
-	if slices.Contains(staged(nested), reviewsFile) {
-		row, _ := rowOf(reviewsFile)
-		if _, err := versionCheck(nested, reviewsFile, row); err != nil {
-			return err
-		}
-		if _, err := (Reviews{Dir: nested}).Load(); err != nil {
-			return fmt.Errorf("imported/reviews.json isn't a record this engine reads: %w", err)
-		}
-	}
 	return nil
 }
 
@@ -365,14 +353,9 @@ func (a Archive) transform(in, out string, report *session.ImportReport) error {
 	for _, name := range staged(in) {
 		row, _ := rowOf(name)
 		var err error
-		switch {
-		case row.class == classDropped:
-		case name == reviewsFile:
-			err = displayReviews(in, shown)
-			if err == nil {
-				err = carriedBlocks(in, out)
-			}
-		case row.class == classDisplay:
+		switch row.class {
+		case classDropped:
+		case classDisplay:
 			err = copyRaw(in, shown, name, row.limit)
 		default:
 			err = copyRaw(in, out, name, row.limit)
@@ -381,43 +364,7 @@ func (a Archive) transform(in, out string, report *session.ImportReport) error {
 			return fmt.Errorf("%s couldn't be prepared: %w", name, err)
 		}
 	}
-	if !slices.Contains(staged(in), reviewsFile) && slices.Contains(staged(filepath.Join(in, importedFolder)), reviewsFile) {
-		if err := displayReviews(in, shown); err != nil {
-			return err
-		}
-		return carriedBlocks(in, out)
-	}
 	return nil
-}
-
-func carriedBlocks(in, out string) error {
-	var list []session.ReviewEntry
-	lost := session.ReviewsLost{}
-	for _, dir := range []string{filepath.Join(in, importedFolder), in} {
-		got, err := Reviews{Dir: dir}.Load()
-		if err != nil {
-			return err
-		}
-		l, err := Reviews{Dir: dir}.Lost()
-		if err != nil {
-			return err
-		}
-		if l.Blocks > 0 && (lost.Blocks == 0 || l.Since.Before(lost.Since)) {
-			lost.Since = l.Since
-		}
-		lost.Blocks += l.Blocks
-		list = append(list, got...)
-	}
-	blocks := session.ImportedBlocks(list)
-	if len(blocks) == 0 && lost.Blocks == 0 {
-		return nil
-	}
-	if lost.Blocks > 0 {
-		if err := write(out, reviewsFile, reviewsJSON{Version: reviewsVersion, Lost: &lostJSON{Blocks: lost.Blocks, Since: lost.Since}, Reviews: []reviewJSON{}}); err != nil {
-			return err
-		}
-	}
-	return Reviews{Dir: out}.Save(blocks)
 }
 
 func plural(n int, what string) string {
@@ -425,49 +372,6 @@ func plural(n int, what string) string {
 		return "1 " + what
 	}
 	return strconv.Itoa(n) + " " + what + "s"
-}
-
-func displayReviews(in, shown string) error {
-	var list []reviewJSON
-	for _, dir := range []string{filepath.Join(in, importedFolder), in} {
-		data, err := read(dir, reviewsFile)
-		if err != nil {
-			return err
-		}
-		if data == nil {
-			continue
-		}
-		var f reviewsJSON
-		if err := json.Unmarshal(data, &f); err != nil || f.Version < 1 || f.Version > reviewsVersion {
-			return errors.New("reviews.json isn't a review record this engine reads")
-		}
-		for _, r := range f.Reviews {
-			if f.Version == 1 || r.Run < 2 {
-				r.Run = 0
-			}
-			if f.Version == 1 {
-				r.Advisory = false
-			}
-			list = slices.DeleteFunc(list, func(x reviewJSON) bool {
-				return x.Commit == r.Commit && x.Branch == r.Branch && x.Agent == r.Agent && x.Run == r.Run
-			})
-			list = append(list, r)
-		}
-	}
-	if len(list) > keptReviews {
-		list = list[len(list)-keptReviews:]
-	}
-	f := reviewsJSON{Version: reviewsVersion, Reviews: list}
-	for {
-		data, err := encode(f)
-		if err != nil {
-			return err
-		}
-		if len(data) <= maxFile || len(f.Reviews) == 0 {
-			return writeFile(shown, reviewsFile, data)
-		}
-		f.Reviews = f.Reviews[max(1, len(f.Reviews)/10):]
-	}
 }
 
 func (a Archive) Last() (session.ImportReport, bool, error) {
@@ -532,7 +436,7 @@ func ApplyImport(b Base, now time.Time) (session.ImportReport, bool, error) {
 func apply(dir, out string, report *session.ImportReport) error {
 	for _, name := range staged(out) {
 		row, known := rowOf(name)
-		if !known || name == readyMark || name == stagedReport || row.place == placeAudit {
+		if !known || name == readyMark || name == stagedReport {
 			continue
 		}
 		if row.place == placeKeepOwn && exists(dir, name) {
@@ -552,93 +456,5 @@ func apply(dir, out string, report *session.ImportReport) error {
 			return fmt.Errorf("%s couldn't be put in place", name)
 		}
 	}
-	return mergeAudit(dir, out)
-}
-
-func mergeAudit(dir, out string) error {
-	var parts []string
-	for _, p := range []string{filepath.Join(out, "audit.1.jsonl"), filepath.Join(out, auditFile), filepath.Join(dir, "audit.1.jsonl")} {
-		if info, err := os.Lstat(p); err == nil && info.Mode().IsRegular() {
-			parts = append(parts, p)
-		}
-	}
-	if len(parts) == 0 || (len(parts) == 1 && filepath.Dir(parts[0]) == dir) {
-		return nil
-	}
-	total := int64(0)
-	for _, p := range parts {
-		info, err := os.Lstat(p)
-		if err != nil {
-			return err
-		}
-		total += info.Size()
-	}
-	f, err := os.CreateTemp(dir, ".audit.1.jsonl.*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	defer func() { _ = os.Remove(tmp) }()
-	if err := f.Chmod(0o600); err != nil {
-		_ = f.Close()
-		return err
-	}
-	t := &tailWriter{w: f, skip: max(total-maxAudit, 0)}
-	for _, p := range parts {
-		if err := appendTail(t, p); err != nil {
-			_ = f.Close()
-			return err
-		}
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, filepath.Join(dir, "audit.1.jsonl")); err != nil {
-		return err
-	}
-	noteDropped(dir, auditFile, t.dropped)
 	return nil
-}
-
-type tailWriter struct {
-	w       io.Writer
-	skip    int64
-	mid     bool
-	dropped int
-}
-
-func (t *tailWriter) Write(chunk []byte) (int, error) {
-	n := len(chunk)
-	for len(chunk) > 0 && (t.skip > 0 || t.mid) {
-		i := slices.Index(chunk, '\n')
-		if i < 0 {
-			t.skip -= int64(len(chunk))
-			t.mid = true
-			return n, nil
-		}
-		t.skip -= int64(i + 1)
-		t.mid = false
-		t.dropped++
-		chunk = chunk[i+1:]
-	}
-	if len(chunk) > 0 {
-		if _, err := t.w.Write(chunk); err != nil {
-			return 0, err
-		}
-	}
-	return n, nil
-}
-
-func appendTail(t *tailWriter, path string) error {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
-	_, err = io.Copy(t, f)
-	return err
 }

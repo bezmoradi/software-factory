@@ -19,7 +19,7 @@ func useKeep(srv *page.Server, reg *session.Registry, parts engineParts, cfg Pag
 	k := session.NewKeep(reg, d, session.KeepConfig{
 		Store:  keep.Store{Dir: filepath.Join(cfg.StateDir, state.KeepFolder), Workspace: cfg.Workspace, OpenTree: files.OpenTree},
 		Reader: files.Reader{}, Heads: files.Reviews{}, Main: parts.repos.Main,
-		Audit: state.NewAudit(cfg.StateDir), Logger: logger,
+		Audit: state.NewAudit(cfg.records), Logger: logger,
 	})
 	k.Prune()
 	srv.UseKeep(k)

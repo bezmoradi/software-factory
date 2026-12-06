@@ -434,7 +434,7 @@ func starter(base, sends context.Context, cfg PageConfig, reg *session.Registry,
 		Runs:         state.NewSessions(cfg.records),
 		Versions:     agentVersions,
 		Note:         reg.NoteFor("restart"),
-		Audit:        state.NewAudit(cfg.StateDir),
+		Audit:        state.NewAudit(cfg.records),
 		Identity:     identity,
 		KeyRoutes:    state.NewKeyRoutes(cfg.records),
 		DevChecks:    devChecks,
@@ -504,7 +504,7 @@ func pusher(base context.Context, cfg PageConfig, reg *session.Registry, d *sess
 	}
 	pc := session.PushesConfig{
 		Pusher: gitpush.Pusher{Reader: files.Reader{}, Client: client}, Heads: files.Reviews{}, History: files.Reader{}, Changes: files.Reader{},
-		Repos: repos, Audit: state.NewAudit(cfg.StateDir), Targets: d.PushTarget, Doubled: d.Doubled, Held: d.HeldTarget, Level: reg.PushLevel, Show: reg.SetPush, Base: base, Logger: logger,
+		Repos: repos, Audit: state.NewAudit(cfg.records), Targets: d.PushTarget, Doubled: d.Doubled, Held: d.HeldTarget, Level: reg.PushLevel, Show: reg.SetPush, Base: base, Logger: logger,
 		Tell: tellSession(reg), Note: reg.NoteFor("push"), Denials: state.NewDenials(cfg.records), Waiting: state.NewWaiting(cfg.records),
 		TurnBase: reg.TurnBase, Branch: files.Reader{}, Checks: reg.AgentChecks, Offers: session.PageOffers{Info: reg.Session},
 	}
@@ -675,7 +675,7 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error
 	if parts.plugins != nil {
 		_ = parts.plugins.VerifyInstalled(npm.Knackpack.ID)
 	}
-	go parts.settle(sends, state.NewAudit(cfg.StateDir))
+	go parts.settle(sends, state.NewAudit(cfg.records))
 	useAgentReports(sends, srv, parts, cfg, logger)
 	useViews(srv, parts, cfg, reg, ws, logger)
 	useSavedPrompts(srv, parts, cfg, logger)

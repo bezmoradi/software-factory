@@ -21,7 +21,6 @@ const (
 	manifestName   = "manifest.json"
 	importedFolder = "imported"
 	maxManifest    = 1 << 20
-	maxAuditFile   = maxAudit + 8<<20
 	maxPrefsFile   = 4096
 	prefsFile      = "prefs.json"
 	KeepFolder     = "keep"
@@ -42,7 +41,6 @@ type placing int
 const (
 	placeReplace placing = iota
 	placeKeepOwn
-	placeAudit
 )
 
 type storeRow struct {
@@ -53,16 +51,12 @@ type storeRow struct {
 	label   string
 }
 
-func loaded[T any](load func() (T, error)) error {
-	_, err := load()
-	return err
-}
-
 var stores = map[string]storeRow{
 	reposFile:           {class: classOut, label: "projects, which this engine keeps in its database, which this export doesn't hold yet"},
 	sessionsFile:        {class: classOut, label: "sessions, which this engine keeps in its database, which this export doesn't hold yet"},
 	workFile:            {class: classOut, label: "project settings and work types, which this engine keeps in its database, which this export doesn't hold yet"},
-	reviewsFile:         {class: classDisplay, version: reviewsVersion, label: "review records and overrides"},
+	reviewsFile:         {class: classOut, label: "review records and overrides, which this engine keeps in its database, which this export doesn't hold yet"},
+	importedFolder:      {class: classOut, label: "review records from an earlier import, which this engine keeps in its database, which this export doesn't hold yet"},
 	approvalsFile:       {class: classOut, label: "start-up approvals, which this engine keeps in its database, which this export doesn't hold yet"},
 	egressFile:          {class: classOut, label: "added hosts and the gateway, which this engine keeps in its database, which this export doesn't hold yet"},
 	keyRoutesFile:       {class: classOut, label: "whether a pasted key may be saved, which this engine keeps in its database, which this export doesn't hold yet"},
@@ -100,8 +94,8 @@ var stores = map[string]storeRow{
 	prefsFile:           {class: classKept, limit: maxPrefsFile, place: placeKeepOwn, label: "the page's old preferences, which software-factory-client now keeps"},
 	updateFile:          {class: classOut, label: "whether the engine checks for updates, and the release put off with Remind me later, which this engine keeps in its database, which this export doesn't hold yet"},
 	ApprovedFolder:      {class: classDisplay, version: approvedVersion, label: "the engine's copies of the requirements, plans and root causes the person approved, one file per session, for display only"},
-	auditFile:           {class: classKept, limit: maxAuditFile, place: placeAudit, label: "the audit"},
-	"audit.1.jsonl":     {class: classKept, limit: maxAuditFile, place: placeAudit, label: "the audit's older part"},
+	auditFile:           {class: classOut, label: "the audit, which this engine keeps in its database, which this export doesn't hold yet"},
+	"audit.1.jsonl":     {class: classOut, label: "the audit's older part, which this engine keeps in its database, which this export doesn't hold yet"},
 	tokensFile:          {class: classOut, label: "git host tokens are never exported"},
 	credentialsFile:     {class: classOut, label: "credentials for access grants are never exported"},
 	boxesFile:           {class: classOut, label: "session containers belong to the stack that made them"},
@@ -122,16 +116,6 @@ var stores = map[string]storeRow{
 	pairsFile:           {class: classOut, label: "sessions started together, which this engine no longer keeps"},
 }
 
-func ImportedReviews(dir string) func() ([]session.ReviewEntry, error) {
-	return func() ([]session.ReviewEntry, error) {
-		shown := filepath.Join(dir, importedFolder)
-		if _, err := os.Lstat(shown); errors.Is(err, os.ErrNotExist) {
-			return []session.ReviewEntry{}, nil
-		}
-		return Reviews{Dir: shown}.Load()
-	}
-}
-
 func rowOf(name string) (storeRow, bool) {
 	r, ok := stores[name]
 	if ok && r.limit == 0 {
@@ -145,19 +129,9 @@ func rowOf(name string) (storeRow, bool) {
 	return r, ok
 }
 
-func readsVersion(name string, v int) bool {
-	r, ok := rowOf(name)
-	if !ok || r.version == 0 {
-		return v == 1
-	}
-	return v >= 1 && v <= r.version
-}
-
 func checkStore(name, d, workspace string) error {
 	var err error
 	switch name {
-	case reviewsFile:
-		err = loaded(Reviews{Dir: d}.Load)
 	case prefsFile:
 		err = checkPrefs(d)
 	}
@@ -276,10 +250,6 @@ func (a Archive) plan() ([]exportItem, []leftOutJSON, error) {
 	var out []leftOutJSON
 	for _, e := range entries {
 		name := e.Name()
-		if e.IsDir() && name == importedFolder {
-			items = append(items, a.importedItems()...)
-			continue
-		}
 		if e.IsDir() && name == ApprovedFolder {
 			items = append(items, a.approvedItems()...)
 			continue
@@ -316,20 +286,6 @@ func (a Archive) plan() ([]exportItem, []leftOutJSON, error) {
 		items[i].version = v
 	}
 	return items, out, nil
-}
-
-func (a Archive) importedItems() []exportItem {
-	dir := filepath.Join(a.Dir, importedFolder)
-	if !ownDir(dir) {
-		return nil
-	}
-	f, _, err := openOwned(dir, reviewsFile)
-	if err != nil {
-		return nil
-	}
-	_ = f.Close()
-	row, _ := rowOf(reviewsFile)
-	return []exportItem{{name: importedFolder + "/" + reviewsFile, stored: filepath.Join(importedFolder, reviewsFile), row: row}}
 }
 
 func (a Archive) approvedItems() []exportItem {
