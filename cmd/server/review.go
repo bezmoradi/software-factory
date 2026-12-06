@@ -125,7 +125,7 @@ func reviewerAgents(cfg PageConfig, repos *session.Repos, packs *session.Packs, 
 	if repos == nil {
 		return nil, nil
 	}
-	rc := session.ReviewerAgentsConfig{Store: state.NewReviewerAgents(cfg.StateDir), Repos: repos, Audit: state.NewAudit(cfg.StateDir), Logger: logger}
+	rc := session.ReviewerAgentsConfig{Store: state.NewReviewerAgents(cfg.records), Repos: repos, Audit: state.NewAudit(cfg.StateDir), Logger: logger}
 	if packs != nil {
 		rc.Packs = packs
 	}

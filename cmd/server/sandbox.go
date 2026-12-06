@@ -127,7 +127,7 @@ func egressLists(cfg PageConfig, repos *session.Repos, logger shared.Logger) (*s
 		return nil, nil, nil, err
 	}
 	allow, err := session.NewAllowlist(session.AllowlistConfig{
-		Store: state.NewEgress(cfg.StateDir), Control: control, Base: sb.Allow, Deny: sb.Deny, Outside: sb.Outside,
+		Store: state.NewEgress(cfg.records), Control: control, Base: sb.Allow, Deny: sb.Deny, Outside: sb.Outside,
 		Repos: gitHostsOf(repos), Audit: state.NewAudit(cfg.StateDir), Logger: logger,
 	})
 	return allow, tc, control, err

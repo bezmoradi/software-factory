@@ -3,20 +3,24 @@ package state
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
+	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
 const homeSettingsFile = "agent-settings.json"
 
 type HomeSettings struct {
-	Dir string
-	mu  *sync.Mutex
+	rows rows
+	mu   *sync.Mutex
 }
 
-func NewHomeSettings(dir string) HomeSettings { return HomeSettings{Dir: dir, mu: &sync.Mutex{}} }
+func NewHomeSettings(b Base) HomeSettings {
+	return HomeSettings{rows: rows{store: b.records, part: "home-settings"}, mu: &sync.Mutex{}}
+}
 
 var _ session.HomeStore = HomeSettings{}
 
@@ -28,7 +32,8 @@ type homeEntryJSON struct {
 }
 
 type homeBoxJSON struct {
-	Box     string          `json:"box,omitempty"`
+	Version int             `json:"version"`
+	Box     string          `json:"box"`
 	At      time.Time       `json:"at"`
 	Since   time.Time       `json:"since"`
 	Entries []homeEntryJSON `json:"entries"`
@@ -37,18 +42,10 @@ type homeBoxJSON struct {
 	Dropped bool            `json:"dropped,omitempty"`
 }
 
-type homeSettingsJSON struct {
-	Version int `json:"version"`
-	homeBoxJSON
-	Boxes []homeBoxJSON `json:"boxes,omitempty"`
-}
-
-type homeBoxesJSON struct {
-	Version int           `json:"version"`
-	Boxes   []homeBoxJSON `json:"boxes"`
-}
-
-var errHomeUnread = errors.New(homeSettingsFile + " isn't a record this engine reads")
+var (
+	errHomeUnread = errors.New("the record of the agents' user settings isn't one this engine reads")
+	errHomeEntry  = errors.New("the record of the agents' user settings holds an entry this engine refuses")
+)
 
 func (s HomeSettings) lock() func() {
 	if s.mu == nil {
@@ -68,74 +65,75 @@ func homeRecordOf(b homeBoxJSON) (session.HomeRecord, error) {
 	}
 	entries, ok := session.CheckHomeEntries(entries)
 	if !ok {
-		return session.HomeRecord{}, errors.New(homeSettingsFile + " holds an entry this engine refuses")
+		return session.HomeRecord{}, errHomeEntry
 	}
 	changed := make([]string, 0, len(b.Changed))
 	for _, c := range b.Changed {
 		if len(c) > session.MaxHomeName+16 {
-			return session.HomeRecord{}, errors.New(homeSettingsFile + " holds an entry this engine refuses")
+			return session.HomeRecord{}, errHomeEntry
 		}
 		changed = append(changed, session.MaskHomeLine(c))
 	}
 	return session.HomeRecord{Box: b.Box, Entries: entries, At: b.At, Since: b.Since, Changed: changed, More: b.More, Dropped: b.Dropped}, nil
 }
 
+func homeBoxOf(sort string) string {
+	box, _, _ := strings.Cut(sort, "#")
+	return box
+}
+
 func (s HomeSettings) Load() ([]session.HomeRecord, error) {
 	defer s.lock()()
-	data, err := read(s.Dir, homeSettingsFile)
-	if err != nil || data == nil {
+	items, err := s.rows.load()
+	if err != nil || len(items) == 0 {
 		return nil, err
 	}
-	var f homeSettingsJSON
-	if err := json.Unmarshal(data, &f); err != nil || !readsVersion(homeSettingsFile, f.Version) {
+	var boxes []string
+	groups := map[string][]storage.Item{}
+	for _, it := range items {
+		box := homeBoxOf(it.Key.Sort)
+		if _, ok := groups[box]; !ok {
+			boxes = append(boxes, box)
+		}
+		groups[box] = append(groups[box], it)
+	}
+	if len(boxes) > session.MaxHomeBoxes {
 		return nil, errHomeUnread
 	}
-	if f.Version == 1 {
-		if f.Box == "" || f.Dropped {
-			return nil, nil
+	out := make([]session.HomeRecord, 0, len(boxes))
+	for _, box := range boxes {
+		data, found, err := blobOf(groups[box], box)
+		if err != nil || !found {
+			return nil, errHomeUnread
 		}
-		r, err := homeRecordOf(f.homeBoxJSON)
-		if err != nil {
-			return nil, err
+		var b homeBoxJSON
+		if err := json.Unmarshal(data, &b); err != nil || b.Version != 1 || b.Box != box {
+			return nil, errHomeUnread
 		}
-		return []session.HomeRecord{r}, nil
-	}
-	if len(f.Boxes) > session.MaxHomeBoxes {
-		return nil, errHomeUnread
-	}
-	out := make([]session.HomeRecord, 0, len(f.Boxes))
-	seen := map[string]bool{}
-	for _, b := range f.Boxes {
 		r, err := homeRecordOf(b)
 		if err != nil {
 			return nil, err
 		}
-		if seen[r.Box] {
-			return nil, errHomeUnread
-		}
-		seen[r.Box] = true
 		out = append(out, r)
 	}
 	return out, nil
 }
 
 func dropped(b homeBoxJSON) homeBoxJSON {
-	return homeBoxJSON{Box: b.Box, At: b.At, Since: b.Since, Entries: []homeEntryJSON{}, Changed: []string{}, Dropped: true}
+	return homeBoxJSON{Version: 1, Box: b.Box, At: b.At, Since: b.Since, Entries: []homeEntryJSON{}, Changed: []string{}, Dropped: true}
 }
 
 func (s HomeSettings) Save(records []session.HomeRecord) ([]string, error) {
 	defer s.lock()()
-	f := homeBoxesJSON{Version: writesVersion(homeSettingsFile), Boxes: make([]homeBoxJSON, 0, len(records))}
+	records = firstOfEach(records[:min(len(records), session.MaxHomeBoxes)], func(r session.HomeRecord) string { return r.Box })
+	boxes := make([]homeBoxJSON, 0, len(records))
 	sizes := make([]int, 0, len(records))
-	for _, r := range records[:min(len(records), session.MaxHomeBoxes)] {
+	for _, r := range records {
 		changed := make([]string, 0, len(r.Changed))
 		for _, c := range r.Changed {
 			changed = append(changed, session.MaskHomeLine(c))
 		}
-		b := homeBoxJSON{Box: r.Box, At: r.At, Since: r.Since, Entries: make([]homeEntryJSON, 0, len(r.Entries)), Changed: changed, More: r.More}
-		if b.Changed == nil {
-			b.Changed = []string{}
-		}
+		b := homeBoxJSON{Version: 1, Box: r.Box, At: r.At, Since: r.Since, Entries: make([]homeEntryJSON, 0, len(r.Entries)), Changed: changed, More: r.More}
 		size := 0
 		for _, e := range r.Entries {
 			b.Entries = append(b.Entries, homeEntryJSON{Name: e.Name, Kind: e.Kind, Hash: e.Hash, Class: e.Class})
@@ -147,26 +145,43 @@ func (s HomeSettings) Save(records []session.HomeRecord) ([]string, error) {
 		if r.Dropped {
 			b, size = dropped(b), 0
 		}
-		f.Boxes = append(f.Boxes, b)
+		boxes = append(boxes, b)
 		sizes = append(sizes, size)
 	}
-	var gone []string
-	for {
-		data, err := encode(f)
+	values := make([][]byte, len(boxes))
+	total := 0
+	for i, b := range boxes {
+		v, err := encodeValue(b)
 		if err != nil {
 			return nil, err
 		}
+		values[i] = v
+		total += len(v)
+	}
+	var gone []string
+	for {
 		largest := -1
-		for i, b := range f.Boxes {
+		for i, b := range boxes {
 			if !b.Dropped && (largest < 0 || sizes[i] > sizes[largest]) {
 				largest = i
 			}
 		}
-		if len(data) <= maxFile || largest < 0 {
-			return gone, writeBytes(s.Dir, homeSettingsFile, data)
+		if total <= maxFile || largest < 0 {
+			break
 		}
-		gone = append(gone, f.Boxes[largest].Box)
-		f.Boxes[largest] = dropped(f.Boxes[largest])
+		gone = append(gone, boxes[largest].Box)
+		boxes[largest] = dropped(boxes[largest])
 		sizes[largest] = 0
+		v, err := encodeValue(boxes[largest])
+		if err != nil {
+			return nil, err
+		}
+		total += len(v) - len(values[largest])
+		values[largest] = v
 	}
+	var want []row
+	for i, b := range boxes {
+		want = append(want, blobRows(b.Box, values[i])...)
+	}
+	return gone, s.rows.saveGroups(want, homeBoxOf)
 }

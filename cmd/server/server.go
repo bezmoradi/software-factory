@@ -383,7 +383,7 @@ func starter(base, sends context.Context, cfg PageConfig, reg *session.Registry,
 	if packs != nil {
 		source = packs
 	}
-	expected := &session.Expected{Store: state.NewExpectations(cfg.StateDir)}
+	expected := &session.Expected{Store: state.NewExpectations(cfg.records)}
 	agentFiles, err := reviewerAgents(cfg, repos, packs, logger)
 	if err != nil {
 		return engineParts{}, err
@@ -409,7 +409,7 @@ func starter(base, sends context.Context, cfg PageConfig, reg *session.Registry,
 	d = session.NewDispatcher(reg, session.DispatcherConfig{
 		Agents:       agents,
 		Boxes:        helper,
-		BoxStore:     state.NewBoxes(cfg.StateDir),
+		BoxStore:     state.NewBoxes(cfg.records),
 		Routes:       routes,
 		Folders:      boxFolders{workspace: cfg.Workspace, uploads: uploads, scratch: page.DocFiles{Workspace: cfg.Workspace, OpenBox: files.OpenBox, Folder: session.ScratchFolderName}},
 		Clones:       remote.Remote{Workspace: cfg.Workspace, CAFile: cfg.DevGitCA, OpenBox: files.OpenBox},
@@ -424,7 +424,7 @@ func starter(base, sends context.Context, cfg PageConfig, reg *session.Registry,
 		Installs:     installs,
 		Reviews:      reviews,
 		Startup:      files.Startup{},
-		Approvals:    state.NewApprovals(cfg.StateDir),
+		Approvals:    state.NewApprovals(cfg.records),
 		Expected:     expected,
 		Work:         work,
 		Packs:        sessionPacks(packs),
@@ -436,7 +436,7 @@ func starter(base, sends context.Context, cfg PageConfig, reg *session.Registry,
 		Note:         reg.NoteFor("restart"),
 		Audit:        state.NewAudit(cfg.StateDir),
 		Identity:     identity,
-		KeyRoutes:    state.NewKeyRoutes(cfg.StateDir),
+		KeyRoutes:    state.NewKeyRoutes(cfg.records),
 		DevChecks:    devChecks,
 		Logger:       logger,
 	})
@@ -611,7 +611,7 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error
 		public = bound
 	}
 	reg := session.New(Version, nil)
-	reg.UseNotes(state.NewNotes(cfg.StateDir))
+	reg.UseNotes(state.NewNotes(cfg.records))
 	uploads, err := useUploads(reg, os.Getenv, logger)
 	if err != nil {
 		_ = pageLn.Close()

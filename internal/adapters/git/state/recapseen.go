@@ -8,16 +8,22 @@ import (
 	"time"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
+	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
 const recapSeenFile = "recap-seen.json"
 
+var recapSeenKey = storage.Key{Part: "settings", Sort: "recap-seen"}
+
 type RecapSeen struct {
-	Dir string
+	dir string
+	doc doc
 	mu  *sync.Mutex
 }
 
-func NewRecapSeen(dir string) RecapSeen { return RecapSeen{Dir: dir, mu: &sync.Mutex{}} }
+func NewRecapSeen(b Base) RecapSeen {
+	return RecapSeen{dir: b.Dir, doc: doc{store: b.records, key: recapSeenKey}, mu: &sync.Mutex{}}
+}
 
 var _ session.RecapSeenStore = RecapSeen{}
 
@@ -34,17 +40,17 @@ type recapSeenJSON struct {
 func (r RecapSeen) Load() (map[string]time.Time, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	data, err := read(r.Dir, recapSeenFile)
+	data, found, err := r.doc.load()
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]time.Time{}
-	if data == nil {
+	if !found {
 		return out, nil
 	}
 	var f recapSeenJSON
 	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return nil, errors.New("recap-seen.json isn't a record this engine reads")
+		return nil, errors.New("the record of recap marks isn't one this engine reads")
 	}
 	for _, e := range f.Seen {
 		if sessionID.MatchString(e.SID) && !e.Seen.IsZero() && len(out) < session.MaxRecapSeen {
@@ -68,7 +74,7 @@ func (r RecapSeen) Save(seen map[string]time.Time) error {
 			capped++
 		}
 	}
-	noteDropped(r.Dir, recapSeenFile, capped)
+	noteDropped(r.dir, recapSeenFile, capped)
 	sort.Slice(f.Seen, func(i, j int) bool { return f.Seen[i].SID < f.Seen[j].SID })
-	return write(r.Dir, recapSeenFile, f)
+	return r.doc.save(f)
 }

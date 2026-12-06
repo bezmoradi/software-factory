@@ -35,7 +35,7 @@ func useViews(srv *page.Server, parts engineParts, cfg PageConfig, reg *session.
 		return
 	}
 	audit := state.NewAudit(cfg.StateDir)
-	recaps := session.NewRecaps(session.RecapsConfig{Audit: audit, Store: state.NewRecapSeen(cfg.StateDir), Targets: d.PushTarget, Doubled: d.Doubled, Held: d.HeldTarget, Waiting: waitingIn(reg), Logger: logger})
+	recaps := session.NewRecaps(session.RecapsConfig{Audit: audit, Store: state.NewRecapSeen(cfg.records), Targets: d.PushTarget, Doubled: d.Doubled, Held: d.HeldTarget, Waiting: waitingIn(reg), Logger: logger})
 	var ws session.WorkspacePage
 	if w != nil {
 		d.UseBranchState(w.BranchState)

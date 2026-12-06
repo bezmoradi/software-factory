@@ -20,7 +20,7 @@ func packParts(cfg PageConfig, pins *npm.Plugins, repos *session.Repos, logger s
 	if err != nil {
 		return nil, nil, err
 	}
-	packs, err := session.NewPacks(session.PacksConfig{Store: state.NewPacks(cfg.StateDir), Files: stored, Repos: repos, Audit: state.NewAudit(cfg.StateDir), Logger: logger})
+	packs, err := session.NewPacks(session.PacksConfig{Store: state.NewPacks(cfg.records), Files: stored, Repos: repos, Audit: state.NewAudit(cfg.StateDir), Logger: logger})
 	if err != nil {
 		return nil, nil, err
 	}

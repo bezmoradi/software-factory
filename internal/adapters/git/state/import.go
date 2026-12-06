@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -385,12 +384,6 @@ func (a Archive) transform(in, out string, report *session.ImportReport) error {
 			err = lessonsShown(in, out, report)
 		case row.class == classDisplay:
 			err = copyRaw(in, shown, name, row.limit)
-		case row.class == classOff:
-			report.Off = append(report.Off, offLines(name, in)...)
-			err = copyRaw(in, shown, name, row.limit)
-			if err == nil && name == egressFile {
-				err = egressBare(in, out)
-			}
 		default:
 			if name == reposFile {
 				recs, lerr := (Repos{Dir: in}).Load()
@@ -526,115 +519,11 @@ func lessonsShown(in, out string, report *session.ImportReport) error {
 	return err
 }
 
-func egressBare(in, out string) error {
-	_, ok, err := NewEgress(in).Load()
-	if err != nil || !ok {
-		return err
-	}
-	return NewEgress(out).Save(session.EgressSettings{})
-}
-
 func plural(n int, what string) string {
 	if n == 1 {
 		return "1 " + what
 	}
 	return strconv.Itoa(n) + " " + what + "s"
-}
-
-func offLines(name, in string) []string {
-	var out []string
-	switch name {
-	case egressFile:
-		e, _, err := NewEgress(in).Load()
-		if err != nil {
-			return nil
-		}
-		for _, h := range e.Added {
-			out = append(out, "Network access: the added host "+h.Name+" is off; add it again to turn it on")
-		}
-		if e.Gateway.URL != "" {
-			out = append(out, "Network access: the gateway "+e.Gateway.URL+" is off; set it again to turn it on")
-		}
-	case keyRoutesFile:
-		all, err := NewKeyRoutes(in).Load()
-		if err != nil {
-			return nil
-		}
-		for side, k := range all {
-			if k.Saved {
-				out = append(out, "A key pasted for the "+side+" isn't here; paste it again in the sign-in dialog")
-			}
-		}
-	case projectCommandsFile:
-		all, err := NewProjectCommands(in).Load()
-		if err != nil {
-			return nil
-		}
-		for id, c := range all {
-			if c.Check != "" {
-				out = append(out, id.Name+": the check command "+c.Check+" is off; set it again to turn it on")
-			}
-			if c.Setup != "" {
-				out = append(out, id.Name+": the setup command "+c.Setup+" is off; set it again to turn it on")
-			}
-		}
-	case reviewerAgentsFile:
-		st, err := NewReviewerAgents(in).Load()
-		if err != nil {
-			return nil
-		}
-		for _, f := range st.Files {
-			out = append(out, f.Project+": a reviewer agent file added on the page is off; add it again to turn it on")
-		}
-		for _, r := range st.Roles {
-			out = append(out, r.Project+": "+r.Name+" no longer fills the "+string(r.Role)+" role")
-		}
-	case packsFile:
-		st, err := NewPacks(in).Load()
-		if err != nil {
-			return nil
-		}
-		for _, p := range st.Packs {
-			out = append(out, "the pack "+p.Name+" "+p.Version+" isn't kept; add it again from git to use it")
-		}
-		for _, c := range st.Choices {
-			out = append(out, c.Project+": reviewed by knackpack again, not by the pack it used; pick its pack again")
-		}
-	case prFollowFile:
-		rec, err := NewPRFollows(in).Load()
-		if err != nil {
-			return nil
-		}
-		for id, s := range rec.Projects {
-			if s.Auto {
-				out = append(out, id.Name+": sending CI results and comments to the agent on its own is off")
-			}
-			if s.Assign {
-				out = append(out, id.Name+": assigning the pull request to you is off")
-			}
-		}
-		if n := len(rec.Follows); n > 0 {
-			out = append(out, plural(n, "pull request follow")+" kept for display only; nothing is followed")
-		}
-	case lookupsFile:
-		st, err := NewPackageLookups(in).Load()
-		if err != nil {
-			return nil
-		}
-		for _, p := range slices.Sorted(maps.Keys(st.Projects)) {
-			out = append(out, p+": public-registry lookups are off; turn them on again on the push card")
-		}
-	case signInFile:
-		all, err := NewExpectations(in).Load()
-		if err != nil {
-			return nil
-		}
-		for who, x := range all {
-			out = append(out, who+": the expected sign-in ("+string(x)+") is back to the default")
-		}
-	}
-	slices.Sort(out)
-	return out
 }
 
 func displayReviews(in, shown string) error {

@@ -7,8 +7,8 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/shared"
 )
 
-func checkCommandOf(dir string, repos *session.Repos) func(project string) string {
-	store := state.NewProjectCommands(dir)
+func checkCommandOf(b state.Base, repos *session.Repos) func(project string) string {
+	store := state.NewProjectCommands(b)
 	return func(project string) string {
 		list, err := repos.List()
 		if err != nil {
@@ -33,7 +33,7 @@ func useProjectViews(srv *page.Server, parts engineParts, cfg PageConfig, reg *s
 		return
 	}
 	audit := state.NewAudit(cfg.StateDir)
-	follows := state.NewPRFollows(cfg.StateDir)
+	follows := state.NewPRFollows(cfg.records)
 	decisions := session.NewDecisionLog(session.DecisionLogConfig{Store: state.NewDecisionLog(cfg.StateDir), Audit: audit, Writer: audit, Follows: follows.Load,
 		Repos: parts.repos, Note: reg.NoteFor(session.DecisionNoteSource), Logger: logger})
 	srv.UseMetrics(session.NewMetrics(session.MetricsConfig{Repos: parts.repos, Audit: audit, Reviews: state.Reviews{Dir: cfg.StateDir}.Load,

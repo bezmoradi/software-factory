@@ -33,7 +33,6 @@ type storeClass string
 const (
 	classKept    storeClass = session.ImportKept
 	classDisplay storeClass = session.ImportDisplay
-	classOff     storeClass = session.ImportOff
 	classDropped storeClass = session.ImportDropped
 	classOut     storeClass = session.ImportLeftOut
 )
@@ -64,23 +63,23 @@ var stores = map[string]storeRow{
 	sessionsFile:        {class: classKept, version: 1, label: "sessions, which come back stopped and as history only"},
 	workFile:            {class: classKept, version: 1, label: "project settings and work types; approvals come back for display only and automatic sends off"},
 	reviewsFile:         {class: classDisplay, version: reviewsVersion, label: "review records and overrides"},
-	approvalsFile:       {class: classDisplay, version: 1, label: "start-up approvals"},
-	egressFile:          {class: classOff, version: 1, place: placeKeepOwn, label: "added hosts and the gateway"},
-	keyRoutesFile:       {class: classOff, version: 1, label: "whether a pasted key may be saved"},
-	projectCommandsFile: {class: classOff, version: 1, label: "check and setup commands"},
-	reviewerAgentsFile:  {class: classOff, version: 1, label: "reviewer agent files and the roles they fill"},
-	packsFile:           {class: classOff, version: 1, label: "packs from git and the pack each project uses"},
-	prFollowFile:        {class: classOff, version: 1, label: "pull request follows, send on its own and assign"},
-	lookupsFile:         {class: classOff, version: 1, label: "public-registry lookups"},
-	signInFile:          {class: classOff, version: 1, label: "the expected sign-in methods, reset to the default"},
+	approvalsFile:       {class: classOut, label: "start-up approvals, which this engine keeps in its database, which this export doesn't hold yet"},
+	egressFile:          {class: classOut, label: "added hosts and the gateway, which this engine keeps in its database, which this export doesn't hold yet"},
+	keyRoutesFile:       {class: classOut, label: "whether a pasted key may be saved, which this engine keeps in its database, which this export doesn't hold yet"},
+	projectCommandsFile: {class: classOut, label: "check and setup commands, which this engine keeps in its database, which this export doesn't hold yet"},
+	reviewerAgentsFile:  {class: classOut, label: "reviewer agent files and the roles they fill, which this engine keeps in its database, which this export doesn't hold yet"},
+	packsFile:           {class: classOut, label: "packs from git and the pack each project uses, which this engine keeps in its database, which this export doesn't hold yet"},
+	prFollowFile:        {class: classOut, label: "pull request follows, send on its own and assign, which this engine keeps in its database, which this export doesn't hold yet"},
+	lookupsFile:         {class: classOut, label: "public-registry lookups, which this engine keeps in its database, which this export doesn't hold yet"},
+	signInFile:          {class: classOut, label: "the expected sign-in methods, which this engine keeps in its database, which this export doesn't hold yet"},
 	lessonsFile:         {class: classDisplay, version: 1, label: "lessons from repeated findings, for display only; suggested lines not yet approved are dropped"},
 	waitingFile:         {class: classDropped, version: 1, label: "automatic pushes waiting on reviews"},
 	splitsFile:          {class: classDropped, version: 1, label: "tasks an agent proposed from a goal, waiting for the person"},
 	forgeCardsFile:      {class: classDropped, version: 1, label: "waiting issue and pull request cards"},
 	copiesFile:          {class: classDropped, version: copiesVersion, label: "read-only copies of other repositories, whose files stay with the engine that fetched them"},
-	queuesFile:          {class: classDropped, version: 1, label: "queued messages"},
-	notesFile:           {class: classDropped, version: 1, label: "notes waiting for agents"},
-	homeSettingsFile:    {class: classDropped, version: 2, label: "the baseline of the agents' user settings"},
+	queuesFile:          {class: classOut, label: "queued messages, which this engine keeps in its database, which this export doesn't hold yet"},
+	notesFile:           {class: classOut, label: "notes waiting for agents, which this engine keeps in its database, which this export doesn't hold yet"},
+	homeSettingsFile:    {class: classOut, label: "the baseline of the agents' user settings, which this engine keeps in its database, which this export doesn't hold yet"},
 	verifyRunsFile:      {class: classDropped, version: 1, label: "verification runs, whose results count only on the engine that ran them"},
 	grantsFile:          {class: classDropped, version: grantsVersion, label: "access grants, which the person gives again on the page"},
 	presetsFile:         {class: classDropped, version: presetsVersion, label: "access presets, which name credentials an export never holds"},
@@ -90,12 +89,12 @@ var stores = map[string]storeRow{
 	haltFile:            {class: classOut, label: "away mode, which this engine keeps in its database, which this export doesn't hold yet"},
 	identityFile:        {class: classOut, label: "the name and email agents commit with, which this engine keeps in its database, which this export doesn't hold yet"},
 	personFile:          {class: classOut, label: "the local person's id, which this engine keeps in its database, which this export doesn't hold yet"},
-	portsFile:           {class: classKept, version: 1, label: "port ranges"},
-	modelsFile:          {class: classKept, version: 1, label: "model choices"},
+	portsFile:           {class: classOut, label: "port ranges, which this engine keeps in its database, which this export doesn't hold yet"},
+	modelsFile:          {class: classOut, label: "model choices, which this engine keeps in its database, which this export doesn't hold yet"},
 	savedPromptsFile:    {class: classKept, version: 1, label: "saved prompts"},
 	decisionLogFile:     {class: classKept, version: 1, label: "the person's edits to the decision log"},
 	walkthroughsFile:    {class: classKept, version: 1, label: "manual test lists"},
-	recapSeenFile:       {class: classKept, version: 1, label: "recap marks"},
+	recapSeenFile:       {class: classOut, label: "recap marks, which this engine keeps in its database, which this export doesn't hold yet"},
 	viewedFile:          {class: classKept, version: 1, label: "files marked viewed in the Changes view"},
 	dropsFile:           {class: classOut, label: "counts of dropped records, which this engine keeps in its database, which this export doesn't hold yet"},
 	prefsFile:           {class: classKept, limit: maxPrefsFile, place: placeKeepOwn, label: "the page's old preferences, which software-factory-client now keeps"},
@@ -179,38 +178,14 @@ func checkStore(name, d, workspace string) error {
 		err = loaded(NewWork(d).Load)
 	case reviewsFile:
 		err = loaded(Reviews{Dir: d}.Load)
-	case approvalsFile:
-		err = loaded(NewApprovals(d).Load)
-	case egressFile:
-		_, _, err = NewEgress(d).Load()
-	case keyRoutesFile:
-		err = loaded(NewKeyRoutes(d).Load)
-	case projectCommandsFile:
-		err = loaded(NewProjectCommands(d).Load)
-	case reviewerAgentsFile:
-		err = loaded(NewReviewerAgents(d).Load)
-	case packsFile:
-		err = loaded(NewPacks(d).Load)
-	case prFollowFile:
-		err = loaded(NewPRFollows(d).Load)
-	case lookupsFile:
-		err = loaded(NewPackageLookups(d).Load)
-	case signInFile:
-		err = loaded(NewExpectations(d).Load)
 	case capsFile:
 		err = loaded(NewCaps(d).Load)
 	case deniedFile:
 		err = loaded(NewDenials(d).Load)
-	case portsFile:
-		err = loaded(NewPorts(d).Load)
-	case modelsFile:
-		err = loaded(NewModels(d).Load)
 	case savedPromptsFile:
 		err = loaded(NewSavedPrompts(d).Load)
 	case walkthroughsFile:
 		err = loaded(NewWalkthroughs(d).Load)
-	case recapSeenFile:
-		err = loaded(NewRecapSeen(d).Load)
 	case viewedFile:
 		err = loaded(NewViewed(d).Load)
 	case decisionLogFile:

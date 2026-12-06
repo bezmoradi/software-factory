@@ -8,18 +8,25 @@ import (
 	"sync"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
+	"github.com/bezmoradi/software-factory/internal/core/storage"
 )
 
 const lookupsFile = "package-lookups.json"
 
-var lookupProject = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+var (
+	lookupProject = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+	lookupsKey    = storage.Key{Part: "settings", Sort: "lookups"}
+)
 
 type PackageLookups struct {
-	Dir string
+	dir string
+	doc doc
 	mu  *sync.Mutex
 }
 
-func NewPackageLookups(dir string) PackageLookups { return PackageLookups{Dir: dir, mu: &sync.Mutex{}} }
+func NewPackageLookups(b Base) PackageLookups {
+	return PackageLookups{dir: b.Dir, doc: doc{store: b.records, key: lookupsKey}, mu: &sync.Mutex{}}
+}
 
 var _ session.LookupStore = PackageLookups{}
 
@@ -35,7 +42,7 @@ type lookupsJSON struct {
 	Owner    string              `json:"owner,omitempty"`
 }
 
-var errLookups = errors.New("package-lookups.json isn't a list of projects this engine reads")
+var errLookups = errors.New("the record of public-registry lookups isn't one this engine reads")
 
 func (s PackageLookups) lock() func() {
 	if s.mu == nil {
@@ -48,11 +55,11 @@ func (s PackageLookups) lock() func() {
 func (s PackageLookups) Load() (session.LookupState, error) {
 	defer s.lock()()
 	out := session.LookupState{Projects: map[string]bool{}}
-	data, err := read(s.Dir, lookupsFile)
+	data, found, err := s.doc.load()
 	if err != nil {
 		return session.LookupState{}, err
 	}
-	if data == nil {
+	if !found {
 		return out, nil
 	}
 	var f lookupsJSON
@@ -75,7 +82,7 @@ func (s PackageLookups) Load() (session.LookupState, error) {
 }
 
 func (s PackageLookups) Save(st session.LookupState) error {
-	owner := ownerIn(s.Dir)
+	owner := ownerIn(s.dir)
 	defer s.lock()()
 	out := []string{}
 	for p, on := range st.Projects {
@@ -93,5 +100,5 @@ func (s PackageLookups) Save(st session.LookupState) error {
 			f.Removed = append(f.Removed, removedLookupJSON{Project: r.ID.Name, URL: r.ID.URL})
 		}
 	}
-	return write(s.Dir, lookupsFile, f)
+	return s.doc.save(f)
 }

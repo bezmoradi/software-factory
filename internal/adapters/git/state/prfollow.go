@@ -1,7 +1,6 @@
 package state
 
 import (
-	"cmp"
 	"encoding/json"
 	"errors"
 	"regexp"
@@ -25,15 +24,24 @@ const (
 var followKey = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 type PRFollows struct {
-	Dir string
-	mu  *sync.Mutex
+	dir  string
+	rows rows
+	mu   *sync.Mutex
 }
 
-func NewPRFollows(dir string) PRFollows { return PRFollows{Dir: dir, mu: &sync.Mutex{}} }
+func NewPRFollows(b Base) PRFollows {
+	return PRFollows{dir: b.Dir, rows: rows{store: b.records, part: "prfollow"}, mu: &sync.Mutex{}}
+}
+
+const (
+	followRow   = "follow#"
+	settingsRow = "settings#"
+)
 
 var _ session.FollowStore = PRFollows{}
 
 type followJSON struct {
+	Version   int            `json:"version"`
 	SID       string         `json:"sid"`
 	Project   string         `json:"project"`
 	Branch    string         `json:"branch"`
@@ -63,6 +71,7 @@ type reviewedJSON struct {
 }
 
 type followSettingsJSON struct {
+	Version int      `json:"version"`
 	Project string   `json:"project"`
 	URL     string   `json:"url"`
 	Bots    []string `json:"bots,omitempty"`
@@ -71,11 +80,7 @@ type followSettingsJSON struct {
 	Owner   string   `json:"owner,omitempty"`
 }
 
-type prFollowsJSON struct {
-	Version  int                  `json:"version"`
-	Follows  []followJSON         `json:"follows"`
-	Settings []followSettingsJSON `json:"settings"`
-}
+var errFollows = errors.New("the record of followed pull requests isn't one this engine reads")
 
 func validProject(id session.ProjectID) bool {
 	return id.Name != "" && cleanText(id.Name, maxFollowProject) && id.URL != "" && cleanText(id.URL, maxProjectURL)
@@ -167,16 +172,42 @@ func (s PRFollows) Load() (session.FollowRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := session.FollowRecord{Projects: map[session.ProjectID]session.FollowSettings{}}
-	data, err := read(s.Dir, prFollowFile)
-	if err != nil || data == nil {
+	items, err := s.rows.load()
+	if err != nil {
 		return out, err
 	}
-	var f prFollowsJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return out, errors.New(prFollowFile + " isn't a record of followed pull requests this engine reads")
+	var follows []followJSON
+	var settings []followSettingsJSON
+	for _, it := range items {
+		var v struct {
+			Version int `json:"version"`
+		}
+		if err := json.Unmarshal(it.Value, &v); err != nil || v.Version != 1 {
+			return session.FollowRecord{Projects: map[session.ProjectID]session.FollowSettings{}}, errFollows
+		}
+		switch {
+		case strings.HasPrefix(it.Key.Sort, followRow):
+			var j followJSON
+			if err := json.Unmarshal(it.Value, &j); err != nil {
+				return session.FollowRecord{Projects: map[session.ProjectID]session.FollowSettings{}}, errFollows
+			}
+			if it.Key.Sort == followRow+j.SID {
+				follows = append(follows, j)
+			}
+		case strings.HasPrefix(it.Key.Sort, settingsRow):
+			var j followSettingsJSON
+			if err := json.Unmarshal(it.Value, &j); err != nil {
+				return session.FollowRecord{Projects: map[session.ProjectID]session.FollowSettings{}}, errFollows
+			}
+			if it.Key.Sort == settingsRow+idSort(j.Project, j.URL) {
+				settings = append(settings, j)
+			}
+		default:
+			return session.FollowRecord{Projects: map[session.ProjectID]session.FollowSettings{}}, errFollows
+		}
 	}
 	seen := map[string]bool{}
-	for _, j := range f.Follows {
+	for _, j := range follows {
 		v, ok := followOf(j)
 		if !ok || seen[v.SID] || len(out.Follows) >= session.MaxFollowed {
 			continue
@@ -184,7 +215,7 @@ func (s PRFollows) Load() (session.FollowRecord, error) {
 		seen[v.SID] = true
 		out.Follows = append(out.Follows, v)
 	}
-	for _, j := range f.Settings {
+	for _, j := range settings {
 		v, ok := settingsOf(j)
 		id := session.ProjectID{Name: j.Project, URL: j.URL}
 		if !ok || !validProject(id) || len(out.Projects) >= session.MaxFollowed {
@@ -196,35 +227,42 @@ func (s PRFollows) Load() (session.FollowRecord, error) {
 }
 
 func (s PRFollows) Save(rec session.FollowRecord) error {
-	owner := ownerIn(s.Dir)
+	owner := ownerIn(s.dir)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	f := prFollowsJSON{Version: 1, Follows: []followJSON{}, Settings: []followSettingsJSON{}}
-	capped := 0
+	want := []row{}
+	follows, settings, capped := 0, 0, 0
 	for _, v := range rec.Follows {
-		j := followJSON{SID: v.SID, Project: v.Project, Branch: v.Branch, Issue: v.Issue, IssueSent: v.IssueSent, Watch: v.Watch, Pushed: v.Pushed.UTC(), Number: v.Number,
+		j := followJSON{Version: 1, SID: v.SID, Project: v.Project, Branch: v.Branch, Issue: v.Issue, IssueSent: v.IssueSent, Watch: v.Watch, Pushed: v.Pushed.UTC(), Number: v.Number,
 			URL: v.URL, Opened: v.Opened, Done: v.Done, DoneAt: v.DoneAt.UTC(), CheckSent: v.CheckSent, SeenAt: v.SeenAt.UTC(), SeenURLs: v.SeenURLs, Rounds: v.Rounds, AutoStop: v.AutoStop,
 			Reviewed: reviewedJSONOf(v.Reviewed), Counted: v.Counted}
 		clean, ok := followOf(j)
 		j.Reviewed, j.Counted = reviewedJSONOf(clean.Reviewed), clean.Counted
-		if ok && len(f.Follows) >= session.MaxFollowed {
+		if ok && follows >= session.MaxFollowed {
 			capped++
 		}
-		if !ok || len(f.Follows) >= session.MaxFollowed {
+		if !ok || follows >= session.MaxFollowed {
 			continue
 		}
-		f.Follows = append(f.Follows, j)
+		r, err := newRow(followRow+j.SID, j)
+		if err != nil {
+			return err
+		}
+		want = append(want, r)
+		follows++
 	}
 	for id, v := range rec.Projects {
-		j := followSettingsJSON{Owner: owner, Project: id.Name, URL: id.URL, Bots: v.Bots, Auto: v.Auto, Assign: v.Assign}
-		if _, ok := settingsOf(j); !ok || !validProject(id) || len(f.Settings) >= session.MaxFollowed {
+		j := followSettingsJSON{Version: 1, Owner: owner, Project: id.Name, URL: id.URL, Bots: v.Bots, Auto: v.Auto, Assign: v.Assign}
+		if _, ok := settingsOf(j); !ok || !validProject(id) || settings >= session.MaxFollowed {
 			continue
 		}
-		f.Settings = append(f.Settings, j)
+		r, err := newRow(settingsRow+idSort(id.Name, id.URL), j)
+		if err != nil {
+			return err
+		}
+		want = append(want, r)
+		settings++
 	}
-	slices.SortFunc(f.Settings, func(a, b followSettingsJSON) int {
-		return cmp.Or(cmp.Compare(a.Project, b.Project), cmp.Compare(a.URL, b.URL))
-	})
-	noteDropped(s.Dir, prFollowFile, capped)
-	return write(s.Dir, prFollowFile, f)
+	noteDropped(s.dir, prFollowFile, capped)
+	return s.rows.saveEach(want)
 }

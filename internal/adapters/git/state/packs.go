@@ -5,6 +5,7 @@ import (
 	"errors"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,13 +22,21 @@ var (
 )
 
 type Packs struct {
-	Dir string
-	mu  *sync.Mutex
+	dir  string
+	rows ordered
+	mu   *sync.Mutex
 }
 
-func NewPacks(dir string) Packs { return Packs{Dir: dir, mu: &sync.Mutex{}} }
+func NewPacks(b Base) Packs {
+	return Packs{dir: b.Dir, rows: ordered{rows{store: b.records, part: "packs"}}, mu: &sync.Mutex{}}
+}
 
 var _ session.PackStore = Packs{}
+
+const (
+	packRow   = "pack#"
+	choiceRow = "choice#"
+)
 
 type packSourceJSON struct {
 	Kind   string `json:"kind"`
@@ -42,10 +51,12 @@ type packDocsJSON struct {
 }
 
 type packJSON struct {
+	Version       int               `json:"version"`
+	Order         int64             `json:"order"`
 	Digest        string            `json:"digest"`
 	SessionDigest string            `json:"sessionDigest"`
 	Name          string            `json:"name"`
-	Version       string            `json:"version"`
+	PackVersion   string            `json:"packVersion"`
 	Source        packSourceJSON    `json:"source"`
 	Roles         map[string]string `json:"roles"`
 	Steps         map[string]string `json:"steps"`
@@ -57,36 +68,60 @@ type packJSON struct {
 }
 
 type packChoiceJSON struct {
+	Version int    `json:"version"`
+	Order   int64  `json:"order"`
 	Project string `json:"project"`
 	URL     string `json:"url"`
 	Pack    string `json:"pack"`
 	Owner   string `json:"owner,omitempty"`
 }
 
-type packsJSON struct {
-	Version int              `json:"version"`
-	Packs   []packJSON       `json:"packs"`
-	Choices []packChoiceJSON `json:"choices"`
-}
+var errPacks = errors.New("the record of packs isn't one this engine reads")
 
 func (s Packs) Load() (session.PackState, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	data, err := read(s.Dir, packsFile)
-	if err != nil || data == nil {
+	items, err := s.rows.load()
+	if err != nil {
 		return session.PackState{}, err
 	}
-	var f packsJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return session.PackState{}, errors.New(packsFile + " isn't a packs record this engine reads")
+	var packs []packJSON
+	var choices []packChoiceJSON
+	for _, it := range items {
+		var v struct {
+			Version int `json:"version"`
+		}
+		if err := json.Unmarshal(it.Value, &v); err != nil || v.Version != 1 {
+			return session.PackState{}, errPacks
+		}
+		switch {
+		case strings.HasPrefix(it.Key.Sort, packRow):
+			var p packJSON
+			if err := json.Unmarshal(it.Value, &p); err != nil {
+				return session.PackState{}, errPacks
+			}
+			if it.Key.Sort == packRow+p.Digest {
+				packs = append(packs, p)
+			}
+		case strings.HasPrefix(it.Key.Sort, choiceRow):
+			var c packChoiceJSON
+			if err := json.Unmarshal(it.Value, &c); err != nil {
+				return session.PackState{}, errPacks
+			}
+			if it.Key.Sort == choiceRow+idSort(c.Project, c.URL) {
+				choices = append(choices, c)
+			}
+		default:
+			return session.PackState{}, errPacks
+		}
 	}
 	var out session.PackState
-	for _, p := range f.Packs {
+	for _, p := range packs {
 		if sp, ok := storedPack(p); ok && len(out.Packs) < session.MaxPacks && !slices.ContainsFunc(out.Packs, func(x session.StoredPack) bool { return x.Digest == sp.Digest }) {
 			out.Packs = append(out.Packs, sp)
 		}
 	}
-	for _, c := range f.Choices {
+	for _, c := range choices {
 		known := c.Pack == session.PackKnackpack || c.Pack == session.PackNone || slices.ContainsFunc(out.Packs, func(x session.StoredPack) bool { return x.Digest == c.Pack })
 		if c.Project == "" || !known {
 			continue
@@ -97,11 +132,11 @@ func (s Packs) Load() (session.PackState, error) {
 }
 
 func storedPack(p packJSON) (session.StoredPack, bool) {
-	if !session.PackDigest.MatchString(p.Digest) || !session.PackDigest.MatchString(p.SessionDigest) || workflow.PackNameProblem(p.Name) != "" || !workflow.PackVersion(p.Version) ||
+	if !session.PackDigest.MatchString(p.Digest) || !session.PackDigest.MatchString(p.SessionDigest) || workflow.PackNameProblem(p.Name) != "" || !workflow.PackVersion(p.PackVersion) ||
 		!sourceKnown(p.Source) || len(p.Agents) > 100 || len(p.CodeFiles) > 51 {
 		return session.StoredPack{}, false
 	}
-	m := workflow.PackManifest{Name: p.Name, Version: p.Version, Roles: map[review.Role]string{}, Steps: map[workflow.Step]string{}}
+	m := workflow.PackManifest{Name: p.Name, Version: p.PackVersion, Roles: map[review.Role]string{}, Steps: map[workflow.Step]string{}}
 	for k, v := range p.Roles {
 		if role := review.Role(k); slices.Contains(review.Roles, role) && slices.Contains(p.Agents, v) {
 			m.Roles[role] = v
@@ -121,7 +156,7 @@ func storedPack(p packJSON) (session.StoredPack, bool) {
 			agents = append(agents, a)
 		}
 	}
-	return session.StoredPack{Digest: p.Digest, SessionDigest: p.SessionDigest, Name: p.Name, Version: p.Version,
+	return session.StoredPack{Digest: p.Digest, SessionDigest: p.SessionDigest, Name: p.Name, Version: p.PackVersion,
 		Source: session.PackSource{Kind: p.Source.Kind, URL: p.Source.URL, Commit: p.Source.Commit}, Manifest: m, Agents: agents,
 		CodeFiles: slices.Clone(p.CodeFiles), AddedAt: p.AddedAt}, true
 }
@@ -137,12 +172,12 @@ func sourceKnown(s packSourceJSON) bool {
 }
 
 func (s Packs) Save(st session.PackState) error {
-	owner := ownerIn(s.Dir)
+	owner := ownerIn(s.dir)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	f := packsJSON{Version: 1, Packs: make([]packJSON, 0, len(st.Packs)), Choices: make([]packChoiceJSON, 0, len(st.Choices))}
+	want := make([]orderedRow, 0, len(st.Packs)+len(st.Choices))
 	for _, p := range st.Packs {
-		j := packJSON{Owner: owner, Digest: p.Digest, SessionDigest: p.SessionDigest, Name: p.Name, Version: p.Version,
+		j := packJSON{Version: 1, Owner: owner, Digest: p.Digest, SessionDigest: p.SessionDigest, Name: p.Name, PackVersion: p.Version,
 			Source: packSourceJSON{Kind: p.Source.Kind, URL: p.Source.URL, Commit: p.Source.Commit}, Roles: map[string]string{}, Steps: map[string]string{},
 			Agents: nonNilStrings(p.Agents), CodeFiles: nonNilStrings(p.CodeFiles), AddedAt: p.AddedAt.UTC()}
 		for role, agent := range p.Manifest.Roles {
@@ -154,12 +189,19 @@ func (s Packs) Save(st session.PackState) error {
 		if d := p.Manifest.Documents; d != nil {
 			j.Documents = &packDocsJSON{Folder: d.Folder, Requirements: d.Requirements, Plan: d.Plan}
 		}
-		f.Packs = append(f.Packs, j)
+		want = append(want, orderedRow{sort: packRow + p.Digest, encode: func(n int64) ([]byte, error) {
+			j.Order = n
+			return encodeValue(j)
+		}})
 	}
 	for _, c := range st.Choices {
-		f.Choices = append(f.Choices, packChoiceJSON{Owner: owner, Project: c.Project, URL: c.URL, Pack: c.Pack})
+		j := packChoiceJSON{Version: 1, Owner: owner, Project: c.Project, URL: c.URL, Pack: c.Pack}
+		want = append(want, orderedRow{sort: choiceRow + idSort(c.Project, c.URL), encode: func(n int64) ([]byte, error) {
+			j.Order = n
+			return encodeValue(j)
+		}})
 	}
-	return write(s.Dir, packsFile, f)
+	return s.rows.saveEach(want)
 }
 
 func nonNilStrings(list []string) []string {

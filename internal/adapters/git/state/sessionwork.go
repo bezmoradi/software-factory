@@ -3,8 +3,10 @@ package state
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,37 +22,47 @@ const (
 	maxStoredProjects   = 1000
 	maxStoredSessions   = 1000
 	maxStoredRoles      = 4000
+	sessionRow          = "session#"
+	roleRow             = "role#"
 )
 
 type ProjectCommands struct {
-	Dir string
-	mu  *sync.Mutex
+	dir  string
+	rows rows
+	mu   *sync.Mutex
 }
 
 type Queues struct {
-	Dir string
-	mu  *sync.Mutex
+	rows rows
+	mu   *sync.Mutex
 }
 
 type Ports struct {
-	Dir string
-	mu  *sync.Mutex
+	rows rows
+	mu   *sync.Mutex
 }
 
 type Models struct {
-	Dir string
-	mu  *sync.Mutex
+	dir  string
+	rows rows
+	mu   *sync.Mutex
 }
 
-func NewProjectCommands(dir string) ProjectCommands {
-	return ProjectCommands{Dir: dir, mu: &sync.Mutex{}}
+func NewProjectCommands(b Base) ProjectCommands {
+	return ProjectCommands{dir: b.Dir, rows: rows{store: b.records, part: "project-commands"}, mu: &sync.Mutex{}}
 }
 
-func NewQueues(dir string) Queues { return Queues{Dir: dir, mu: &sync.Mutex{}} }
+func NewQueues(b Base) Queues {
+	return Queues{rows: rows{store: b.records, part: "queues"}, mu: &sync.Mutex{}}
+}
 
-func NewPorts(dir string) Ports { return Ports{Dir: dir, mu: &sync.Mutex{}} }
+func NewPorts(b Base) Ports {
+	return Ports{rows: rows{store: b.records, part: "ports"}, mu: &sync.Mutex{}}
+}
 
-func NewModels(dir string) Models { return Models{Dir: dir, mu: &sync.Mutex{}} }
+func NewModels(b Base) Models {
+	return Models{dir: b.Dir, rows: rows{store: b.records, part: "models"}, mu: &sync.Mutex{}}
+}
 
 var (
 	_ session.ProjectCommandStore = ProjectCommands{}
@@ -68,6 +80,7 @@ func locked(mu *sync.Mutex) func() {
 }
 
 type projectCommandJSON struct {
+	Version int    `json:"version"`
 	Project string `json:"project"`
 	URL     string `json:"url"`
 	Check   string `json:"check,omitempty"`
@@ -77,29 +90,24 @@ type projectCommandJSON struct {
 	Owner   string `json:"owner,omitempty"`
 }
 
-type projectCommandsJSON struct {
-	Version  int                  `json:"version"`
-	Projects []projectCommandJSON `json:"projects"`
-}
-
 func (s ProjectCommands) Load() (map[session.ProjectID]session.ProjectCommands, error) {
 	defer locked(s.mu)()
-	data, err := read(s.Dir, projectCommandsFile)
+	items, err := s.rows.load()
 	out := map[session.ProjectID]session.ProjectCommands{}
-	if err != nil || data == nil {
+	if err != nil {
 		return out, err
 	}
-	var f projectCommandsJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return out, errors.New("project-commands.json isn't a record of project commands this engine reads")
-	}
-	for _, p := range f.Projects {
+	for _, it := range items {
+		var p projectCommandJSON
+		if err := json.Unmarshal(it.Value, &p); err != nil || p.Version != 1 {
+			return map[session.ProjectID]session.ProjectCommands{}, errors.New("the record of project commands isn't one this engine reads")
+		}
 		check, okCheck := session.CheckProjectCommand(p.Check)
 		setup, okSetup := session.CheckProjectCommand(p.Setup)
 		image, okImage := session.CheckVerifyImage(p.Image)
 		browser, okBrowser := session.CheckProjectCommand(p.Browser)
 		id := session.ProjectID{Name: p.Project, URL: p.URL}
-		if len(p.Project) > 400 || !validProject(id) || !okCheck || !okSetup || !okImage || !okBrowser || len(out) >= maxStoredProjects {
+		if it.Key.Sort != idSort(p.Project, p.URL) || len(p.Project) > 400 || !validProject(id) || !okCheck || !okSetup || !okImage || !okBrowser || len(out) >= maxStoredProjects {
 			continue
 		}
 		out[id] = session.ProjectCommands{Check: check, Setup: setup, Image: image, Browser: browser}
@@ -108,22 +116,20 @@ func (s ProjectCommands) Load() (map[session.ProjectID]session.ProjectCommands, 
 }
 
 func (s ProjectCommands) Save(all map[session.ProjectID]session.ProjectCommands) error {
-	owner := ownerIn(s.Dir)
+	owner := ownerIn(s.dir)
 	defer locked(s.mu)()
-	f := projectCommandsJSON{Version: 1, Projects: []projectCommandJSON{}}
+	want := []row{}
 	for id, c := range all {
-		if len(f.Projects) < maxStoredProjects {
-			f.Projects = append(f.Projects, projectCommandJSON{Owner: owner, Project: id.Name, URL: id.URL, Check: c.Check, Setup: c.Setup, Image: c.Image, Browser: c.Browser})
+		if len(want) >= maxStoredProjects {
+			continue
 		}
+		r, err := newRow(idSort(id.Name, id.URL), projectCommandJSON{Version: 1, Owner: owner, Project: id.Name, URL: id.URL, Check: c.Check, Setup: c.Setup, Image: c.Image, Browser: c.Browser})
+		if err != nil {
+			return err
+		}
+		want = append(want, r)
 	}
-	sort.Slice(f.Projects, func(i, j int) bool {
-		a, b := f.Projects[i], f.Projects[j]
-		if a.Project != b.Project {
-			return a.Project < b.Project
-		}
-		return a.URL < b.URL
-	})
-	return write(s.Dir, projectCommandsFile, f)
+	return s.rows.saveEach(want)
 }
 
 type queuedJSON struct {
@@ -134,32 +140,36 @@ type queuedJSON struct {
 }
 
 type queueJSON struct {
+	Version int          `json:"version"`
 	SID     string       `json:"sid"`
 	Items   []queuedJSON `json:"items"`
 	Stopped string       `json:"stopped,omitempty"`
 }
 
-type queuesJSON struct {
-	Version  int         `json:"version"`
-	Sessions []queueJSON `json:"sessions"`
+func queueSort(sid string, i int) string {
+	return fmt.Sprintf("%s#%02d", sid, i)
 }
 
 func (s Queues) Load() (map[string]session.QueueState, error) {
 	defer locked(s.mu)()
-	data, err := read(s.Dir, queuesFile)
+	items, err := s.rows.load()
 	out := map[string]session.QueueState{}
-	if err != nil || data == nil {
+	if err != nil {
 		return out, err
 	}
-	var f queuesJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return out, errors.New("queues.json isn't a record of queued messages this engine reads")
-	}
-	for _, q := range f.Sessions {
-		if !sessionID.MatchString(q.SID) || len(out) >= maxStoredSessions {
+	for _, it := range items {
+		var q queueJSON
+		if err := json.Unmarshal(it.Value, &q); err != nil || q.Version != 1 {
+			return map[string]session.QueueState{}, errors.New("the record of queued messages isn't one this engine reads")
+		}
+		sid, _, _ := strings.Cut(it.Key.Sort, "#")
+		st, known := out[q.SID]
+		if sid != q.SID || !sessionID.MatchString(q.SID) || !known && len(out) >= maxStoredSessions {
 			continue
 		}
-		st := session.QueueState{Stopped: q.Stopped}
+		if !known {
+			st.Stopped = q.Stopped
+		}
 		for _, m := range q.Items {
 			if len(st.Items) < session.MaxQueue {
 				st.Items = append(st.Items, session.QueuedMessage{ID: m.ID, Text: m.Text, At: m.At, Typed: m.Typed})
@@ -172,44 +182,51 @@ func (s Queues) Load() (map[string]session.QueueState, error) {
 
 func (s Queues) Save(all map[string]session.QueueState) error {
 	defer locked(s.mu)()
-	f := queuesJSON{Version: 1, Sessions: []queueJSON{}}
+	sids := make([]string, 0, len(all))
 	for sid, st := range all {
-		if !sessionID.MatchString(sid) || len(st.Items) == 0 || len(f.Sessions) >= maxStoredSessions {
+		if !sessionID.MatchString(sid) || len(st.Items) == 0 || len(sids) >= maxStoredSessions {
 			continue
 		}
-		q := queueJSON{SID: sid, Stopped: st.Stopped, Items: []queuedJSON{}}
-		for _, m := range st.Items[:min(len(st.Items), session.MaxQueue)] {
-			q.Items = append(q.Items, queuedJSON{ID: m.ID, Text: m.Text, At: m.At.UTC(), Typed: m.Typed})
-		}
-		f.Sessions = append(f.Sessions, q)
+		sids = append(sids, sid)
 	}
-	sort.Slice(f.Sessions, func(i, j int) bool { return f.Sessions[i].SID < f.Sessions[j].SID })
-	return write(s.Dir, queuesFile, f)
+	sort.Strings(sids)
+	want := []row{}
+	for _, sid := range sids {
+		st := all[sid]
+		for i, m := range st.Items[:min(len(st.Items), session.MaxQueue)] {
+			q := queueJSON{Version: 1, SID: sid, Items: []queuedJSON{{ID: m.ID, Text: m.Text, At: m.At.UTC(), Typed: m.Typed}}}
+			if i == 0 {
+				q.Stopped = st.Stopped
+			}
+			r, err := newRow(queueSort(sid, i), q)
+			if err != nil {
+				return err
+			}
+			want = append(want, r)
+		}
+	}
+	return s.rows.saveEach(want)
 }
 
 type portJSON struct {
-	SID  string `json:"sid"`
-	Base int    `json:"base"`
-}
-
-type portsJSON struct {
-	Version  int        `json:"version"`
-	Sessions []portJSON `json:"sessions"`
+	Version int    `json:"version"`
+	SID     string `json:"sid"`
+	Base    int    `json:"base"`
 }
 
 func (s Ports) Load() (map[string]int, error) {
 	defer locked(s.mu)()
-	data, err := read(s.Dir, portsFile)
+	items, err := s.rows.load()
 	out := map[string]int{}
-	if err != nil || data == nil {
+	if err != nil {
 		return out, err
 	}
-	var f portsJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return out, errors.New("ports.json isn't a record of port ranges this engine reads")
-	}
-	for _, p := range f.Sessions {
-		if sessionID.MatchString(p.SID) && session.ValidPortBase(p.Base) && len(out) < maxStoredSessions {
+	for _, it := range items {
+		var p portJSON
+		if err := json.Unmarshal(it.Value, &p); err != nil || p.Version != 1 {
+			return map[string]int{}, errors.New("the record of port ranges isn't one this engine reads")
+		}
+		if p.SID == it.Key.Sort && sessionID.MatchString(p.SID) && session.ValidPortBase(p.Base) && len(out) < maxStoredSessions {
 			out[p.SID] = p.Base
 		}
 	}
@@ -218,17 +235,21 @@ func (s Ports) Load() (map[string]int, error) {
 
 func (s Ports) Save(all map[string]int) error {
 	defer locked(s.mu)()
-	f := portsJSON{Version: 1, Sessions: []portJSON{}}
+	want := []row{}
 	for sid, base := range all {
-		if sessionID.MatchString(sid) && session.ValidPortBase(base) && len(f.Sessions) < maxStoredSessions {
-			f.Sessions = append(f.Sessions, portJSON{SID: sid, Base: base})
+		if sessionID.MatchString(sid) && session.ValidPortBase(base) && len(want) < maxStoredSessions {
+			r, err := newRow(sid, portJSON{Version: 1, SID: sid, Base: base})
+			if err != nil {
+				return err
+			}
+			want = append(want, r)
 		}
 	}
-	sort.Slice(f.Sessions, func(i, j int) bool { return f.Sessions[i].SID < f.Sessions[j].SID })
-	return write(s.Dir, portsFile, f)
+	return s.rows.saveEach(want)
 }
 
 type sessionModelJSON struct {
+	Version     int    `json:"version"`
 	SID         string `json:"sid"`
 	Agent       string `json:"agent"`
 	StartModel  string `json:"startModel,omitempty"`
@@ -238,6 +259,7 @@ type sessionModelJSON struct {
 }
 
 type roleModelJSON struct {
+	Version int    `json:"version"`
 	Project string `json:"project"`
 	URL     string `json:"url"`
 	Role    string `json:"role"`
@@ -246,60 +268,67 @@ type roleModelJSON struct {
 	Owner   string `json:"owner,omitempty"`
 }
 
-type modelsJSON struct {
-	Version  int                `json:"version"`
-	Sessions []sessionModelJSON `json:"sessions"`
-	Roles    []roleModelJSON    `json:"roles"`
-}
+var errModels = errors.New("the record of model choices isn't one this engine reads")
 
 func (s Models) Load() (session.ModelState, error) {
 	defer locked(s.mu)()
 	out := session.ModelState{Sessions: map[string]session.SessionModel{}}
-	data, err := read(s.Dir, modelsFile)
-	if err != nil || data == nil {
+	items, err := s.rows.load()
+	if err != nil {
 		return out, err
 	}
-	var f modelsJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return out, errors.New("models.json isn't a record of model choices this engine reads")
-	}
-	for _, m := range f.Sessions {
-		if sessionID.MatchString(m.SID) && len(out.Sessions) < maxStoredSessions {
-			out.Sessions[m.SID] = session.SessionModel{Agent: m.Agent, StartModel: m.StartModel, StartEffort: m.StartEffort, Model: m.Model, Effort: m.Effort}
+	for _, it := range items {
+		var v struct {
+			Version int `json:"version"`
 		}
-	}
-	for _, r := range f.Roles {
-		if slices.Contains(review.Roles, review.Role(r.Role)) && len(out.Roles) < maxStoredRoles {
-			out.Roles = append(out.Roles, session.RoleModel{Project: r.Project, URL: r.URL, Role: review.Role(r.Role), Model: r.Model, Effort: r.Effort})
+		if err := json.Unmarshal(it.Value, &v); err != nil || v.Version != 1 {
+			return session.ModelState{Sessions: map[string]session.SessionModel{}}, errModels
+		}
+		switch {
+		case strings.HasPrefix(it.Key.Sort, sessionRow):
+			var m sessionModelJSON
+			if err := json.Unmarshal(it.Value, &m); err != nil {
+				return session.ModelState{Sessions: map[string]session.SessionModel{}}, errModels
+			}
+			if it.Key.Sort == sessionRow+m.SID && sessionID.MatchString(m.SID) && len(out.Sessions) < maxStoredSessions {
+				out.Sessions[m.SID] = session.SessionModel{Agent: m.Agent, StartModel: m.StartModel, StartEffort: m.StartEffort, Model: m.Model, Effort: m.Effort}
+			}
+		case strings.HasPrefix(it.Key.Sort, roleRow):
+			var r roleModelJSON
+			if err := json.Unmarshal(it.Value, &r); err != nil {
+				return session.ModelState{Sessions: map[string]session.SessionModel{}}, errModels
+			}
+			if it.Key.Sort == roleRow+idSort(r.Project, r.URL, r.Role) && slices.Contains(review.Roles, review.Role(r.Role)) && len(out.Roles) < maxStoredRoles {
+				out.Roles = append(out.Roles, session.RoleModel{Project: r.Project, URL: r.URL, Role: review.Role(r.Role), Model: r.Model, Effort: r.Effort})
+			}
+		default:
+			return session.ModelState{Sessions: map[string]session.SessionModel{}}, errModels
 		}
 	}
 	return out, nil
 }
 
 func (s Models) Save(st session.ModelState) error {
-	owner := ownerIn(s.Dir)
+	owner := ownerIn(s.dir)
 	defer locked(s.mu)()
-	f := modelsJSON{Version: 1, Sessions: []sessionModelJSON{}, Roles: []roleModelJSON{}}
+	want := []row{}
+	sessions := 0
 	for sid, m := range st.Sessions {
-		if sessionID.MatchString(sid) && len(f.Sessions) < maxStoredSessions {
-			f.Sessions = append(f.Sessions, sessionModelJSON{SID: sid, Agent: m.Agent, StartModel: m.StartModel, StartEffort: m.StartEffort, Model: m.Model, Effort: m.Effort})
+		if sessionID.MatchString(sid) && sessions < maxStoredSessions {
+			r, err := newRow(sessionRow+sid, sessionModelJSON{Version: 1, SID: sid, Agent: m.Agent, StartModel: m.StartModel, StartEffort: m.StartEffort, Model: m.Model, Effort: m.Effort})
+			if err != nil {
+				return err
+			}
+			want = append(want, r)
+			sessions++
 		}
 	}
-	for _, r := range st.Roles {
-		if len(f.Roles) < maxStoredRoles {
-			f.Roles = append(f.Roles, roleModelJSON{Owner: owner, Project: r.Project, URL: r.URL, Role: string(r.Role), Model: r.Model, Effort: r.Effort})
+	for _, rm := range st.Roles[:min(len(st.Roles), maxStoredRoles)] {
+		r, err := newRow(roleRow+idSort(rm.Project, rm.URL, string(rm.Role)), roleModelJSON{Version: 1, Owner: owner, Project: rm.Project, URL: rm.URL, Role: string(rm.Role), Model: rm.Model, Effort: rm.Effort})
+		if err != nil {
+			return err
 		}
+		want = append(want, r)
 	}
-	sort.Slice(f.Sessions, func(i, j int) bool { return f.Sessions[i].SID < f.Sessions[j].SID })
-	sort.Slice(f.Roles, func(i, j int) bool {
-		a, b := f.Roles[i], f.Roles[j]
-		if a.Project != b.Project {
-			return a.Project < b.Project
-		}
-		if a.URL != b.URL {
-			return a.URL < b.URL
-		}
-		return a.Role < b.Role
-	})
-	return write(s.Dir, modelsFile, f)
+	return s.rows.saveEach(want)
 }

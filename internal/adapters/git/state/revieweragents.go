@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -11,18 +12,26 @@ import (
 	"github.com/bezmoradi/software-factory/internal/core/session"
 )
 
-const reviewerAgentsFile = "reviewer-agents.json"
+const (
+	reviewerAgentsFile = "reviewer-agents.json"
+	agentFileRow       = "file#"
+)
 
 type ReviewerAgents struct {
-	Dir string
-	mu  *sync.Mutex
+	dir  string
+	rows ordered
+	mu   *sync.Mutex
 }
 
-func NewReviewerAgents(dir string) ReviewerAgents { return ReviewerAgents{Dir: dir, mu: &sync.Mutex{}} }
+func NewReviewerAgents(b Base) ReviewerAgents {
+	return ReviewerAgents{dir: b.Dir, rows: ordered{rows{store: b.records, part: "reviewer-agents"}}, mu: &sync.Mutex{}}
+}
 
 var _ session.AgentFileStore = ReviewerAgents{}
 
 type agentFileJSON struct {
+	Version int       `json:"version"`
+	Order   int64     `json:"order"`
 	Project string    `json:"project"`
 	URL     string    `json:"url"`
 	Text    []byte    `json:"text"`
@@ -31,6 +40,8 @@ type agentFileJSON struct {
 }
 
 type agentRoleJSON struct {
+	Version int    `json:"version"`
+	Order   int64  `json:"order"`
 	Project string `json:"project"`
 	URL     string `json:"url"`
 	Role    string `json:"role"`
@@ -38,50 +49,72 @@ type agentRoleJSON struct {
 	Owner   string `json:"owner,omitempty"`
 }
 
-type reviewerAgentsJSON struct {
-	Version int             `json:"version"`
-	Files   []agentFileJSON `json:"files"`
-	Roles   []agentRoleJSON `json:"roles"`
+var errReviewerAgents = errors.New("the record of reviewer agents isn't one this engine reads")
+
+func agentFileSort(project, url string, text []byte) string {
+	return agentFileRow + idSort(project, url, string(text))
 }
 
 func (s ReviewerAgents) Load() (session.AgentFileState, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	data, err := read(s.Dir, reviewerAgentsFile)
-	if err != nil || data == nil {
+	items, err := s.rows.load()
+	if err != nil {
 		return session.AgentFileState{}, err
 	}
-	var f reviewerAgentsJSON
-	if err := json.Unmarshal(data, &f); err != nil || f.Version != 1 {
-		return session.AgentFileState{}, errors.New(reviewerAgentsFile + " isn't a reviewer agents record this engine reads")
-	}
 	var out session.AgentFileState
-	for _, a := range f.Files {
-		if a.Project == "" || len(a.Text) > session.MaxAgentFile || len(out.Files) >= session.MaxAgentFilesAll {
-			continue
+	for _, it := range items {
+		var v struct {
+			Version int `json:"version"`
 		}
-		out.Files = append(out.Files, session.StoredAgentFile{Project: a.Project, URL: a.URL, Text: string(a.Text), At: a.At})
-	}
-	for _, r := range f.Roles {
-		role := review.Role(r.Role)
-		if r.Project == "" || r.Name == "" || !slices.Contains(review.Roles, role) {
-			continue
+		if err := json.Unmarshal(it.Value, &v); err != nil || v.Version != 1 {
+			return session.AgentFileState{}, errReviewerAgents
 		}
-		out.Roles = append(out.Roles, session.AgentFileRole{Project: r.Project, URL: r.URL, Role: role, Name: r.Name})
+		switch {
+		case strings.HasPrefix(it.Key.Sort, agentFileRow):
+			var a agentFileJSON
+			if err := json.Unmarshal(it.Value, &a); err != nil {
+				return session.AgentFileState{}, errReviewerAgents
+			}
+			if it.Key.Sort != agentFileSort(a.Project, a.URL, a.Text) || a.Project == "" || len(a.Text) > session.MaxAgentFile || len(out.Files) >= session.MaxAgentFilesAll {
+				continue
+			}
+			out.Files = append(out.Files, session.StoredAgentFile{Project: a.Project, URL: a.URL, Text: string(a.Text), At: a.At})
+		case strings.HasPrefix(it.Key.Sort, roleRow):
+			var r agentRoleJSON
+			if err := json.Unmarshal(it.Value, &r); err != nil {
+				return session.AgentFileState{}, errReviewerAgents
+			}
+			role := review.Role(r.Role)
+			if it.Key.Sort != roleRow+idSort(r.Project, r.URL, r.Role) || r.Project == "" || r.Name == "" || !slices.Contains(review.Roles, role) {
+				continue
+			}
+			out.Roles = append(out.Roles, session.AgentFileRole{Project: r.Project, URL: r.URL, Role: role, Name: r.Name})
+		default:
+			return session.AgentFileState{}, errReviewerAgents
+		}
 	}
 	return out, nil
 }
 
 func (s ReviewerAgents) Save(st session.AgentFileState) error {
-	owner := ownerIn(s.Dir)
+	owner := ownerIn(s.dir)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	f := reviewerAgentsJSON{Version: 1, Files: make([]agentFileJSON, 0, len(st.Files)), Roles: make([]agentRoleJSON, 0, len(st.Roles))}
+	want := make([]orderedRow, 0, len(st.Files)+len(st.Roles))
 	for _, a := range st.Files {
-		f.Files = append(f.Files, agentFileJSON{Owner: owner, Project: a.Project, URL: a.URL, Text: []byte(a.Text), At: a.At.UTC()})
+		j := agentFileJSON{Version: 1, Owner: owner, Project: a.Project, URL: a.URL, Text: []byte(a.Text), At: a.At.UTC()}
+		want = append(want, orderedRow{sort: agentFileSort(j.Project, j.URL, j.Text), encode: func(n int64) ([]byte, error) {
+			j.Order = n
+			return encodeValue(j)
+		}})
 	}
 	for _, r := range st.Roles {
-		f.Roles = append(f.Roles, agentRoleJSON{Owner: owner, Project: r.Project, URL: r.URL, Role: string(r.Role), Name: r.Name})
+		j := agentRoleJSON{Version: 1, Owner: owner, Project: r.Project, URL: r.URL, Role: string(r.Role), Name: r.Name}
+		want = append(want, orderedRow{sort: roleRow + idSort(j.Project, j.URL, j.Role), encode: func(n int64) ([]byte, error) {
+			j.Order = n
+			return encodeValue(j)
+		}})
 	}
-	return write(s.Dir, reviewerAgentsFile, f)
+	return s.rows.saveEach(want)
 }

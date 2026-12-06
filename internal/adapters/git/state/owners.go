@@ -12,27 +12,17 @@ type ownedPart struct {
 }
 
 var ownedRecords = map[string][]ownedPart{
-	reposFile:           {{path: []string{"repos", "[]"}}},
-	approvalsFile:       {{path: []string{"approvals", "[]"}}},
-	signInFile:          {{}},
-	reviewerAgentsFile:  {{path: []string{"files", "[]"}}, {path: []string{"roles", "[]"}}},
-	packsFile:           {{path: []string{"packs", "[]"}}, {path: []string{"choices", "[]"}}},
-	workFile:            {{path: []string{"teams", "{}"}}, {path: []string{"projects", "{}"}}, {path: []string{"removed", "[]"}}, {path: []string{"removedTeams", "[]"}}, {path: []string{"sessions", "{}"}}},
-	reviewsFile:         {{path: []string{"reviews", "[]"}, only: "override"}},
-	egressFile:          {{path: []string{"added", "[]"}}, {path: []string{"gateway"}}},
-	grantsFile:          {{path: []string{"grants", "[]"}}},
-	presetsFile:         {{path: []string{"presets", "[]"}}},
-	actionsFile:         {{path: []string{"actions", "[]"}}},
-	capsFile:            {{path: []string{"projects", "{}"}}, {path: []string{"removed", "[]"}}, {path: []string{"sessions", "[]", "own"}}},
-	decisionLogFile:     {{path: []string{"projects", "[]", "entries", "[]"}}, {path: []string{"removed", "[]", "entries", "[]"}}},
-	savedPromptsFile:    {{path: []string{"projects", "[]", "prompts", "[]"}}, {path: []string{"removed", "[]", "prompts", "[]"}}},
-	lookupsFile:         {{}},
-	keyRoutesFile:       {{path: []string{"sides", "{}"}}},
-	projectCommandsFile: {{path: []string{"projects", "[]"}}},
-	modelsFile:          {{path: []string{"roles", "[]"}}},
-	prFollowFile:        {{path: []string{"settings", "[]"}}},
-	sessionsFile:        {{path: []string{"sessions", "[]"}}},
-	deniedFile:          {{path: []string{"denied", "[]"}}},
+	reposFile:        {{path: []string{"repos", "[]"}}},
+	workFile:         {{path: []string{"teams", "{}"}}, {path: []string{"projects", "{}"}}, {path: []string{"removed", "[]"}}, {path: []string{"removedTeams", "[]"}}, {path: []string{"sessions", "{}"}}},
+	reviewsFile:      {{path: []string{"reviews", "[]"}, only: "override"}},
+	grantsFile:       {{path: []string{"grants", "[]"}}},
+	presetsFile:      {{path: []string{"presets", "[]"}}},
+	actionsFile:      {{path: []string{"actions", "[]"}}},
+	capsFile:         {{path: []string{"projects", "{}"}}, {path: []string{"removed", "[]"}}, {path: []string{"sessions", "[]", "own"}}},
+	decisionLogFile:  {{path: []string{"projects", "[]", "entries", "[]"}}, {path: []string{"removed", "[]", "entries", "[]"}}},
+	savedPromptsFile: {{path: []string{"projects", "[]", "prompts", "[]"}}, {path: []string{"removed", "[]", "prompts", "[]"}}},
+	sessionsFile:     {{path: []string{"sessions", "[]"}}},
+	deniedFile:       {{path: []string{"denied", "[]"}}},
 }
 
 func StampOwners(dir string) ([]string, error) {
