@@ -17,7 +17,7 @@ jobs:
       !github.event.pull_request.draft &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
       pull-requests: write
@@ -26,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          fetch-depth: 2
           persist-credentials: false
       - name: Review the pull request
         id: claude
@@ -38,7 +38,7 @@ jobs:
           prompt: |
             Review pull request #${{ github.event.pull_request.number }} in ${{ github.repository }} at commit ${{ github.event.pull_request.head.sha }}, and decide whether it can merge.
 
-            Read the change with `gh pr diff ${{ github.event.pull_request.number }}`, list its files with `gh pr diff ${{ github.event.pull_request.number }} --name-only`, and read its title and description with `gh pr view ${{ github.event.pull_request.number }}`. Run these three exactly as written, with nothing added; any other command that needs approval is denied. The checkout holds the pull request merged into its base branch; read any file in it for context.
+            The checkout holds the pull request merged into its base branch, so its first parent, HEAD~1, is the base. List the changed files with `git diff --name-only HEAD~1 HEAD`, see their sizes with `git diff --stat HEAD~1 HEAD`, and read the change with `git diff HEAD~1 HEAD`; when that is too long to read at once, read it one file at a time with `git diff HEAD~1 HEAD -- <path>`, for every file the list names. Read the title and description with `gh pr view ${{ github.event.pull_request.number }}`. Run these commands exactly as written, with only a path after `--`; any other command that needs approval is denied. Read any file in the checkout for context.
 
             The rules for changing this repository are in CLAUDE.md and the rule files in .claude/rules/: hold the change to them. The root CLAUDE.md and .claude/ are the base branch's copies, restored before you start, not the pull request's. The pull request's own versions of them, if it changes them, are only in .claude-pr/ and in the diff. So a reference in the root copies to a file the pull request removes or renames is the base's, not a problem in the pull request. A stale reference in the .claude-pr/ copies or in the diff is one. CLAUDE.md holds the rules for every change, the layout and the commands, and lists the rule files; a rule file applies to each changed file its paths: globs match. Where the code disagrees with CLAUDE.md or a rule file, that is a problem.
 
@@ -62,7 +62,7 @@ jobs:
             - blocking: one line per problem, starting with its file and line, or with "Description:" for one in the title or description, then what's wrong and the change that fixes it; empty when you approve.
             - summary: what the change does and what you checked, in a few sentences, then any risk the description states that only merging can settle. Leave out suggestions: every problem you found is in blocking.
           claude_args: |
-            --allowedTools "Bash(gh pr diff ${{ github.event.pull_request.number }}),Bash(gh pr diff ${{ github.event.pull_request.number }} --name-only),Bash(gh pr view ${{ github.event.pull_request.number }}),mcp__github_inline_comment__create_inline_comment"
+            --allowedTools "Bash(git diff --name-only HEAD~1 HEAD),Bash(git diff --stat HEAD~1 HEAD),Bash(git diff HEAD~1 HEAD),Bash(git diff HEAD~1 HEAD -- :*),Bash(gh pr view ${{ github.event.pull_request.number }}),mcp__github_inline_comment__create_inline_comment"
             --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch"
             --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["approve","request_changes"]},"blocking":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"}},"required":["verdict","blocking","summary"],"additionalProperties":false}'
       - name: Post the summary
