@@ -63,6 +63,7 @@ type Config struct {
 	Diagnostics    session.DiagnosticsPage
 	Callers        caller.Callers
 	Issuer         Issuer
+	Want           caller.Principal
 }
 
 type Issuer interface {
@@ -124,6 +125,9 @@ func New(cfg Config, reg *session.Registry, logger shared.Logger) (*Server, erro
 	}
 	if cfg.Callers == nil {
 		return nil, fmt.Errorf("page: no caller check is configured, so no request could be signed in")
+	}
+	if cfg.Want.User == "" {
+		return nil, fmt.Errorf("page: no caller is configured to accept, so no request could be signed in")
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
@@ -245,11 +249,30 @@ func (s *Server) reject(w http.ResponseWriter, r *http.Request, status int, why,
 }
 
 func (s *Server) refuseKey(w http.ResponseWriter, r *http.Request, refusal caller.Refusal) {
+	if refusal == caller.Unavailable {
+		shared.For(r.Context(), s.logger).Warn("request refused", "side", "page", "why", signinCheck)
+		w.Header().Set("Retry-After", signinRetry)
+		refuse(w, http.StatusServiceUnavailable, signinCheck, saidSigninCheck)
+		return
+	}
 	shared.For(r.Context(), s.logger).Warn("request refused", "side", "page", "why", "token")
+	if s.issuer == nil {
+		s.refuseSignin(w, refusal)
+		return
+	}
 	body := map[string]string{"error": "token", "message": saidKey}
 	if why := refusalWhy(refusal); why != "" {
 		body["why"] = why
 		body["message"] = keyEnded(why)
+	}
+	send(w, http.StatusUnauthorized, body)
+}
+
+func (s *Server) refuseSignin(w http.ResponseWriter, refusal caller.Refusal) {
+	body := map[string]string{"error": "token", "message": saidSignin}
+	if refusal == caller.Ended {
+		body["why"] = "ended"
+		body["message"] = saidSigninEnded
 	}
 	send(w, http.StatusUnauthorized, body)
 }
@@ -549,8 +572,12 @@ func (s *Server) authorized(r *http.Request) caller.Refusal {
 	if !ok {
 		return caller.Missing
 	}
-	who, refusal := s.callers.Who(r.Context(), given)
-	if refusal == caller.Accepted && who.User == "" {
+	ctx := r.Context()
+	if freshRoutes[r.URL.Path] {
+		ctx = caller.Fresh(ctx)
+	}
+	who, refusal := s.callers.Who(ctx, given)
+	if refusal == caller.Accepted && !caller.Accept(s.cfg.Want, who) {
 		return caller.Unknown
 	}
 	return refusal
@@ -631,6 +658,10 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-sink.notify:
 		case <-keep.C:
+			if s.issuer == nil && s.authorized(r) != caller.Accepted {
+				shared.For(r.Context(), s.logger).Info("page stream closed", "why", "signin")
+				return
+			}
 			_ = rc.SetWriteDeadline(time.Now().Add(writeFor))
 			if _, err := io.WriteString(w, "\n"); err != nil {
 				return

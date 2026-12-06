@@ -25,7 +25,6 @@ import (
 	"github.com/bezmoradi/software-factory/internal/adapters/http/page"
 	"github.com/bezmoradi/software-factory/internal/adapters/install/npm"
 	"github.com/bezmoradi/software-factory/internal/adapters/sandbox/boxes"
-	"github.com/bezmoradi/software-factory/internal/adapters/signin/pagekey"
 	"github.com/bezmoradi/software-factory/internal/adapters/telemetry/otel"
 	"github.com/bezmoradi/software-factory/internal/core/push"
 	"github.com/bezmoradi/software-factory/internal/core/session"
@@ -560,6 +559,10 @@ func httpServer(handler http.Handler, base context.Context) *http.Server {
 }
 
 func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error {
+	signin, err := parseSignin(os.Getenv, os.Unsetenv)
+	if err != nil {
+		return err
+	}
 	cfg, err := ParsePageConfig(os.Getenv)
 	if err != nil {
 		return err
@@ -617,8 +620,12 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error
 	}
 	updates := newUpdates(os.Getenv, cfg, logger)
 	go updates.Watch(sends)
-	pageKeys := pagekey.New(time.Now)
-	srv, err := page.New(page.Config{PublicPort: public, ClientOrigin: cfg.ClientOrigin, Version: Version, Out: os.Stdout, Starter: parts.starter(), Reviews: parts.reviewing(), Repos: parts.admin(), Push: parts.requests(), Pushes: parts.pushing(), ReviewerSignIn: parts.reviewerSignIn(), Work: parts.workPage(), Workspace: cfg.Workspace, Audit: parts.auditPage(cfg), Logins: parts.logins(), Forge: parts.forging(), ReviewerAgents: parts.reviewerAgentsPage(), Packs: parts.packsPage(), Identity: parts.identities(), OpenTree: files.OpenTree, HelperDown: parts.helperDown(), Diagnostics: diagnosticsPage(parts, reg, updates, logger), Callers: pageKeys, Issuer: pageKeys}, reg, logger)
+	callers, err := signinFor(signin, logger)
+	if err != nil {
+		_ = pageLn.Close()
+		return err
+	}
+	srv, err := page.New(page.Config{PublicPort: public, ClientOrigin: cfg.ClientOrigin, Version: Version, Out: os.Stdout, Starter: parts.starter(), Reviews: parts.reviewing(), Repos: parts.admin(), Push: parts.requests(), Pushes: parts.pushing(), ReviewerSignIn: parts.reviewerSignIn(), Work: parts.workPage(), Workspace: cfg.Workspace, Audit: parts.auditPage(cfg), Logins: parts.logins(), Forge: parts.forging(), ReviewerAgents: parts.reviewerAgentsPage(), Packs: parts.packsPage(), Identity: parts.identities(), OpenTree: files.OpenTree, HelperDown: parts.helperDown(), Diagnostics: diagnosticsPage(parts, reg, updates, signin, logger), Callers: callers.callers, Issuer: callers.issuer, Want: callers.want}, reg, logger)
 	if err != nil {
 		_ = pageLn.Close()
 		return err

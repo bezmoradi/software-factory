@@ -176,9 +176,9 @@ func versionsShown(helper session.Boxes, pins *npm.Plugins) func(ctx context.Con
 	}
 }
 
-func diagnosticsPage(parts engineParts, reg *session.Registry, updates session.UpdatesPage, logger shared.Logger) session.DiagnosticsPage {
+func diagnosticsPage(parts engineParts, reg *session.Registry, updates session.UpdatesPage, signin signinConfig, logger shared.Logger) session.DiagnosticsPage {
 	shown := settingsShown(os.Getenv)
-	settings := func() []session.DiagFact { return append(shown(), updateFacts(updates)...) }
+	settings := func() []session.DiagFact { return slices.Concat(shown(), signinFacts(signin), updateFacts(updates)) }
 	cfg := session.DiagnosticsConfig{Version: Version, Versions: versionsShown(parts.boxes, parts.plugins), Settings: settings, Sessions: reg.Sessions, Usage: reg.Limits().UsageFacts}
 	if parts.repos != nil {
 		cfg.Projects = parts.repos.List

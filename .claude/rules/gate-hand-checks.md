@@ -35,6 +35,9 @@ paths:
   - "internal/adapters/http/page/workflow.go"
   - "internal/adapters/http/page/repos.go"
   - "internal/adapters/http/page/identity.go"
+  - "internal/adapters/signin/*/*.go"
+  - "internal/core/caller/*.go"
+  - "cmd/server/signin.go"
   - "internal/adapters/git/push/*.go"
   - "internal/adapters/git/remote/copy.go"
   - "internal/adapters/git/state/update.go"
@@ -136,6 +139,64 @@ logs engine 'msg="request refused" side=page why=origin'
 ```
 
 Expect 403, an `X-Sf-Request` header of 16 hex digits and `{"error":"origin","message":"The engine takes requests only from its own page. Open the page at its own address."}`; the engine's line ends with `req=` and that id.
+
+**A bearer token checked by an introspection endpoint** ([docs/signin.md](../../docs/signin.md)). No Proctor environment runs the engine with `SF_SIGNIN=introspection`, so this stays by hand. It runs the engine outside Docker against a fake endpoint on loopback, in a scratch folder you remove afterwards; the overlay isn't needed. The fake answers by token: `inactive`, `noaud`, `nosub`, `noorg`, `noexp`, `other-user`, `other-org`, `expired` (`exp` now), `short-…` (`exp` in 8 seconds), `audlist` (`aud` a list holding the audience), `fail` (503), `badjson`, `redirect` (302), `slow` (7 seconds); any other token is active for `u1` of `o1`. `POST /revoke` with `token=<t>` makes a token inactive, and `GET /calls` counts its introspection calls.
+
+```bash
+mkdir -p /tmp/sf-signin/state && go build -o /tmp/sf-signin/sf ./cmd && cd /tmp/sf-signin
+cat > fake.py <<'PY'
+import base64, json, time, urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ID, SECRET, AUD = "engine-1", "s" * 40, "aud-1"
+revoked, calls = set(), [0]
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def reply(self, code, body, extra=()):
+        b = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code); self.send_header("Content-Type", "application/json")
+        for k, v in extra: self.send_header(k, v)
+        self.end_headers(); self.wfile.write(b)
+    def do_GET(self): self.reply(200, {"calls": calls[0]})
+    def do_POST(self):
+        form = urllib.parse.parse_qs(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode())
+        if self.path == "/revoke": revoked.add(form["token"][0]); return self.reply(200, {})
+        calls[0] += 1
+        want = "Basic " + base64.b64encode(f"{urllib.parse.quote_plus(ID)}:{urllib.parse.quote_plus(SECRET)}".encode()).decode()
+        if self.headers.get("Authorization") != want: return self.reply(401, {"error": "invalid_client"}, [("WWW-Authenticate", "Basic")])
+        t, now = form.get("token", [""])[0], int(time.time())
+        good = {"active": True, "sub": "u1", "aud": AUD, "exp": now + 600, "iat": now, "org_id": "o1", "extra": 1}
+        if t in revoked or t == "inactive": return self.reply(200, {"active": False})
+        if t == "fail": return self.reply(503, {})
+        if t == "badjson": return self.reply(200, b"not json")
+        if t == "redirect": return self.reply(302, {}, [("Location", "http://127.0.0.1:1/")])
+        if t == "slow": time.sleep(7)
+        for name, key, value in (("other-user", "sub", "u2"), ("other-org", "org_id", "o2"), ("noaud", "aud", "aud-2"), ("audlist", "aud", ["x", AUD]), ("expired", "exp", now)):
+            if t == name: good[key] = value
+        for name, key in (("nosub", "sub"), ("noorg", "org_id"), ("noexp", "exp")):
+            if t == name: del good[key]
+        if t.startswith("short"): good["exp"] = now + 8
+        self.reply(200, good)
+ThreadingHTTPServer(("127.0.0.1", 18999), H).serve_forever()
+PY
+python3 -I fake.py &
+export PORT=17801 SF_STATE_DIR=/tmp/sf-signin/state SF_AGENT_ADDRESS=off SF_NO_UPDATE_CHECK=1 SF_OSV=off
+SI="SF_SIGNIN=introspection SF_INTROSPECTION_URL=http://127.0.0.1:18999/introspect SF_INTROSPECTION_CLIENT_ID=engine-1 SF_INTROSPECTION_SECRET=$(printf 's%.0s' $(seq 40)) SF_INTROSPECTION_AUDIENCE=aud-1 SF_CALLER_USER=u1 SF_CALLER_ORG=o1"
+env $SI ./sf > engine.log 2>&1 &
+P=http://127.0.0.1:17801
+calls() { curl -s 127.0.0.1:18999/calls; }
+si() { curl -s -D - -X POST -H "Authorization: Bearer $2" -H 'Content-Type: application/json' -H "Origin: $P" "$P$1" -d '{}' | grep -iE '^HTTP|^retry-after|^\{'; }
+```
+
+- Each token on `/api/projects`, `si /api/projects <token>`: a good token and `audlist` answer 200; no `Authorization` header, `inactive`, `noaud`, `nosub`, `noorg`, `noexp`, `other-user`, `other-org` and a token of 4,097 bytes answer 401 `{"error":"token","message":"The sign-in isn't one this engine accepts. Sign in again."}`, the last with no call (`calls` unchanged); `expired` answers 401 `{"error":"token","message":"The sign-in has expired. Sign in again.","why":"ended"}`; `fail`, `badjson`, `redirect` and `slow` (after 5 seconds) answer 503 with `Retry-After: 10` and `{"error":"signin-check","message":"The engine couldn't check the sign-in. Try again in a minute."}`, and `engine.log` has `signin check event=unavailable` with `class=status`, `body`, `status` and `timeout`, and no token or secret.
+- The cache: a good token's second request makes no call; `/api/push`, `/api/allow-file`, `/api/claude-trust` and `/api/override` call every time (they answer 501 `not-yet` here, after the check). `short-a` calls once, not again within 8 seconds, and again after. A good token calls again only after 45 seconds.
+- `si /api/session ''` answers 404 `route`, and no key is issued.
+- The event stream: `curl -sN -H 'Authorization: Bearer good-s' "$P/api/events"`, then `curl -s -X POST 127.0.0.1:18999/revoke -d token=good-s`: the stream closes within 60 seconds (45 of cache, then the next keep-alive), and `engine.log` has `page stream closed why=signin`.
+- A down endpoint: stop the fake, and a new token answers 503 with `class=network`.
+- Diagnostics (`si /api/diagnostics <good token>`) lists `sf_signin: introspection` and `set` for the rest, `sf_introspection_secret` included, though the engine has taken it out of its environment.
+- Each bad setting stops the start with a message naming it: `SF_SIGNIN=other`; an empty `SF_INTROSPECTION_URL`, one with `http` to another host, a user, a query, a fragment or no scheme; an empty `SF_INTROSPECTION_CLIENT_ID` or one with `:`; an `SF_INTROSPECTION_SECRET` under 32 bytes; an empty `SF_INTROSPECTION_AUDIENCE`, `SF_CALLER_USER` or `SF_CALLER_ORG`; `SF_INTROSPECTION_CACHE` of `46`, `-1` or `1.5`. `http://[::1]:9/i` and `http://localhost:9/i` start. Without `SF_SIGNIN`, or with `pagekey`, any of the other settings set stops the start.
+- Page-key mode is unchanged: started without `$SI`, a missing key and an unknown 43-character one answer 401 `{"error":"token","message":"The page's key is missing or isn't one the engine issued. Reload the page to sign in."}`, and the key before a second `/api/session` answers `{"error":"token","message":"The page signed in again in another tab or browser, which ended this tab's key. Reload the page to use it here.","why":"replaced"}`. Diagnostics lists `sf_signin: unset` and `unset` for the rest.
+
+Stop the engine and the fake, and remove `/tmp/sf-signin`.
 
 **Egress refuses git hosts and IP addresses.**
 

@@ -70,7 +70,7 @@ deps:
     mayDependOn: [shared, session, gate, review, push, workflow, level, agent]
     anyVendorDeps: true
   signin:
-    mayDependOn: [caller]
+    mayDependOn: [shared, caller]
   agenthost:
     mayDependOn: [shared, session, gate, review, push, workflow, level, agent]
     anyVendorDeps: true

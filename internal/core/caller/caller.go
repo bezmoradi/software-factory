@@ -15,6 +15,7 @@ const (
 	Replaced
 	Ended
 	Accepted
+	Unavailable
 )
 
 type Callers interface {
@@ -23,4 +24,15 @@ type Callers interface {
 
 func Accept(want, got Principal) bool {
 	return got.User != "" && got == want
+}
+
+type freshKey struct{}
+
+func Fresh(ctx context.Context) context.Context {
+	return context.WithValue(ctx, freshKey{}, true)
+}
+
+func IsFresh(ctx context.Context) bool {
+	fresh, _ := ctx.Value(freshKey{}).(bool)
+	return fresh
 }
