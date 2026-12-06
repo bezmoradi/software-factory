@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -26,7 +25,7 @@ const (
 var (
 	compose  = []string{"compose", "-f", "compose.yaml", "-f", "compose.live.yaml"}
 	live     = []string{"engine", "egress", "helper"}
-	roots    = []string{"cmd", "configs", "internal", "tools", "web", "go.mod", "go.sum", "compose.yaml", "plugin", "Dockerfile"}
+	roots    = []string{"cmd", "configs", "internal", "tools", "go.mod", "go.sum", "compose.yaml", "plugin", "Dockerfile"}
 	skipDirs = map[string]bool{"node_modules": true, "dist": true, ".git": true}
 	watched  = map[string]bool{".go": true, ".ts": true, ".css": true, ".html": true, ".svg": true, ".json": true, ".md": true, ".mod": true, ".sum": true, ".yaml": true}
 )
@@ -37,7 +36,6 @@ type stamp struct {
 }
 
 type change struct {
-	page  bool
 	code  bool
 	image bool
 }
@@ -60,7 +58,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	seen := scan()
-	if err := build(ctx, arch, change{page: true, code: true}); err != nil {
+	if err := build(ctx, arch, change{code: true}); err != nil {
 		return err
 	}
 	if err := buildImages(ctx); err != nil {
@@ -76,11 +74,10 @@ func run(ctx context.Context) error {
 		return err
 	}
 	url := address(ctx)
-	say("Software Factory is running the code in this folder: %s", url)
+	say("Software Factory's engine is running the code in this folder; its API is at %s, and software-factory-client opens the page", url)
 	say("Watching for changes. Ctrl-C stops watching and leaves the stack running; make up goes back to the image.")
 	say("Stop make dev before a pull, a branch switch or a checkout of code you haven't read: whatever is in this folder runs as the engine, which holds your git tokens.")
-	say("A save to the Dockerfile, plugin/, configs/claude-code/ or configs/chromium/ rebuilds the images and recreates the whole stack; a page save recreates the engine, and any other save the engine, egress and box helper.")
-	openPage(url)
+	say("A save to the Dockerfile, plugin/, configs/claude-code/ or configs/chromium/ rebuilds the images and recreates the whole stack, and any other save the engine, egress and box helper.")
 	var owed change
 	head := checkedOut()
 	for {
@@ -89,14 +86,12 @@ func run(ctx context.Context) error {
 			return err
 		}
 		seen = next
-		owed.page = owed.page || c.page
 		owed.code = owed.code || c.code
 		owed.image = owed.image || c.image
 		say("Change seen, rebuilding…")
-		if owed.page || owed.code {
+		if owed.code {
 			if err := build(ctx, arch, owed); err != nil {
-				owed.page = true
-				say("The build failed, so the running stack wasn't touched. Fix the error and save again; the next build makes the page again too.")
+				say("The build failed, so the running stack wasn't touched. Fix the error and save again.")
 				continue
 			}
 		}
@@ -109,13 +104,9 @@ func run(ctx context.Context) error {
 				continue
 			}
 		}
-		pageOnly := !owed.code && !owed.image
 		services := live
-		switch {
-		case owed.image:
+		if owed.image {
 			services = nil
-		case pageOnly:
-			services = []string{"engine"}
 		}
 		if err := start(ctx, services); err != nil {
 			if ctx.Err() != nil {
@@ -131,11 +122,9 @@ func run(ctx context.Context) error {
 		owed = change{}
 		switch {
 		case image:
-			say("Rebuilt the images and recreated the whole stack. The restart stopped the running sessions: each gets the new plugin and settings in a new container when you wake it, and each reviewer container from its next start. The page reloads itself once it reconnects.")
-		case pageOnly:
-			say("Only the page changed, so only the engine was restarted. The page reloads itself once it reconnects.")
+			say("Rebuilt the images and recreated the whole stack. The restart stopped the running sessions: each gets the new plugin and settings in a new container when you wake it, and each reviewer container from its next start. The page signs in again once the engine is back; reload it in the browser for a page change, which npm run dev in software-factory-client rebuilds.")
 		default:
-			say("Restarted the engine, egress and box helper with the new code; each session's container runs it from its next start or wake, and each reviewer container from its start. The page reloads itself once it reconnects.")
+			say("Restarted the engine, egress and box helper with the new code; each session's container runs it from its next start or wake, and each reviewer container from its start. The page signs in again once the engine is back; reload it in the browser for a page change, which npm run dev in software-factory-client rebuilds.")
 		}
 	}
 }
@@ -152,7 +141,7 @@ func wait(ctx context.Context, seen map[string]stamp, head *string) (map[string]
 		now := scan()
 		c := diff(seen, now)
 		h := checkedOut()
-		if !c.page && !c.code && !c.image {
+		if !c.code && !c.image {
 			*head = h
 			continue
 		}
@@ -167,10 +156,9 @@ func wait(ctx context.Context, seen map[string]stamp, head *string) (map[string]
 			}
 			later := scan()
 			more := diff(now, later)
-			if !more.page && !more.code && !more.image {
+			if !more.code && !more.image {
 				return later, c, nil
 			}
-			c.page = c.page || more.page
 			c.code = c.code || more.code
 			c.image = c.image || more.image
 			now = later
@@ -209,8 +197,6 @@ func diff(before, after map[string]stamp) change {
 		switch {
 		case inImage(p):
 			c.image = true
-		case strings.HasPrefix(p, "web"+string(filepath.Separator)):
-			c.page = true
 		default:
 			c.code = true
 		}
@@ -233,11 +219,6 @@ func inImage(p string) bool {
 }
 
 func build(ctx context.Context, arch string, c change) error {
-	if c.page {
-		if err := cmd(ctx, nil, "npm", "--prefix", "web", "run", "--silent", "build"); err != nil {
-			return err
-		}
-	}
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		return err
 	}
@@ -366,16 +347,6 @@ func cmd(ctx context.Context, env []string, name string, args ...string) error {
 	c.Stderr = os.Stderr
 	c.Env = append(os.Environ(), env...)
 	return c.Run()
-}
-
-func openPage(url string) {
-	name := "xdg-open"
-	if runtime.GOOS == "darwin" {
-		name = "open"
-	}
-	if path, err := exec.LookPath(name); err == nil {
-		_ = exec.Command(path, url).Start()
-	}
 }
 
 func say(format string, args ...any) {

@@ -5,8 +5,6 @@ specifications:
   - id: stack
     path: specs/stack.yaml
     place: every_instance_first
-  - id: navigation
-    path: specs/navigation.yaml
   - id: events-stream
     path: specs/events-stream.yaml
   - id: preview

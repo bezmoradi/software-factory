@@ -35,7 +35,7 @@ var (
 		{"SF_DEV_AUDIT_ROTATE", numberWithin(1024, 32<<20)},
 		{devReviewMinutes, numberWithin(1, 19)},
 	}
-	namedSettings = []string{"SF_PAGE_HOST", "SF_PAGE_NAME", "SF_COMPOSE_PROJECT", "SF_REVIEWS", "SF_REVIEWER_PROXY", "SF_HELPER", "SF_BOX_SUBNETS", "SF_EGRESS_PROXY", "SF_EGRESS_STATUS",
+	namedSettings = []string{"SF_PAGE_HOST", "SF_PAGE_NAME", "SF_CLIENT_ORIGIN", "SF_COMPOSE_PROJECT", "SF_REVIEWS", "SF_REVIEWER_PROXY", "SF_HELPER", "SF_BOX_SUBNETS", "SF_EGRESS_PROXY", "SF_EGRESS_STATUS",
 		"SF_EGRESS_KEY_FILE", "EGRESS_ALLOW", "EGRESS_DENY", "SF_NPM_REGISTRY", "SF_DEV_ACP_AGENT", "SF_DEV_GIT_CA", "SF_DEV_OSV", "SF_DEV_ADVISORY_PIN", "SF_DEV_REVIEWER", devUpdateAPI, devKnackpackURL}
 	digits     = regexp.MustCompile(`^[0-9]{1,9}$`)
 	umaskDigit = regexp.MustCompile(`^0?[0-7]{3}$`)

@@ -98,7 +98,7 @@ var stores = map[string]storeRow{
 	recapSeenFile:       {class: classKept, version: 1, label: "recap marks"},
 	viewedFile:          {class: classKept, version: 1, label: "files marked viewed in the Changes view"},
 	dropsFile:           {class: classKept, version: 1, place: placeKeepOwn, label: "counts of dropped records"},
-	prefsFile:           {class: classKept, limit: maxPrefsFile, place: placeKeepOwn, label: "the page's preferences"},
+	prefsFile:           {class: classKept, limit: maxPrefsFile, place: placeKeepOwn, label: "the page's old preferences, which software-factory-client now keeps"},
 	updateFile:          {class: classKept, version: 1, place: placeKeepOwn, label: "whether the engine checks for updates, and the release put off with Remind me later"},
 	ApprovedFolder:      {class: classDisplay, version: approvedVersion, label: "the engine's copies of the requirements, plans and root causes the person approved, one file per session, for display only"},
 	auditFile:           {class: classKept, limit: maxAuditFile, place: placeAudit, label: "the audit"},

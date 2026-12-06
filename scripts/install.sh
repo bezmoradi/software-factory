@@ -136,7 +136,7 @@ main() {
 	esac
 	echo "Software Factory $version is installed in $home."
 	echo "The engine now downloads the agents, which takes a few minutes; the page offers each one once it's installed."
-	echo "Open http://$address"
+	echo "Its API is at http://$address. Open the page with software-factory-client: https://github.com/bezmoradi/software-factory-client"
 }
 
 main "$@"

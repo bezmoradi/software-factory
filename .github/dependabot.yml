@@ -19,13 +19,13 @@ updates:
       go-modules:
         patterns: ["*"]
   - package-ecosystem: npm
-    directory: /web
+    directory: /tools/plugincheck
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
     groups:
-      page:
+      typescript:
         patterns: ["*"]
   - package-ecosystem: docker
     directory: /

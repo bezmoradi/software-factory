@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -39,6 +40,7 @@ type PageConfig struct {
 	Port         int
 	PublicPort   int
 	PageName     string
+	ClientOrigin string
 	AgentAddress string
 	PreviewAddr  string
 	PreviewPort  int
@@ -86,6 +88,13 @@ func ParsePageConfig(getenv func(string) string) (PageConfig, error) {
 			return cfg, fmt.Errorf("SF_PAGE_NAME must be a host name, such as engine-page, got %q", v)
 		}
 		cfg.PageName = v
+	}
+	if v := getenv("SF_CLIENT_ORIGIN"); v != "" {
+		u, err := url.Parse(v)
+		if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || v != u.Scheme+"://"+u.Host {
+			return cfg, fmt.Errorf("SF_CLIENT_ORIGIN must be the client's origin, such as http://127.0.0.1:7790, got %q", v)
+		}
+		cfg.ClientOrigin = v
 	}
 	if v := getenv("SF_AGENT_ADDRESS"); v != "" {
 		if v == "off" {
@@ -606,7 +615,7 @@ func Serve(ctx context.Context, logger shared.Logger) error {
 	}
 	updates := newUpdates(os.Getenv, cfg, logger)
 	go updates.Watch(sends)
-	srv, err := page.New(page.Config{PublicPort: public, StateDir: cfg.StateDir, Version: Version, Out: os.Stdout, Starter: parts.starter(), Reviews: parts.reviewing(), Repos: parts.admin(), Push: parts.requests(), Pushes: parts.pushing(), ReviewerSignIn: parts.reviewerSignIn(), Work: parts.workPage(), Workspace: cfg.Workspace, Audit: parts.auditPage(cfg), Logins: parts.logins(), Forge: parts.forging(), ReviewerAgents: parts.reviewerAgentsPage(), Packs: parts.packsPage(), Identity: parts.identities(), OpenTree: files.OpenTree, HelperDown: parts.helperDown(), Diagnostics: diagnosticsPage(parts, reg, updates, logger)}, reg, logger)
+	srv, err := page.New(page.Config{PublicPort: public, ClientOrigin: cfg.ClientOrigin, Version: Version, Out: os.Stdout, Starter: parts.starter(), Reviews: parts.reviewing(), Repos: parts.admin(), Push: parts.requests(), Pushes: parts.pushing(), ReviewerSignIn: parts.reviewerSignIn(), Work: parts.workPage(), Workspace: cfg.Workspace, Audit: parts.auditPage(cfg), Logins: parts.logins(), Forge: parts.forging(), ReviewerAgents: parts.reviewerAgentsPage(), Packs: parts.packsPage(), Identity: parts.identities(), OpenTree: files.OpenTree, HelperDown: parts.helperDown(), Diagnostics: diagnosticsPage(parts, reg, updates, logger)}, reg, logger)
 	if err != nil {
 		_ = pageLn.Close()
 		return err
@@ -799,9 +808,6 @@ func Serve(ctx context.Context, logger shared.Logger) error {
 		reviewerHost = "off"
 	}
 	logger.Info("engine listening", "page", pageLn.Addr().String(), "public_port", public, "agent", agentAddress, "preview", previewAddress, "helper", helperAddress, "reviewer", reviewerHost, "version", Version)
-	if !srv.Built() {
-		logger.Warn("the page isn't built into this engine", "fix", "npm --prefix web run build")
-	}
 	srv.PrintLink()
 
 	var serveErr error

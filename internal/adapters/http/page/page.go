@@ -33,7 +33,7 @@ const (
 
 type Config struct {
 	PublicPort     int
-	StateDir       string
+	ClientOrigin   string
 	Version        string
 	Out            io.Writer
 	Now            func() time.Time
@@ -67,9 +67,9 @@ type Server struct {
 	reg       *session.Registry
 	logger    shared.Logger
 	keys      *keys
-	assets    *assets
 	host      string
 	origin    string
+	client    string
 	mu        sync.Mutex
 	attempts  []time.Time
 	lists     fileLists
@@ -128,20 +128,16 @@ func New(cfg Config, reg *session.Registry, logger shared.Logger) (*Server, erro
 		reg:      reg,
 		logger:   logger,
 		keys:     newKeys(cfg.Now),
-		assets:   loadAssets(cfg.StateDir),
 		host:     host,
 		origin:   "http://" + host,
+		client:   cfg.ClientOrigin,
 		inflight: newOneAtATime(),
 		decodes:  make(chan struct{}, MaxDecodes),
 	}, nil
 }
 
-func (s *Server) Built() bool {
-	return s.assets.index != ""
-}
-
 func (s *Server) PrintLink() {
-	_, _ = fmt.Fprintf(s.cfg.Out, "Software Factory: open http://%s\n", s.host)
+	_, _ = fmt.Fprintf(s.cfg.Out, "Software Factory's engine: its API is at http://%s; open the page with software-factory-client\n", s.host)
 }
 
 func (s *Server) Tick() {
@@ -180,8 +176,8 @@ const signinRoute = "/api/session"
 
 var pageRoutes = map[string]bool{
 	"/api/events": true, "/api/replay": true, "/api/message": true, "/api/interrupt": true, "/api/answer": true,
-	"/api/control": true, "/api/release": true, "/api/prefs": true,
-	"/api/projects": true, "/api/changes": true, "/api/docs": true, "/api/audit": true,
+	"/api/control": true, "/api/release": true,
+	"/api/projects": true, "/api/changes": true, "/api/audit": true,
 	"/api/dispatch": true, "/api/wake": true, "/api/stop-session": true, "/api/remove-session": true,
 	"/api/add-repo": true, "/api/remove-repo": true, "/api/save-token": true, "/api/remove-token": true,
 	reviewRoute: true, pushPageRoute: true, answerRoute: true, expectRoute: true, loginRoute: true, trustRoute: true, overrideRoute: true, handoffRoute: true, forgeAnswerRoute: true, findingsRoute: true,
@@ -218,12 +214,8 @@ var pageRoutes = map[string]bool{
 func (s *Server) pageRoute(r *http.Request) string {
 	p := r.URL.Path
 	switch {
-	case p == "/" || p == signinRoute || pageRoutes[p] || workflowRoutes[p]:
+	case p == signinRoute || pageRoutes[p] || workflowRoutes[p]:
 		return p
-	case strings.HasPrefix(p, s.assets.prefix):
-		return "asset"
-	case oldAsset.MatchString(p):
-		return "old-asset"
 	}
 	return "other"
 }
@@ -245,11 +237,12 @@ func (s *Server) refuseKey(w http.ResponseWriter, r *http.Request) {
 	send(w, http.StatusUnauthorized, body)
 }
 
-func siteAllowed(site []string, visit bool) bool {
-	if len(site) != 1 {
-		return false
-	}
-	return site[0] == "same-origin" || visit && site[0] == "none"
+func siteAllowed(site []string) bool {
+	return len(site) == 1 && site[0] == "same-origin"
+}
+
+func (s *Server) originAllowed(origin []string) bool {
+	return len(origin) == 1 && (origin[0] == s.origin || s.client != "" && origin[0] == s.client)
 }
 
 func (s *Server) page(w http.ResponseWriter, r *http.Request) {
@@ -261,17 +254,12 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	origin, hasOrigin := r.Header["Origin"]
-	if hasOrigin && (len(origin) != 1 || origin[0] != s.origin) {
+	if hasOrigin && !s.originAllowed(origin) {
 		s.reject(w, r, http.StatusForbidden, "origin", saidOrigin)
 		return
 	}
-	visit := r.Method == http.MethodGet && r.URL.Path == "/" && r.Header.Get("Sec-Fetch-Mode") == "navigate" && r.Header.Get("Sec-Fetch-Dest") == "document"
-	if site, ok := r.Header["Sec-Fetch-Site"]; ok && !siteAllowed(site, visit) {
+	if site, ok := r.Header["Sec-Fetch-Site"]; ok && !siteAllowed(site) {
 		s.reject(w, r, http.StatusForbidden, "site", saidSite)
-		return
-	}
-	if r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, s.assets.prefix) {
-		s.static(w, r)
 		return
 	}
 	known := r.URL.Path == signinRoute || pageRoutes[r.URL.Path] || workflowRoutes[r.URL.Path]
@@ -535,33 +523,6 @@ func (s *Server) authorized(r *http.Request) bool {
 	return ok && s.keys.check(given)
 }
 
-func (s *Server) static(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		refuse(w, http.StatusMethodNotAllowed, "method", saidMethod)
-		return
-	}
-	if r.URL.Path == "/" {
-		html, ok := s.assets.page()
-		if !ok {
-			send(w, http.StatusServiceUnavailable, problem{Error: "not built", Message: "The page wasn't built into this engine. Run npm --prefix web run build, then build the engine again."})
-			return
-		}
-		w.Header().Set("Clear-Site-Data", `"storage"`)
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, html)
-		return
-	}
-	a, ok := s.assets.files[strings.TrimPrefix(r.URL.Path, s.assets.prefix)]
-	if !ok {
-		refuse(w, http.StatusNotFound, "missing", "The page has no such file. Reload the page.")
-		return
-	}
-	w.Header().Set("Content-Type", a.kind)
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(a.body)
-}
-
 func (s *Server) allowSignin() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -710,7 +671,6 @@ var apiFields = map[string][]string{
 	"/api/control":   {"sid", "on", "confirm"},
 	"/api/release":   {"sid"},
 	"/api/projects":  {},
-	"/api/docs":      {},
 	sessionNameRoute: {},
 }
 
@@ -729,12 +689,6 @@ func (s *Server) api(w http.ResponseWriter, path string, body map[string]any) {
 	}
 	sid := str(body["sid"], 80)
 	switch path {
-	case "/api/prefs":
-		if !s.assets.save(body) {
-			refuse(w, http.StatusBadRequest, "prefs", "The engine saves only a theme and a text size the page offers. Reload the page and pick again.")
-			return
-		}
-		send(w, http.StatusOK, map[string]bool{"ok": true})
 	case "/api/replay":
 		since, ok := integer(body["since"])
 		if !ok {
@@ -764,8 +718,6 @@ func (s *Server) api(w http.ResponseWriter, path string, body map[string]any) {
 		reply(w, err, http.StatusOK)
 	case "/api/projects":
 		s.projects(w)
-	case "/api/docs":
-		send(w, http.StatusOK, map[string]any{"text": guide()})
 	case sessionNameRoute:
 		s.sessionName(w)
 	case "/api/audit":

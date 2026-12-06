@@ -25,7 +25,6 @@ tables:
       - ["fld_control_unconfirmed", "/api/control", { sid: "00000000-0000-4000-8000-000000000000", on: true }, "confirm", "Changing who controls this session needs your confirmation. Reload the page and try again."]
       - ["fld_release", "/api/release", { proctorUnknownField: true }, "fields", "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again."]
       - ["fld_session", "/api/session", { proctorUnknownField: true }, "body", "Signing in takes an empty JSON object. Reload the page."]
-      - ["fld_prefs", "/api/prefs", { proctorUnknownField: true }, "prefs", "The engine saves only a theme and a text size the page offers. Reload the page and pick again."]
       - ["fld_message", "/api/message", { proctorUnknownField: true }, "text", "The message's parts aren't ones the engine reads. Reload the page and try again."]
       - ["fld_session_work_output_kind", "/api/session-work", { op: output, sid: "00000000-0000-4000-8000-000000000000", kind: deploy }, "fields", "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again."]
       - ["fld_issues_number_type", "/api/issues", { op: read, path: /workspace/base/demo, number: true }, "fields", "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again."]
@@ -176,7 +175,6 @@ tables:
     columns: ["case", "route", "body", "error", "message"]
     rows:
       - ["fld_projects", "/api/projects", { proctorUnknownField: true }, "fields", "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again."]
-      - ["fld_docs", "/api/docs", { proctorUnknownField: true }, "fields", "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again."]
       - ["fld_audit_extra", "/api/audit", { sid: "00000000-0000-4000-8000-000000000000", proctorUnknownField: true }, "fields", "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again."]
       - ["fld_audit_no_sid", "/api/audit", {}, "fields", "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again."]
       - ["fld_gate", "/api/gate", {}, "fields", "The request holds a field this route doesn't take, or a field of the wrong type. Reload the page and try again."]

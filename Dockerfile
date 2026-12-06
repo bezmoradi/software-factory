@@ -1,12 +1,5 @@
 # syntax=docker/dockerfile:1.27@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
 
-FROM --platform=$BUILDPLATFORM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS page
-WORKDIR /src
-COPY web/package.json web/package-lock.json web/
-RUN npm ci --prefix web --ignore-scripts --no-audit --no-fund
-COPY web/ web/
-RUN mkdir -p internal/adapters/http/page/dist && npm --prefix web run build
-
 FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie@sha256:b54b2639de8c1bfe538ec5ffc45f29b1932235ac5f6d63c059853646677112d9 AS go
 SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
 WORKDIR /src
@@ -16,7 +9,6 @@ COPY cmd/ cmd/
 COPY configs/*.go configs/
 COPY internal/ internal/
 COPY tools/ tools/
-COPY --from=page /src/internal/adapters/http/page/dist/ internal/adapters/http/page/dist/
 ARG TARGETOS TARGETARCH
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/software-factory ./cmd
 RUN mkdir -p /out/licenses/go && cp "$(go env GOROOT)/LICENSE" /out/licenses/go/LICENSE \
@@ -121,7 +113,6 @@ COPY --chown=root:root --chmod=a=rX,u+w configs/claude-code/managed-settings.jso
 COPY --chown=root:root --chmod=0755 configs/chromium/chromium.sh /usr/lib/chromium/chromium
 COPY --chown=root:root --chmod=0644 configs/chromium/policies.json /etc/chromium/policies/managed/software-factory.json
 COPY --from=go /out/licenses/ /usr/share/doc/software-factory/go/
-COPY --from=page /src/web/node_modules/typescript/LICENSE /src/web/node_modules/typescript/NOTICE.txt /usr/share/doc/software-factory/typescript/
 COPY LICENSE /usr/share/doc/software-factory/LICENSE
 COPY --chown=root:root --chmod=a=rX,u+w third_party/ /usr/share/doc/software-factory/
 COPY --from=docker-rootless /usr/local/bin/dockerd /usr/local/bin/docker-proxy /usr/local/bin/docker-init /usr/local/bin/containerd-shim-runc-v2 /usr/local/bin/runc /usr/local/bin/rootlesskit /usr/local/bin/docker /usr/local/bin/

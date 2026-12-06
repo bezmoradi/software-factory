@@ -72,10 +72,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26.13.1
-      - name: Install the page's dependencies
-        run: npm ci --prefix web --ignore-scripts
-      - name: Page type check
-        run: make web-check
+      - name: Install the plugin check's TypeScript
+        run: npm ci --prefix tools/plugincheck --ignore-scripts
       - name: Plugin type check
         run: make plugin-check
 
