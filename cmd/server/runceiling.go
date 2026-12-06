@@ -21,6 +21,12 @@ type launchCeiling struct {
 
 var _ session.LimitCeiling = launchCeiling{}
 
+type controlPlaneCeiling struct{}
+
+func (controlPlaneCeiling) Ceiling() session.RunLimits {
+	return session.RunLimits{ReviewerRuns: runCeilingMost, VerifyRuns: runCeilingMost}
+}
+
 func (c launchCeiling) Ceiling() session.RunLimits {
 	limit := c.under.Ceiling()
 	return session.RunLimits{ReviewerRuns: min(c.set.ReviewerRuns, limit.Reviewers()), VerifyRuns: min(c.set.VerifyRuns, limit.Verifications())}

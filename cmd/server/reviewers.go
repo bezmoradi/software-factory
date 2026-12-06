@@ -37,6 +37,7 @@ type reviewerHosts struct {
 	allow     *session.Allowlist
 	dev       string
 	dir       string
+	refusal   string
 	logger    shared.Logger
 
 	runs chan struct{}
@@ -92,6 +93,9 @@ func (h *reviewerHosts) snapshotOf(dir string) (string, error) {
 func (h *reviewerHosts) ready() error {
 	if h.workloads == nil || h.routes == nil {
 		return reviewerProblem(reviewerHostCode, "this engine has no box helper to make reviewer containers")
+	}
+	if h.refusal != "" {
+		return reviewerProblem(reviewerHostCode, h.refusal)
 	}
 	return nil
 }

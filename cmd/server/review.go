@@ -147,6 +147,9 @@ func reviewer(base context.Context, cfg PageConfig, reg *session.Registry, sourc
 		logger.Warn("review", "event", "old-key-not-removed", "file", oldHostKeyFile)
 	}
 	hosts := newReviewerHosts(workloads, routes, cfg.Sandbox.Allowlist, cfg.Review.Dev, reg.RunLimits().InUse().ReviewerRuns, logger)
+	if cfg.workloads != nil {
+		hosts.refusal = cloudReviewRefusal
+	}
 	sb, err := reviewSandbox(cfg, gitHostsOf(repos))
 	if err != nil {
 		return nil, nil, err

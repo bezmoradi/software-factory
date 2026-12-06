@@ -12,8 +12,8 @@ import (
 )
 
 func useVerify(base context.Context, srv *page.Server, reg *session.Registry, parts engineParts, work *session.SessionWork, facts *session.ProjectFacts, cfg PageConfig, logger shared.Logger) *session.Verifier {
-	workloads, ok := parts.boxes.(session.Workloads)
-	if !ok || work == nil || parts.dispatcher == nil || cfg.Verify == "" {
+	workloads := parts.workloads
+	if workloads == nil || work == nil || parts.dispatcher == nil || cfg.Verify == "" {
 		logger.Info("verify", "event", "off")
 		return nil
 	}

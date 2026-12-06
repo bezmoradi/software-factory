@@ -61,6 +61,7 @@ type PageConfig struct {
 	Install      InstallConfig
 	Review       ReviewConfig
 	records      state.Base
+	workloads    *cloudWorkloads
 }
 
 func ParsePageConfig(getenv func(string) string) (PageConfig, error) {
@@ -238,6 +239,7 @@ type engineParts struct {
 	grants     *session.Grants
 	catalogs   *session.Catalogs
 	boxes      session.Boxes
+	workloads  session.Workloads
 
 	reviewerHosts *reviewerHosts
 }
@@ -389,6 +391,10 @@ func starter(base, sends context.Context, cfg PageConfig, reg *session.Registry,
 		return engineParts{}, err
 	}
 	workloads, _ := helper.(session.Workloads)
+	if cfg.workloads != nil {
+		workloads = cfg.workloads.workloads()
+		logger.Info("workloads", "event", "control-plane", "host", cfg.workloads.host)
+	}
 	reviews, reviewerHosts, err := reviewer(base, cfg, reg, source, repos, expected, agentFiles, workloads, routes, logger)
 	if err != nil {
 		return engineParts{}, err
@@ -491,7 +497,7 @@ func starter(base, sends context.Context, cfg PageConfig, reg *session.Registry,
 	if grants != nil {
 		d.OnRemoved(func(string) { go grants.Tend(base) })
 	}
-	return engineParts{grants: grants, routes: routes, dispatcher: d, installer: inst, plugins: pins, packs: packs, packFiles: packFiles, reviews: reviews, repos: repos, pushes: pushes, work: work, forges: forged, agentFiles: agentFiles, identity: identity, allowlist: allow, catalogs: catalogs, boxes: helper, reviewerHosts: reviewerHosts}, nil
+	return engineParts{grants: grants, routes: routes, dispatcher: d, installer: inst, plugins: pins, packs: packs, packFiles: packFiles, reviews: reviews, repos: repos, pushes: pushes, work: work, forges: forged, agentFiles: agentFiles, identity: identity, allowlist: allow, catalogs: catalogs, boxes: helper, workloads: workloads, reviewerHosts: reviewerHosts}, nil
 }
 
 func pusher(base context.Context, cfg PageConfig, reg *session.Registry, d *session.Dispatcher, repos *session.Repos, reviews *session.Reviews, work *session.Work, agentFiles *session.ReviewerAgents, logger shared.Logger) (*session.Pushes, error) {
@@ -573,7 +579,14 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error
 	if err != nil {
 		return err
 	}
-	ceiling, err := runCeiling(os.LookupEnv, boxes.Ceiling{}, logger)
+	if cfg.workloads, err = parseWorkloads(os.Getenv, cfg.Helper); err != nil {
+		return err
+	}
+	var under session.LimitCeiling = boxes.Ceiling{}
+	if cfg.workloads != nil {
+		under = controlPlaneCeiling{}
+	}
+	ceiling, err := runCeiling(os.LookupEnv, under, logger)
 	if err != nil {
 		return err
 	}
@@ -838,6 +851,9 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error
 		helperAddress = "off"
 	}
 	reviewerHost := "helper"
+	if cfg.workloads != nil {
+		reviewerHost = "control-plane"
+	}
 	if parts.reviews == nil {
 		reviewerHost = "off"
 	}
