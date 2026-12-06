@@ -1,0 +1,283 @@
+name: Measure Proctor instances
+
+# A throwaway measurement for a decision, not a check: how long the Proctor suite takes on this
+# workflow's runner and VM with 1, 2 and 3 instances, and how much CPU and memory the VM uses.
+# It runs in local mode (not authoritative), so --instances is allowed. Don't merge it.
+
+on:
+  pull_request:
+    paths: [.github/workflows/measure-instances.yml]
+
+permissions: {}
+
+concurrency:
+  group: measure-instances-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -euo pipefail {0}
+
+env:
+  PROCTOR_SERIES: "0.12"
+
+jobs:
+  measure:
+    name: Measure (repetition ${{ matrix.rep }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rep: 1, order: "1 2 3" }
+          - { rep: 2, order: "2 3 1" }
+          - { rep: 3, order: "3 1 2" }
+    env:
+      VM_IMAGE_URL: https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-amd64.img
+      VM_IMAGE_SHA256: 04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94
+      VM_DOCKER_VERSION: 28.5.2
+      VM_DOCKER_SHA256: ea90cfd12e1eeb12aa1c971741adb8bd4ed88e2a574eaac13f5029a1dbc6300d
+      VM_MEMORY_MIB: "11264"
+      VM_CPUS: "3"
+      VM_DISK: 64G
+      VM_SSH_PORT: "2222"
+      VM_USER: sf-proctor-vm
+      VM_DIR: /var/lib/sf-proctor-vm
+    steps:
+      - name: Check that the runner can run the stack's VM
+        run: |
+          ok=1
+          [ "$(uname -m)" = x86_64 ] || { echo "::error::The stack's images and Proctor's archive here are amd64; this runner is $(uname -m)."; ok=0; }
+          [ -e /dev/kvm ] || { echo "::error::This runner has no /dev/kvm, so the stack's VM can't run with hardware virtualization."; ok=0; }
+          compose=$(docker compose version --short)
+          [ "$(printf '2.24.4\n%s\n' "$compose" | sort -V | head -n 1)" = 2.24.4 ] || { echo "::error::Docker Compose $compose is older than 2.24.4."; ok=0; }
+          mem=$(awk '$1 == "MemTotal:" { print int($2 / 1024) }' /proc/meminfo)
+          [ "$mem" -ge $((VM_MEMORY_MIB + 2048)) ] || { echo "::error::The runner has $mem MiB of memory, too little for the VM's $VM_MEMORY_MIB MiB and Proctor beside it."; ok=0; }
+          [ "$(nproc)" -gt "$VM_CPUS" ] || { echo "::error::The runner has $(nproc) CPUs; the VM takes $VM_CPUS and Proctor needs one more."; ok=0; }
+          for tool in curl jq gh lsof openssl sed tr sha256sum ssh ssh-keygen iptables; do
+            command -v "$tool" >/dev/null 2>&1 || { echo "::error::$tool isn't on this runner."; ok=0; }
+          done
+          echo "Docker Compose $compose, $mem MiB of memory, $(nproc) CPUs"
+          test "$ok" = 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Set up Proctor
+        id: proctor
+        uses: bezmoradi/proctor/actions/setup-proctor@caacb8423cd82d7da054ef8c11df8493974104e6
+        with:
+          version: ${{ env.PROCTOR_SERIES }}
+      - name: Open /dev/kvm to the runner user and install QEMU
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils
+          qemu-system-x86_64 --version | sed -n 1p
+      - name: Download the VM's Ubuntu image and Docker, each checked by SHA-256
+        run: |
+          vm="$RUNNER_TEMP/vm"
+          rm -rf "$vm"
+          mkdir -p "$vm"
+          curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$vm/base.img" "$VM_IMAGE_URL"
+          echo "$VM_IMAGE_SHA256  $vm/base.img" | sha256sum --check --strict
+          curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$vm/docker.tgz" "https://download.docker.com/linux/static/stable/x86_64/docker-$VM_DOCKER_VERSION.tgz"
+          echo "$VM_DOCKER_SHA256  $vm/docker.tgz" | sha256sum --check --strict
+      - name: Boot the VM
+        run: |
+          vm="$RUNNER_TEMP/vm"
+          cd "$vm"
+          ssh-keygen -q -t ed25519 -N '' -C runner -f client-key
+          ssh-keygen -q -t ed25519 -N '' -C sf-proctor-vm -f host-key
+          printf '[127.0.0.1]:%s %s\n' "$VM_SSH_PORT" "$(cut -d' ' -f1-2 host-key.pub)" > known_hosts
+          printf '%s\n' \
+            'Host vm' \
+            '  HostName 127.0.0.1' \
+            "  Port $VM_SSH_PORT" \
+            '  User ubuntu' \
+            "  IdentityFile $vm/client-key" \
+            '  IdentitiesOnly yes' \
+            '  BatchMode yes' \
+            '  StrictHostKeyChecking yes' \
+            "  UserKnownHostsFile $vm/known_hosts" \
+            '  ForwardAgent no' \
+            '  ForwardX11 no' \
+            '  ConnectTimeout 5' \
+            '  ServerAliveInterval 30' \
+            '  ServerAliveCountMax 10' \
+            '  LogLevel ERROR' > ssh_config
+          {
+            echo '#cloud-config'
+            echo 'ssh_pwauth: false'
+            echo 'ssh_deletekeys: true'
+            echo 'ssh_genkeytypes: []'
+            echo 'ssh_keys:'
+            echo '  ed25519_private: |'
+            sed 's/^/    /' host-key
+            echo "  ed25519_public: $(cat host-key.pub)"
+            echo "ssh_authorized_keys: [\"$(cat client-key.pub)\"]"
+            echo 'bootcmd:'
+            echo '  - [systemctl, mask, --now, apt-daily.timer, apt-daily-upgrade.timer, unattended-upgrades.service]'
+          } > user-data
+          printf 'instance-id: sf-proctor-vm\nlocal-hostname: sf-proctor-vm\n' > meta-data
+          cloud-localds seed.img user-data meta-data
+          rm -f host-key user-data
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin "$VM_USER"
+          vm_out() { sudo iptables -I OUTPUT "$1" -m owner --uid-owner "$VM_USER" "${@:2}"; }
+          vm_out 1 -p udp -d 127.0.0.53 --dport 53 -j ACCEPT
+          vm_out 2 -p tcp -d 127.0.0.53 --dport 53 -j ACCEPT
+          vm_out 3 -m conntrack --ctstate NEW -m addrtype --dst-type LOCAL -j REJECT
+          vm_out 4 -m conntrack --ctstate NEW -d 169.254.0.0/16 -j REJECT
+          vm_out 5 -m conntrack --ctstate NEW -d 168.63.129.16 -j REJECT
+          sudo iptables -S OUTPUT
+          sudo install -d -o "$VM_USER" -g "$VM_USER" -m 0700 "$VM_DIR"
+          sudo install -o "$VM_USER" -g "$VM_USER" -m 0400 base.img seed.img "$VM_DIR/"
+          rm -f base.img
+          sudo -u "$VM_USER" qemu-img create -q -f qcow2 -F qcow2 -b "$VM_DIR/base.img" "$VM_DIR/disk.qcow2" "$VM_DISK"
+          sudo -u "$VM_USER" qemu-system-x86_64 -name sf-proctor-vm -machine q35,accel=kvm -cpu host -smp "$VM_CPUS" -m "$VM_MEMORY_MIB" \
+            -drive "file=$VM_DIR/disk.qcow2,if=virtio,cache=unsafe,discard=unmap" \
+            -drive "file=$VM_DIR/seed.img,if=virtio,format=raw,readonly=on" \
+            -netdev "user,id=net0,ipv6=off,hostfwd=tcp:127.0.0.1:$VM_SSH_PORT-:22" -device virtio-net-pci,netdev=net0 \
+            -device virtio-rng-pci -display none -serial "file:$VM_DIR/serial.log" -daemonize -pidfile "$VM_DIR/vm.pid"
+          start=$(date +%s)
+          until ssh -F "$vm/ssh_config" vm true 2>/dev/null; do
+            if [ $(( $(date +%s) - start )) -ge 300 ]; then
+              sudo tail -n 60 "$VM_DIR/serial.log"
+              echo "::error::The VM didn't answer SSH within 300 seconds."
+              exit 1
+            fi
+            sleep 3
+          done
+          ssh -F "$vm/ssh_config" vm 'cloud-init status --wait' || true
+          echo "the VM answered SSH after $(( $(date +%s) - start )) s: $(ssh -F "$vm/ssh_config" vm 'uname -sr')"
+      - name: Start Docker in the VM, and forward its socket and the stack's ports to the runner
+        run: |
+          vm="$RUNNER_TEMP/vm"
+          cd "$vm"
+          scp -q -F "$vm/ssh_config" docker.tgz vm:/tmp/docker.tgz
+          ssh -F "$vm/ssh_config" vm 'sudo tar -xzf /tmp/docker.tgz -C /usr/local/bin --strip-components=1 --no-same-owner && rm -f /tmp/docker.tgz && sudo groupadd --system docker && sudo usermod -aG docker ubuntu'
+          printf '%s\n' \
+            '[Unit]' \
+            'Description=Docker Engine' \
+            'After=network-online.target' \
+            'Wants=network-online.target' \
+            '[Service]' \
+            'Type=notify' \
+            'ExecStart=/usr/local/bin/dockerd -H unix:///var/run/docker.sock --group docker' \
+            'Delegate=yes' \
+            'KillMode=process' \
+            'LimitNOFILE=infinity' \
+            'LimitNPROC=infinity' \
+            'TasksMax=infinity' \
+            'OOMScoreAdjust=-500' \
+            '[Install]' \
+            'WantedBy=multi-user.target' | ssh -F "$vm/ssh_config" vm 'sudo tee /etc/systemd/system/docker.service > /dev/null && sudo systemctl daemon-reload && sudo systemctl enable --now docker'
+          ports="17799 17800 17809 17810 17819 17820"
+          set -- -L "$vm/docker.sock:/var/run/docker.sock"
+          for p in $ports; do set -- "$@" -L "127.0.0.1:$((p + 10000)):127.0.0.1:$p"; done
+          ssh -F "$vm/ssh_config" -f -N -o ExitOnForwardFailure=yes "$@" vm
+          for p in $ports; do
+            sudo iptables -t nat -I OUTPUT -o lo -p tcp -d 127.0.0.1 --dport "$p" -j REDIRECT --to-ports "$((p + 10000))"
+          done
+          export DOCKER_HOST="unix://$vm/docker.sock"
+          ok=1
+          engine=$(docker version --format '{{.Server.Version}}')
+          [ "$(printf '28.0.0\n%s\n' "$engine" | sort -V | head -n 1)" = 28.0.0 ] || { echo "::error::Docker Engine $engine in the VM is older than 28."; ok=0; }
+          mem=$(docker info --format '{{.MemTotal}}')
+          [ "$mem" -ge $((7 * 1024 * 1024 * 1024)) ] || { echo "::error::The VM has $((mem / 1048576)) MiB of memory; GATE-014 runs two 2 GiB session containers beside the stack, which needs at least 7 GiB."; ok=0; }
+          echo "Docker Engine $engine in the VM ($(docker info --format '{{.Name}}, {{.NCPU}} CPUs, {{.KernelVersion}}'), $((mem / 1048576)) MiB of memory), its socket at $DOCKER_HOST, the runner's ports $ports redirected to the VM's"
+          test "$ok" = 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Build the stack's images once, before anything is timed
+        env:
+          DOCKER_HOST: unix://${{ runner.temp }}/vm/docker.sock
+        run: |
+          start=$(date +%s)
+          sh proctor/env/prepare.sh
+          echo "built in $(( $(date +%s) - start )) s"
+      - name: Run the suite with each instance count, sampling the VM every 5 s
+        env:
+          DOCKER_HOST: unix://${{ runner.temp }}/vm/docker.sock
+          PROCTOR: ${{ steps.proctor.outputs.bin }}/proctor
+          ORDER: ${{ matrix.order }}
+          REP: ${{ matrix.rep }}
+        run: |
+          vm="$RUNNER_TEMP/vm"
+          out="$RUNNER_TEMP/measure"
+          mkdir -p "$out"
+          cat > "$RUNNER_TEMP/sampler.sh" <<'EOF'
+          #!/bin/sh
+          while :; do
+            t=$(date +%s)
+            read -r load _ < /proc/loadavg
+            cpu=$(head -n 1 /proc/stat | cut -d' ' -f3-10)
+            mem=$(awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { print int((t - a) / 1024) }' /proc/meminfo)
+            n=$(docker ps -q | wc -l)
+            disk=$(df -m / | awk 'NR == 2 { print $3 }')
+            echo "$t $load $mem $n $cpu $disk" >> "$1"
+            sleep 5
+          done
+          EOF
+          scp -q -F "$vm/ssh_config" "$RUNNER_TEMP/sampler.sh" vm:/tmp/sampler.sh
+          "$PROCTOR" version
+          for n in $ORDER; do
+            state="$RUNNER_TEMP/state-$n"
+            ssh -F "$vm/ssh_config" vm "rm -f /tmp/samples.log; nohup sh /tmp/sampler.sh /tmp/samples.log >/dev/null 2>&1 & echo \$! > /tmp/sampler.pid"
+            oom_before=$(ssh -F "$vm/ssh_config" vm 'sudo dmesg | grep -ci "out of memory" || true')
+            start=$(date +%s)
+            set +e
+            PROCTOR_SF_STATE="$state" sh proctor/env/run.sh --instances "$n" --timings none --no-progress > "$out/run-$n.log" 2>&1
+            code=$?
+            set -e
+            wall=$(( $(date +%s) - start ))
+            ssh -F "$vm/ssh_config" vm 'kill "$(cat /tmp/sampler.pid)"'
+            oom_after=$(ssh -F "$vm/ssh_config" vm 'sudo dmesg | grep -ci "out of memory" || true')
+            scp -q -F "$vm/ssh_config" vm:/tmp/samples.log "$out/samples-$n.log"
+            tail -n 3 "$out/run-$n.log"
+            peak=$(awk 'BEGIN { m = 0 } $3 > m { m = $3 } END { print m }' "$out/samples-$n.log")
+            busy=$(awk 'NR == 1 { for (i = 5; i <= 12; i++) a[i] = $i; next } { for (i = 5; i <= 12; i++) b[i] = $i } END { tot = 0; for (i = 5; i <= 12; i++) tot += b[i] - a[i]; idle = (b[8] - a[8]) + (b[9] - a[9]); if (tot > 0) printf "%.0f", 100 * (tot - idle) / tot; else print "n/a" }' "$out/samples-$n.log")
+            maxbox=$(awk 'BEGIN { m = 0 } $4 > m { m = $4 } END { print m }' "$out/samples-$n.log")
+            disk=$(awk 'BEGIN { m = 0 } $13 > m { m = $13 } END { print m }' "$out/samples-$n.log")
+            df -m "$RUNNER_TEMP" | tail -n 1
+            [ -f "$state/report.json" ] || echo '{}' > "$state/report.json"
+            jq -n --argjson rep "$REP" --argjson n "$n" --argjson wall "$wall" --argjson code "$code" \
+              --argjson peak "$peak" --arg busy "$busy" --argjson maxbox "$maxbox" --argjson disk "$disk" \
+              --argjson oom "$(( oom_after - oom_before ))" --slurpfile r "$state/report.json" '
+              {rep: $rep, instances: $n, wall_s: $wall, exit: $code, vm_peak_used_mib: $peak, vm_cpu_busy_pct: $busy,
+               max_containers: $maxbox, vm_peak_disk_used_mib: $disk, oom_kills: $oom,
+               summary: (($r[0].summary // {}) | {scenarios, passed, failed, errors, not_run, failed_ids, errored_ids}),
+               prepare_ms: $r[0].instances.prepare.duration_ms?,
+               runs: [($r[0].instances.runs // [])[] | {name, up_ms: .up.duration_ms?, down_ms: .down.duration_ms?, files: ((.specifications // []) | length)}],
+               scenarios: [($r[0].scenarios // [])[] | {id, specification, result, duration_ms}]}' > "$out/result-$n.json"
+            jq -c 'del(.scenarios)' "$out/result-$n.json"
+          done
+          {
+            echo "| repetition | instances | wall (s) | exit | passed/total | VM peak memory (MiB) | VM CPU busy | most containers | VM disk (MiB) | OOM kills |"
+            echo "|---|---|---|---|---|---|---|---|---|---|"
+            for n in 1 2 3; do
+              jq -r '"| \(.rep) | \(.instances) | \(.wall_s) | \(.exit) | \(.summary.passed)/\(.summary.scenarios) | \(.vm_peak_used_mib) | \(.vm_cpu_busy_pct)% | \(.max_containers) | \(.vm_peak_disk_used_mib) | \(.oom_kills) |"' "$out/result-$n.json"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$out"/run-*.log
+      - name: Upload the measurements
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: measure-rep-${{ matrix.rep }}
+          path: ${{ runner.temp }}/measure
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Stop the VM
+        if: always()
+        run: |
+          vm="$RUNNER_TEMP/vm"
+          if sudo test -f "$VM_DIR/vm.pid"; then
+            sudo kill "$(sudo cat "$VM_DIR/vm.pid")" 2>/dev/null || true
+          fi
+          pkill -f "ssh -F $vm/ssh_config" 2>/dev/null || true
