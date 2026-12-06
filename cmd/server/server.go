@@ -661,7 +661,7 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error
 		_ = pageLn.Close()
 		return err
 	}
-	srv, err := page.New(page.Config{AgentAddresses: true, PublicPort: public, ClientOrigin: cfg.ClientOrigin, Version: Version, Out: os.Stdout, Starter: parts.starter(), Reviews: parts.reviewing(), Repos: parts.admin(), Push: parts.requests(), Pushes: parts.pushing(), ReviewerSignIn: parts.reviewerSignIn(), Work: parts.workPage(), Workspace: cfg.Workspace, Audit: parts.auditPage(cfg), Logins: parts.logins(), Forge: parts.forging(), ReviewerAgents: parts.reviewerAgentsPage(), Packs: parts.packsPage(), Identity: parts.identities(), OpenTree: files.OpenTree, HelperDown: parts.helperDown(), Diagnostics: diagnosticsPage(parts, reg, updates, signin, logger), Callers: callers.callers, Issuer: callers.issuer, Want: callers.want}, reg, logger)
+	srv, err := page.New(page.Config{AgentAddresses: true, PublicPort: public, ClientOrigin: cfg.ClientOrigin, Version: Version, Out: os.Stdout, Starter: parts.starter(), Reviews: parts.reviewing(), Repos: parts.admin(), Push: parts.requests(), Pushes: parts.pushing(), ReviewerSignIn: parts.reviewerSignIn(), Work: parts.workPage(), Workspace: cfg.Workspace, Audit: parts.auditPage(cfg), Logins: parts.logins(), Forge: parts.forging(), ReviewerAgents: parts.reviewerAgentsPage(), Packs: parts.packsPage(), Identity: parts.identities(), OpenTree: files.OpenTree, HelperDown: parts.helperDown(), Diagnostics: diagnosticsPage(parts, reg, updates, signin, logger), Callers: callers.callers, Issuer: callers.issuer, Want: callers.want, Hosts: signin.hosts, KeyOnly: signin.mode == signinIntrospection}, reg, logger)
 	if err != nil {
 		_ = pageLn.Close()
 		return err

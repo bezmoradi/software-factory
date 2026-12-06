@@ -22,6 +22,7 @@ type loginStateJSON struct {
 	ReviewersExpect string           `json:"reviewersExpect"`
 	Each            []agentLoginJSON `json:"each"`
 	ReviewersBusy   bool             `json:"reviewersBusy,omitempty"`
+	KeyOnly         bool             `json:"keyOnly,omitempty"`
 }
 
 type agentLoginJSON struct {
@@ -33,6 +34,13 @@ type agentLoginJSON struct {
 }
 
 func (s *Server) claudeLogin(w http.ResponseWriter, r *http.Request, body map[string]any) {
+	if s.cfg.KeyOnly {
+		step, _ := body["step"].(string)
+		if err := session.KeyOnlyLogin(step); err != nil {
+			reply(w, err, http.StatusOK)
+			return
+		}
+	}
 	if s.cfg.Logins == nil {
 		send(w, http.StatusNotImplemented, problem{Error: "not-yet", Message: "This engine has no agent-host, so it can't sign Claude Code in."})
 		return
@@ -103,7 +111,7 @@ func (s *Server) claudeLogin(w http.ResponseWriter, r *http.Request, body map[st
 		for _, a := range st.Each {
 			each = append(each, agentLoginJSON{ID: a.ID, Name: a.Name, Step: a.Step, Code: a.Code, SignIn: signInOf(a.SignIn)})
 		}
-		send(w, http.StatusOK, loginStateJSON{Box: st.Box, Agents: signInOf(st.Agents), Reviewers: signInOf(st.Reviewers), Reviewer: s.cfg.Reviews != nil, AgentsExpect: string(st.AgentsExpect), ReviewersExpect: string(st.ReviewersExpect), Each: each, ReviewersBusy: st.ReviewersBusy})
+		send(w, http.StatusOK, loginStateJSON{Box: st.Box, Agents: signInOf(st.Agents), Reviewers: signInOf(st.Reviewers), Reviewer: s.cfg.Reviews != nil, AgentsExpect: string(st.AgentsExpect), ReviewersExpect: string(st.ReviewersExpect), Each: each, ReviewersBusy: st.ReviewersBusy, KeyOnly: s.cfg.KeyOnly})
 		return
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(2*time.Minute + writeFor))
