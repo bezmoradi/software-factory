@@ -54,6 +54,7 @@ type cloudEgress struct {
 	control *docker.Control
 	tls     *tls.Config
 	agents  string
+	review  string
 }
 
 func startCloudEgress(ctx context.Context, cfg PageConfig) (cloudEgress, error) {
@@ -77,7 +78,7 @@ func startCloudEgress(ctx context.Context, cfg PageConfig) (cloudEgress, error) 
 	if err != nil {
 		return cloudEgress{}, err
 	}
-	return cloudEgress{control: control, tls: tc, agents: e.Agents}, nil
+	return cloudEgress{control: control, tls: tc, agents: e.Agents, review: e.Reviewers}, nil
 }
 
 func cloudLists(ctx context.Context, cfg *PageConfig, repos *session.Repos, logger shared.Logger) (*session.Allowlist, *docker.Control, error) {
@@ -90,6 +91,7 @@ func cloudLists(ctx context.Context, cfg *PageConfig, repos *session.Repos, logg
 	cfg.Sandbox.Status = e.control.Address()
 	cfg.Sandbox.Proxy = session.EgressFrontAt
 	cfg.Sandbox.Bare = e.agents
+	cfg.Sandbox.RunBare = e.review
 	cfg.Sandbox.TLS = e.tls
 	logger.Info("sessions", "event", "egress-started", "control", e.control.Address())
 	allow, err := session.NewAllowlist(session.AllowlistConfig{

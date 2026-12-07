@@ -11,7 +11,7 @@ import (
 const (
 	workloadsURLSetting   = "SF_WORKLOADS_URL"
 	workloadsTokenSetting = "SF_WORKLOADS_TOKEN_FILE"
-	cloudReviewRefusal    = "reviews don't run while " + workloadsURLSetting + " is set: the engine has no way yet to let a reviewer run the control plane starts through egress, hand its agent-host the key, or check its sandbox"
+	cloudReviewRefusal    = "reviews run through the control plane only when sessions do too: set SF_SESSIONS=control-plane, or unset " + workloadsURLSetting
 )
 
 type cloudWorkloads struct {

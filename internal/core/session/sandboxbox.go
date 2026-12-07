@@ -140,10 +140,19 @@ var ControlPlaneFacts = []BoxFact{
 	{"storage", "own", "the control plane didn't vouch that the session's task reaches only its own storage"},
 }
 
+func ReviewerFacts() []BoxFact {
+	out := make([]BoxFact, 0, len(ControlPlaneFacts))
+	for _, f := range ControlPlaneFacts {
+		f.Why = strings.ReplaceAll(f.Why, "the session's task", "the reviewer run's task")
+		out = append(out, f)
+	}
+	return out
+}
+
 func VouchedFactProblems(info BoxInfo, list []BoxFact) []string {
 	var parts []string
 	if info.State != "running" {
-		parts = append(parts, "the control plane reports the session's task as "+clip(info.State, 40))
+		parts = append(parts, "the control plane reports the task as "+clip(info.State, 40))
 	}
 	facts := factsOf(info.Facts)
 	for _, f := range list {
@@ -157,7 +166,7 @@ func VouchedFactProblems(info BoxInfo, list []BoxFact) []string {
 		}
 	}
 	if info.Place == "" {
-		parts = append(parts, "the control plane didn't say where the session's task runs")
+		parts = append(parts, "the control plane didn't say where the task runs")
 	}
 	return parts
 }

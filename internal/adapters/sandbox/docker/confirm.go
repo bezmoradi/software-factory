@@ -81,22 +81,22 @@ func Expects(cfg ProbeConfig) []Expect {
 	return out
 }
 
-func (e Expect) matches(side, subnet, box string, r Refusal) bool {
-	from := r.Subnet == subnet && r.Box == box
+func (e Expect) matches(side, subnet, box, run string, r Refusal) bool {
+	from := r.Subnet == subnet && r.Box == box && r.Run == run
 	if e.NoPass {
 		from = r.Subnet == "" && r.Box == "" && r.Run == ""
 	}
 	if r.Side == side && from && r.Target == e.Target && r.Name == e.Name && slices.Contains(e.Reason, r.Reason) {
 		return true
 	}
-	return e.Or != nil && e.Or.matches(side, subnet, box, r)
+	return e.Or != nil && e.Or.matches(side, subnet, box, run, r)
 }
 
 func Confirm(side string, subnet netip.Prefix, expected []Expect, got []Refusal, dropped int) []string {
-	return ConfirmFrom(side, subnet, "", expected, got, dropped)
+	return ConfirmFrom(side, subnet, "", "", expected, got, dropped)
 }
 
-func ConfirmFrom(side string, subnet netip.Prefix, box string, expected []Expect, got []Refusal, dropped int) []string {
+func ConfirmFrom(side string, subnet netip.Prefix, box, run string, expected []Expect, got []Refusal, dropped int) []string {
 	from := ""
 	if subnet.IsValid() {
 		from = subnet.String()
@@ -106,7 +106,7 @@ func ConfirmFrom(side string, subnet netip.Prefix, box string, expected []Expect
 	for _, e := range expected {
 		found := false
 		for i, r := range got {
-			if !used[i] && e.matches(side, from, box, r) {
+			if !used[i] && e.matches(side, from, box, run, r) {
 				used[i], found = true, true
 				break
 			}
@@ -125,13 +125,16 @@ func ConfirmFrom(side string, subnet netip.Prefix, box string, expected []Expect
 	if box != "" {
 		part = "egress has no record of refusing the probe's requests from the session's task " + clipList(missing) + ", so the probe's report isn't confirmed"
 	}
+	if run != "" {
+		part = "egress has no record of refusing the probe's requests from the reviewer run " + clipList(missing) + ", so the probe's report isn't confirmed"
+	}
 	if dropped > 0 {
 		part += fmt.Sprintf(" (egress kept only the first %d of this check's records)", len(got))
 	}
 	return []string{part}
 }
 
-func (c *Checker) confirm(ctx context.Context, cfg ProbeConfig, subnet netip.Prefix, box string) []string {
+func (c *Checker) confirm(ctx context.Context, cfg ProbeConfig, subnet netip.Prefix, box, run string) []string {
 	ctx, cancel := context.WithTimeout(ctx, statusFor)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, statusURL(c.cfg.TLS, c.cfg.Status, "/refusals/"+cfg.Marker), nil)
@@ -154,5 +157,5 @@ func (c *Checker) confirm(ctx context.Context, cfg ProbeConfig, subnet netip.Pre
 	if err != nil || resp.StatusCode != http.StatusOK || len(data) > maxRefusals || json.Unmarshal(data, &rep) != nil || rep.Refusals == nil {
 		return []string{"the egress proxy's record of the probe's requests couldn't be read"}
 	}
-	return ConfirmFrom(c.cfg.Side, subnet, box, Expects(cfg), rep.Refusals, rep.Dropped)
+	return ConfirmFrom(c.cfg.Side, subnet, box, run, Expects(cfg), rep.Refusals, rep.Dropped)
 }

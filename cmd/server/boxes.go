@@ -71,12 +71,13 @@ type boxRoutes struct {
 	fence    *hostFence
 	secretOf func(box string) (string, bool)
 	sentBox  map[string]session.EgressList
+	runPass  map[string]string
 }
 
 var _ session.BoxRoutes = (*boxRoutes)(nil)
 
 func newBoxRoutes(reg *session.Registry, allow *session.Allowlist, control *docker.Control, pool []netip.Prefix, ping func(context.Context) error, logger shared.Logger) *boxRoutes {
-	b := &boxRoutes{hosts: map[string]boxEntry{}, reviews: map[string]netip.Prefix{}, actions: map[string]actionRoute{}, reg: reg, allow: allow, control: control, pool: pool, ping: ping, logger: logger, known: egress.NewKnown()}
+	b := &boxRoutes{hosts: map[string]boxEntry{}, reviews: map[string]netip.Prefix{}, runPass: map[string]string{}, actions: map[string]actionRoute{}, reg: reg, allow: allow, control: control, pool: pool, ping: ping, logger: logger, known: egress.NewKnown()}
 	if allow != nil {
 		allow.OnRestart(func() { go b.resend() })
 	}
@@ -197,10 +198,33 @@ func (b *boxRoutes) reviewerUp(ctx context.Context, run string, subnet netip.Pre
 	return nil
 }
 
+func (b *boxRoutes) reviewerPassUp(ctx context.Context, run, digest string) error {
+	b.mu.Lock()
+	b.runPass[run] = digest
+	b.mu.Unlock()
+	if err := b.sendSubnets(ctx); err != nil {
+		b.logger.Warn("reviewers", "event", "egress-not-set", "run", run)
+		return errors.New("egress didn't take the reviewer run's pass: " + err.Error())
+	}
+	return nil
+}
+
+func (b *boxRoutes) runPassesLocked() []docker.ReviewerPassEntry {
+	out := make([]docker.ReviewerPassEntry, 0, len(b.runPass))
+	for run, digest := range b.runPass {
+		out = append(out, docker.ReviewerPassEntry{Run: run, Digest: digest})
+	}
+	slices.SortFunc(out, func(x, y docker.ReviewerPassEntry) int { return strings.Compare(x.Run, y.Run) })
+	return out
+}
+
 func (b *boxRoutes) reviewerDown(ctx context.Context, run string) {
 	b.mu.Lock()
 	_, had := b.reviews[run]
+	_, passed := b.runPass[run]
+	had = had || passed
 	delete(b.reviews, run)
+	delete(b.runPass, run)
 	b.mu.Unlock()
 	if !had {
 		return
@@ -219,6 +243,7 @@ func (b *boxRoutes) sendSubnets(ctx context.Context) error {
 	b.mu.Lock()
 	subnets, reviews := b.subnetsLocked(), b.reviewSubnetsLocked()
 	acts, lists := b.actionSubnetsLocked()
+	runs := b.runPassesLocked()
 	placed := make(map[string]netip.Prefix, len(b.hosts))
 	for box, e := range b.hosts {
 		placed[box] = e.place.Subnet
@@ -230,7 +255,7 @@ func (b *boxRoutes) sendSubnets(ctx context.Context) error {
 	maps.Copy(grants, lists)
 	sctx, cancel := context.WithTimeout(ctx, subnetsFor)
 	defer cancel()
-	table := docker.BoxTable{Subnets: subnets, Reviewers: reviews, Actions: acts, Grants: grants, Stack: b.ownNetworks(), Git: b.gitNames(), Passes: passes, BoxGrants: byBox}
+	table := docker.BoxTable{Subnets: subnets, Reviewers: reviews, Actions: acts, Grants: grants, Stack: b.ownNetworks(), Git: b.gitNames(), Passes: passes, BoxGrants: byBox, ReviewerPasses: runs}
 	if err := b.control.SetBoxTable(sctx, table); err != nil {
 		return err
 	}
@@ -443,7 +468,7 @@ func (b *boxRoutes) watch(ctx context.Context) {
 			h.Reset(b.checkHelper(ctx))
 		case <-t.C:
 			b.mu.Lock()
-			n := len(b.hosts) + len(b.reviews) + len(b.actions)
+			n := len(b.hosts) + len(b.reviews) + len(b.actions) + len(b.runPass)
 			b.mu.Unlock()
 			if n > 0 {
 				if err := b.sendSubnets(ctx); err != nil {

@@ -32,6 +32,7 @@ type SandboxConfig struct {
 	Grants    docker.GrantLists
 	TLS       *tls.Config
 	Bare      string
+	RunBare   string
 }
 
 func parseSandbox(cfg *PageConfig, getenv func(string) string) error {

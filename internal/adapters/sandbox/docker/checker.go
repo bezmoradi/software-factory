@@ -54,6 +54,7 @@ type Config struct {
 	TLS      *tls.Config
 	Bare     string
 	ByBox    bool
+	ByRun    bool
 }
 
 type Lists interface {
@@ -156,8 +157,11 @@ func (c *Checker) probed(ctx context.Context, b session.BoxProbe) level.Observat
 	failed = append(failed, parts...)
 	repos := c.repoHosts()
 	failed = append(failed, Uncovered(want.Allow, c.cfg.Deny, repos)...)
-	box := ""
-	if c.cfg.ByBox && b.Host != nil {
+	box, run := "", ""
+	switch {
+	case c.cfg.ByBox && b.Host != nil && c.cfg.ByRun:
+		run = b.Box
+	case c.cfg.ByBox && b.Host != nil:
 		box = b.Box
 	}
 	if len(parts) == 0 {
@@ -175,7 +179,7 @@ func (c *Checker) probed(ctx context.Context, b session.BoxProbe) level.Observat
 	results, notRun := c.probe(ctx, b, cfg)
 	failed = append(failed, results...)
 	if len(failed) == 0 && notRun == "" {
-		failed = append(failed, c.confirm(ctx, cfg, subnet, box)...)
+		failed = append(failed, c.confirm(ctx, cfg, subnet, box, run)...)
 	}
 	switch {
 	case len(failed) > 0:
