@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -31,6 +32,8 @@ type AgentHostConfig struct {
 	Git          string
 	MaxProcesses int
 	Review       bool
+	EgressFront  string
+	StartSecret  string
 }
 
 func ParseAgentHostConfig(args []string, getenv func(string) string) (AgentHostConfig, error) {
@@ -65,7 +68,15 @@ func ParseAgentHostConfig(args []string, getenv func(string) string) (AgentHostC
 	if err != nil || n < 1 || n > 1024 {
 		return AgentHostConfig{}, fmt.Errorf("agent-host: max-processes must be between 1 and 1024, got %q", *maxProcs)
 	}
-	cfg := AgentHostConfig{Listen: *listen, Workspace: filepath.Clean(*workspace), Engine: *engine, Git: *git, MaxProcesses: n}
+	front := env("SF_EGRESS_FRONT_TO", session.PortProxy)
+	if host, port, err := net.SplitHostPort(front); err != nil || host == "" || port == "" {
+		return AgentHostConfig{}, fmt.Errorf("agent-host: SF_EGRESS_FRONT_TO must be host:port, got %q", front)
+	}
+	secret := getenv(session.StartSecretVariable)
+	if secret != "" && !session.ValidStartSecret(secret) {
+		return AgentHostConfig{}, fmt.Errorf("agent-host: %s must be 43 base64url characters", session.StartSecretVariable)
+	}
+	cfg := AgentHostConfig{Listen: *listen, Workspace: filepath.Clean(*workspace), Engine: *engine, Git: *git, MaxProcesses: n, EgressFront: front, StartSecret: secret}
 	switch *mode {
 	case "agent":
 	case "review":
@@ -96,14 +107,17 @@ func ServeAgentHost(ctx context.Context, args []string, logger shared.Logger) er
 		return err
 	}
 	cfg, err := ParseAgentHostConfig(args, os.Getenv)
+	_ = os.Unsetenv(session.StartSecretVariable)
 	if err != nil {
 		return err
 	}
+	secured := cfg.StartSecret != ""
 	pass := agenthost.NewBoxPass()
 	host, err := agenthost.New(agenthost.Config{
 		Workspace: cfg.Workspace, AgentsBin: cfg.AgentsBin, PluginSocket: cfg.PluginSocket, Git: cfg.Git, MaxProcesses: cfg.MaxProcesses,
-		Review: cfg.Review, Environ: os.Environ(), Pass: pass, Logger: logger,
+		Review: cfg.Review, Environ: os.Environ(), Pass: pass, EgressProxy: cfg.EgressFront, StartSecret: cfg.StartSecret, Logger: logger,
 	})
+	cfg.StartSecret = ""
 	if err != nil {
 		return err
 	}
@@ -140,10 +154,12 @@ func ServeAgentHost(ctx context.Context, args []string, logger shared.Logger) er
 		}
 		defer func() { _ = os.Remove(session.SSHAgentSocket) }()
 		go func() { errs <- agenthost.ServeSSHAgent(ctx, keys, signer) }()
+	}
+	if cfg.PluginSocket != "" || cfg.Review && secured {
 		if front, err := agenthost.ListenEgressFront(); err != nil {
 			logger.Warn("egress front", "event", "not-listening", "address", session.EgressFrontAt)
 		} else {
-			go func() { _ = agenthost.NewEgressFront(session.PortProxy, pass, logger).Serve(ctx, front) }()
+			go func() { _ = agenthost.NewEgressFront(cfg.EgressFront, pass, logger).Serve(ctx, front) }()
 		}
 	}
 	srv := &http.Server{
@@ -152,7 +168,12 @@ func ServeAgentHost(ctx context.Context, args []string, logger shared.Logger) er
 		IdleTimeout:       time.Minute,
 		MaxHeaderBytes:    16 << 10,
 	}
-	go func() { errs <- srv.Serve(netutil.LimitListener(ln, cfg.MaxProcesses+32)) }()
+	limited := netutil.LimitListener(ln, cfg.MaxProcesses+32)
+	if tc := host.TLSConfig(); tc != nil {
+		srv.TLSNextProto = map[string]func(*http.Server, *tls.Conn, http.Handler){}
+		limited = tls.NewListener(limited, tc)
+	}
+	go func() { errs <- srv.Serve(limited) }()
 	socket := cfg.PluginSocket
 	if socket == "" {
 		socket = "off"
@@ -161,7 +182,11 @@ func ServeAgentHost(ctx context.Context, args []string, logger shared.Logger) er
 	if cfg.Review {
 		mode = "review"
 	}
-	logger.Info("agent-host listening", "mode", mode, "control", ln.Addr().String(), "plugin_socket", socket, "ssh_agent", cfg.PluginSocket != "", "version", Version)
+	if secured {
+		logger.Info("agent-host listening", "mode", mode, "control", ln.Addr().String(), "plugin_socket", socket, "ssh_agent", cfg.PluginSocket != "", "tls", "start-secret", "version", Version)
+	} else {
+		logger.Info("agent-host listening", "mode", mode, "control", ln.Addr().String(), "plugin_socket", socket, "ssh_agent", cfg.PluginSocket != "", "version", Version)
+	}
 	var serveErr error
 	select {
 	case serveErr = <-errs:
