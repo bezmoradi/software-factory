@@ -3,6 +3,7 @@ package docker
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
@@ -48,6 +49,8 @@ type statusJSON struct {
 	Deny    []string            `json:"deny"`
 	Sides   map[string]sideJSON `json:"sides"`
 	Grants  map[string]sideJSON `json:"grants"`
+
+	BoxGrants map[string]sideJSON `json:"boxGrants"`
 }
 
 type setJSON struct {
@@ -66,6 +69,7 @@ type refusedJSON struct {
 	Version string                `json:"version"`
 	Sides   map[string][]seenJSON `json:"sides"`
 	Subnets map[string][]seenJSON `json:"subnets"`
+	Boxes   map[string][]seenJSON `json:"boxes"`
 }
 
 type errPart string
@@ -123,10 +127,29 @@ func readStatusFrom(ctx context.Context, client *http.Client, tc *tls.Config, ad
 		return session.EgressState{}, errPart("the egress proxy's status couldn't be read")
 	}
 	grants, ok := grantsOf(st.Grants)
-	if !ok {
+	byBox, bok := boxGrantsOf(st.BoxGrants)
+	if !ok || !bok {
 		return session.EgressState{}, errPart("the egress proxy's status couldn't be read")
 	}
-	return session.EgressState{Starting: !st.Set, Lists: session.EgressLists{Agents: agents, Reviewers: reviewers}, Deny: sortedCopy(st.Deny), Grants: grants}, nil
+	return session.EgressState{Starting: !st.Set, Lists: session.EgressLists{Agents: agents, Reviewers: reviewers}, Deny: sortedCopy(st.Deny), Grants: grants, BoxGrants: byBox}, nil
+}
+
+func boxGrantsOf(raw map[string]sideJSON) (map[string]session.EgressList, bool) {
+	if len(raw) == 0 {
+		return nil, true
+	}
+	if len(raw) > maxGrantSubnets {
+		return nil, false
+	}
+	out := make(map[string]session.EgressList, len(raw))
+	for box, s := range raw {
+		l, ok := listOf(s)
+		if !session.ValidBox(box) || !ok {
+			return nil, false
+		}
+		out[box] = l
+	}
+	return out, true
 }
 
 func grantsOf(raw map[string]sideJSON) (map[netip.Prefix]session.EgressList, bool) {
@@ -169,6 +192,49 @@ func NewControl(status, key string, tc *tls.Config) (*Control, error) {
 		return nil, errors.New("egress control: needs the pinned TLS certificate")
 	}
 	return &Control{status: status, key: key, tls: tc, client: statusClient(tc)}, nil
+}
+
+var errStartPin = errors.New("egress control: egress didn't show the key its start secret gives")
+
+func StartControlTLS(secret string) (*tls.Config, string, error) {
+	key, err := session.StartHostKey(secret)
+	if err != nil {
+		return nil, "", err
+	}
+	seed, err := session.StartTLSSeed(secret)
+	if err != nil {
+		return nil, "", err
+	}
+	private := ed25519.NewKeyFromSeed(seed)
+	clear(seed)
+	public, ok := private.Public().(ed25519.PublicKey)
+	clear(private)
+	if !ok {
+		return nil, "", errStartPin
+	}
+	want := bytes.Clone(public)
+	return &tls.Config{
+		MinVersion:         tls.VersionTLS13,
+		InsecureSkipVerify: true,
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) != 1 {
+				return errStartPin
+			}
+			got, ok := cs.PeerCertificates[0].PublicKey.(ed25519.PublicKey)
+			if !ok || !bytes.Equal(got, want) {
+				return errStartPin
+			}
+			return nil
+		},
+	}, key, nil
+}
+
+func NewSecretControl(status, secret string) (*Control, error) {
+	tc, key, err := StartControlTLS(secret)
+	if err != nil {
+		return nil, err
+	}
+	return NewControl(status, key, tc)
 }
 
 func (c *Control) do(ctx context.Context, method, path string, body []byte, limit int64) ([]byte, int, error) {
@@ -227,11 +293,19 @@ type boxesJSON struct {
 	Stack     []string            `json:"stack,omitempty"`
 	Git       []string            `json:"git,omitempty"`
 	Passes    []passJSON          `json:"passes"`
+
+	BoxGrants      map[string]sideJSON `json:"boxGrants,omitempty"`
+	ReviewerPasses []reviewerPassJSON  `json:"reviewerPasses,omitempty"`
 }
 
 type passJSON struct {
 	Box    string `json:"box"`
 	Subnet string `json:"subnet"`
+	Digest string `json:"digest"`
+}
+
+type reviewerPassJSON struct {
+	Run    string `json:"run"`
 	Digest string `json:"digest"`
 }
 
@@ -241,10 +315,45 @@ type BoxPassEntry struct {
 	Digest string
 }
 
+type ReviewerPassEntry struct {
+	Run    string
+	Digest string
+}
+
+type BoxTable struct {
+	Subnets        []netip.Prefix
+	Reviewers      []netip.Prefix
+	Actions        []netip.Prefix
+	Grants         map[netip.Prefix]session.EgressList
+	Stack          []netip.Prefix
+	Git            []string
+	Passes         []BoxPassEntry
+	BoxGrants      map[string]session.EgressList
+	ReviewerPasses []ReviewerPassEntry
+}
+
 func (c *Control) SetBoxes(ctx context.Context, subnets, reviewers, actions []netip.Prefix, grants map[netip.Prefix]session.EgressList, stack []netip.Prefix, git []string, passes []BoxPassEntry) error {
+	return c.SetBoxTable(ctx, BoxTable{Subnets: subnets, Reviewers: reviewers, Actions: actions, Grants: grants, Stack: stack, Git: git, Passes: passes})
+}
+
+func (c *Control) SetBoxTable(ctx context.Context, t BoxTable) error {
+	subnets, reviewers, actions, grants, stack, git, passes := t.Subnets, t.Reviewers, t.Actions, t.Grants, t.Stack, t.Git, t.Passes
 	q := boxesJSON{Version: StatusVersion, Subnets: make([]string, 0, len(subnets)), Reviewers: make([]string, 0, len(reviewers)), Grants: map[string]sideJSON{}, Git: git[:min(len(git), maxSideEntries)], Passes: make([]passJSON, 0, len(passes))}
 	for _, e := range passes {
-		q.Passes = append(q.Passes, passJSON{Box: e.Box, Subnet: e.Subnet.String(), Digest: e.Digest})
+		subnet := ""
+		if e.Subnet.IsValid() {
+			subnet = e.Subnet.String()
+		}
+		q.Passes = append(q.Passes, passJSON{Box: e.Box, Subnet: subnet, Digest: e.Digest})
+	}
+	for box, l := range t.BoxGrants {
+		if q.BoxGrants == nil {
+			q.BoxGrants = map[string]sideJSON{}
+		}
+		q.BoxGrants[box] = sideOf(l)
+	}
+	for _, e := range t.ReviewerPasses {
+		q.ReviewerPasses = append(q.ReviewerPasses, reviewerPassJSON(e))
 	}
 	for _, p := range stack {
 		q.Stack = append(q.Stack, p.String())
@@ -284,23 +393,38 @@ func (c *Control) SubnetRefused(ctx context.Context) ([]session.SubnetRefusal, e
 	if code != http.StatusOK || json.Unmarshal(data, &rep) != nil || rep.Version != StatusVersion || len(rep.Subnets) > maxGrantSubnets {
 		return nil, errors.New("egress's record of refusals couldn't be read")
 	}
+	if len(rep.Boxes) > maxGrantSubnets {
+		return nil, errors.New("egress's record of refusals couldn't be read")
+	}
 	var out []session.SubnetRefusal
 	for key, list := range rep.Subnets {
 		p, err := netip.ParsePrefix(key)
 		if err != nil {
 			continue
 		}
-		if len(list) > maxSubnetRefusals {
-			list = list[:maxSubnetRefusals]
-		}
-		for _, e := range list {
-			if !hostLike(e.Host) || e.Reason != "not_allowlisted" || e.Count < 1 || e.Last <= 0 {
-				continue
-			}
-			out = append(out, session.SubnetRefusal{Subnet: p, Host: e.Host, Count: e.Count, Last: time.Unix(e.Last, 0)})
+		out = appendRefused(out, session.SubnetRefusal{Subnet: p}, list)
+	}
+	for box, list := range rep.Boxes {
+		if session.ValidBox(box) {
+			out = appendRefused(out, session.SubnetRefusal{Box: box}, list)
 		}
 	}
 	return out, nil
+}
+
+func appendRefused(out []session.SubnetRefusal, at session.SubnetRefusal, list []seenJSON) []session.SubnetRefusal {
+	if len(list) > maxSubnetRefusals {
+		list = list[:maxSubnetRefusals]
+	}
+	for _, e := range list {
+		if !hostLike(e.Host) || e.Reason != "not_allowlisted" || e.Count < 1 || e.Last <= 0 {
+			continue
+		}
+		r := at
+		r.Host, r.Count, r.Last = e.Host, e.Count, time.Unix(e.Last, 0)
+		out = append(out, r)
+	}
+	return out
 }
 
 func (c *Control) Refused(ctx context.Context) ([]session.EgressRefusal, error) {

@@ -27,6 +27,8 @@ type Refusal struct {
 	Name   string
 	Reason string
 	Subnet string
+	Box    string
+	Run    string
 }
 
 type marked struct {
@@ -68,7 +70,7 @@ func (r *Refusals) add(mark string, f Refusal) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	ring := f.Subnet
+	ring := f.Subnet + f.Box + f.Run
 	m := r.byMark[mark]
 	if m == nil {
 		if _, known := r.rings[ring]; !known && len(r.rings) >= MaxRings && len(r.order) > 0 {
@@ -107,10 +109,24 @@ type Marks struct {
 	Seen    *Seen
 	Trusted bool
 	subnet  string
+	box     string
+	run     string
 }
 
 func (m Marks) from(subnet string) Marks {
 	m.subnet = subnet
+	return m
+}
+
+func (m Marks) forCaller(who passCaller) Marks {
+	switch {
+	case who.run:
+		m.subnet, m.box, m.run = "", "", who.box
+	case who.key == who.box:
+		m.subnet, m.box, m.run = "", who.box, ""
+	default:
+		m.subnet, m.box, m.run = who.key, "", ""
+	}
 	return m
 }
 
@@ -122,7 +138,7 @@ func (m Marks) note(mark, target, name, reason string) {
 	if m.Book == nil || mark == "" {
 		return
 	}
-	m.Book.add(mark, Refusal{Side: m.Side, Target: clipTarget(target), Name: clipTarget(name), Reason: reason, Subnet: m.subnet})
+	m.Book.add(mark, Refusal{Side: m.Side, Target: clipTarget(target), Name: clipTarget(name), Reason: reason, Subnet: m.subnet, Box: m.box, Run: m.run})
 }
 
 func (m Marks) requestTag(req *http.Request, mark string) []any {

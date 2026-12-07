@@ -84,16 +84,43 @@ func (g *Grants) Check(subnets []netip.Prefix, lists map[string]Lists) (map[stri
 		if err != nil || p.String() != key || !slices.Contains(subnets, p) {
 			return nil, fmt.Errorf("egress: grants name %q, which isn't a session container's subnet", key)
 		}
-		if len(l.Allow) > MaxEntries || len(l.Ports) > MaxEntries || len(l.Expires) > 2*MaxEntries {
-			return nil, fmt.Errorf("egress: the grants for %s hold more than %d entries", key, MaxEntries)
-		}
-		pol, err := base.withGrant(l.Allow, l.Ports, l.Expires)
+		pol, err := grantPolicy(base, key, l)
 		if err != nil {
-			return nil, fmt.Errorf("egress: grants for %s: %w", key, err)
+			return nil, err
 		}
 		next[key] = pol
 	}
 	return next, nil
+}
+
+func (g *Grants) CheckBoxes(boxes map[string]bool, lists map[string]Lists) (map[string]Policy, error) {
+	if len(lists) > MaxSubnets {
+		return nil, fmt.Errorf("egress: grants for more than %d boxes", MaxSubnets)
+	}
+	next := map[string]Policy{}
+	base := g.base.Current()
+	for key, l := range lists {
+		if !session.ValidBox(key) || !boxes[key] {
+			return nil, fmt.Errorf("egress: grants name %q, which isn't a box egress holds a pass for", key)
+		}
+		pol, err := grantPolicy(base, key, l)
+		if err != nil {
+			return nil, err
+		}
+		next[key] = pol
+	}
+	return next, nil
+}
+
+func grantPolicy(base Policy, key string, l Lists) (Policy, error) {
+	if len(l.Allow) > MaxEntries || len(l.Ports) > MaxEntries || len(l.Expires) > 2*MaxEntries {
+		return Policy{}, fmt.Errorf("egress: the grants for %s hold more than %d entries", key, MaxEntries)
+	}
+	pol, err := base.withGrant(l.Allow, l.Ports, l.Expires)
+	if err != nil {
+		return Policy{}, fmt.Errorf("egress: grants for %s: %w", key, err)
+	}
+	return pol, nil
 }
 
 func (g *Grants) gitTarget(git []string, entry string) bool {
@@ -150,10 +177,11 @@ func (g *Grants) allowsPort(subnet, target string) bool {
 	return ok && p.portAllowed(target)
 }
 
-func (g *Grants) snapshot() map[string]sideJSON {
+func (g *Grants) snapshot() (map[string]sideJSON, map[string]sideJSON) {
 	out := map[string]sideJSON{}
+	var boxes map[string]sideJSON
 	if g == nil {
-		return out
+		return out, boxes
 	}
 	g.mu.RLock()
 	defer g.mu.RUnlock()
@@ -162,9 +190,16 @@ func (g *Grants) snapshot() map[string]sideJSON {
 		for h, t := range p.Expires() {
 			sj.Expires[h] = t.Unix()
 		}
+		if session.ValidBox(key) {
+			if boxes == nil {
+				boxes = map[string]sideJSON{}
+			}
+			boxes[key] = sj
+			continue
+		}
 		out[key] = sj
 	}
-	return out
+	return out, boxes
 }
 
 type SubnetSeen struct {
@@ -209,13 +244,16 @@ func (s *SubnetSeen) add(subnet, host string) {
 	e.Last = s.now()
 }
 
-func (s *SubnetSeen) Keep(live []netip.Prefix) {
+func (s *SubnetSeen) Keep(live []netip.Prefix, boxes map[string]bool) {
 	if s == nil {
 		return
 	}
 	keep := map[string]bool{}
 	for _, p := range live {
 		keep[p.String()] = true
+	}
+	for box := range boxes {
+		keep[box] = true
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -226,10 +264,11 @@ func (s *SubnetSeen) Keep(live []netip.Prefix) {
 	}
 }
 
-func (s *SubnetSeen) list() map[string][]seenJSON {
+func (s *SubnetSeen) list() (map[string][]seenJSON, map[string][]seenJSON) {
 	out := map[string][]seenJSON{}
+	var boxes map[string][]seenJSON
 	if s == nil {
-		return out
+		return out, boxes
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -239,7 +278,14 @@ func (s *SubnetSeen) list() map[string][]seenJSON {
 			list = append(list, seenJSON{Host: e.Host, Reason: e.Reason, Count: e.Count, Last: e.Last.Unix()})
 		}
 		slices.SortFunc(list, func(a, b seenJSON) int { return int(b.Last - a.Last) })
+		if session.ValidBox(key) {
+			if boxes == nil {
+				boxes = map[string][]seenJSON{}
+			}
+			boxes[key] = list
+			continue
+		}
 		out[key] = list
 	}
-	return out
+	return out, boxes
 }

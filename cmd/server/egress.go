@@ -19,15 +19,17 @@ import (
 	"github.com/bezmoradi/software-factory/internal/adapters/egress"
 	"github.com/bezmoradi/software-factory/internal/adapters/sandbox/boxes"
 	"github.com/bezmoradi/software-factory/internal/adapters/telemetry/otel"
+	"github.com/bezmoradi/software-factory/internal/core/session"
 	"github.com/bezmoradi/software-factory/internal/core/shared"
 )
 
 const (
-	dropLogEvery      = 100
-	AgentsSide        = "agents"
-	ReviewersSide     = "reviewers"
-	ControlCertName   = "control-cert.pem"
-	ControlTLSKeyName = "control-tls-key.pem"
+	CallersStartSecret = "start-secret"
+	dropLogEvery       = 100
+	AgentsSide         = "agents"
+	ReviewersSide      = "reviewers"
+	ControlCertName    = "control-cert.pem"
+	ControlTLSKeyName  = "control-tls-key.pem"
 )
 
 func controlFile(keyFile, name string) string {
@@ -44,12 +46,26 @@ type EgressConfig struct {
 	Deny         []string
 	Pool         []netip.Prefix
 	Limits       egress.Limits
+	StartSecret  string
 }
 
 func ServeEgress(ctx context.Context, args []string, logger shared.Logger, tel *otel.Telemetry) error {
 	cfg, err := ParseEgressConfig(args, os.Getenv)
+	_ = os.Unsetenv(session.StartSecretVariable)
 	if err != nil {
 		return err
+	}
+	secured := cfg.StartSecret != ""
+	var controlKey []byte
+	var startTLS *tls.Config
+	if secured {
+		if controlKey, err = egress.StartControlKey(cfg.StartSecret); err != nil {
+			return err
+		}
+		if startTLS, err = egress.StartControlTLS(cfg.StartSecret); err != nil {
+			return err
+		}
+		cfg.StartSecret = ""
 	}
 	policy, err := egress.NewPolicy(cfg.Allow, cfg.Deny)
 	if err != nil {
@@ -83,10 +99,15 @@ func ServeEgress(ctx context.Context, args []string, logger shared.Logger, tel *
 	subnets, reviewers := egress.NewSubnets(cfg.Pool), egress.NewSubnets(cfg.Pool)
 	grants, tried := egress.NewGrants(live.Side(AgentsSide), cfg.Pool), egress.NewSubnetSeen()
 	passes := egress.NewPasses(time.Now)
+	var reviewerPasses *egress.Passes
+	if secured {
+		reviewerPasses = egress.NewReviewerPasses(time.Now)
+	}
 	status := &http.Server{
 		Handler: tel.Handler(egress.StatusHandler(egress.StatusConfig{
 			Live: live, Books: []*egress.Refusals{agentsBook, reviewersBook},
 			Seen: map[string]*egress.Seen{AgentsSide: agentsSeen, ReviewersSide: reviewersSeen}, KeyFile: cfg.KeyFile, Subnets: subnets, Reviewers: reviewers, Grants: grants, Tried: tried, Passes: passes, PassMode: cfg.PassCallers, Logger: logger,
+			ControlKey: controlKey, NoAddresses: secured, ReviewerPasses: reviewerPasses,
 		}), otel.Server{Listener: "egress-control", Skip: statusProbe, Extract: true}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
@@ -105,6 +126,8 @@ func ServeEgress(ctx context.Context, args []string, logger shared.Logger, tel *
 			return err
 		}
 		statusListener = tls.NewListener(statusListener, tc)
+	} else if startTLS != nil {
+		statusListener = tls.NewListener(statusListener, startTLS)
 	}
 	statusErr := make(chan error, 1)
 	go func() {
@@ -112,13 +135,19 @@ func ServeEgress(ctx context.Context, args []string, logger shared.Logger, tel *
 		cancel()
 	}()
 
-	logger.Info("egress listening", "proxy", proxyListener.Addr().String(), "status", statusListener.Addr().String(), "allow", len(policy.Allow()), "control", cfg.KeyFile != "", "tls", cfg.KeyFile != "")
+	control := cfg.KeyFile != "" || secured
+	logger.Info("egress listening", "proxy", proxyListener.Addr().String(), "status", statusListener.Addr().String(), "allow", len(policy.Allow()), "control", control, "tls", control)
 	reviewErr := make(chan error, 1)
 	if reviewListener != nil {
 		logger.Info("egress listening for reviewers", "proxy", reviewListener.Addr().String())
 		reviewProxy := egress.New(live.Side(ReviewersSide), cfg.Limits, net.DefaultResolver, &net.Dialer{}, sided{logger, ReviewersSide}, egress.Marks{Book: reviewersBook, Side: ReviewersSide, Seen: reviewersSeen, Trusted: true})
+		reviewersListener := egress.AllowSubnets(reviewListener, reviewers, dropCounter(logger, "reviewers", "a reviewer container's"))
+		if secured {
+			reviewProxy.WithPasses(reviewerPasses).RequirePasses()
+			reviewersListener = reviewListener
+		}
 		go func() {
-			reviewErr <- reviewProxy.Serve(ctx, egress.AllowSubnets(reviewListener, reviewers, dropCounter(logger, "reviewers", "a reviewer container's")))
+			reviewErr <- reviewProxy.Serve(ctx, reviewersListener)
 			cancel()
 		}()
 	} else {
@@ -129,7 +158,11 @@ func ServeEgress(ctx context.Context, args []string, logger shared.Logger, tel *
 	if cfg.PassCallers {
 		proxy.RequirePasses()
 		agentsListener = proxyListener
-		logger.Warn("egress callers", "mode", egress.CallersPass, "means", "every request on the agents' proxy needs a session's pass, and the sessions' network must reach only the engine and egress")
+		if secured {
+			logger.Warn("egress callers", "mode", CallersStartSecret, "means", "every request on the agents' proxy needs a session's pass and every request on the reviewers' proxy a reviewer run's pass, both sent by the engine through the control channel; egress takes no container subnets")
+		} else {
+			logger.Warn("egress callers", "mode", egress.CallersPass, "means", "every request on the agents' proxy needs a session's pass, and the sessions' network must reach only the engine and egress")
+		}
 	}
 	proxyErr := proxy.Serve(ctx, agentsListener)
 	cancel()
@@ -187,17 +220,34 @@ func ParseEgressConfig(args []string, getenv func(string) string) (EgressConfig,
 	if err != nil {
 		return EgressConfig{}, err
 	}
-	pool, err := boxes.ParseSubnets(getenv)
-	if err != nil {
-		return EgressConfig{}, fmt.Errorf("egress: %w", err)
+	secret := getenv(session.StartSecretVariable)
+	var pool []netip.Prefix
+	if secret == "" {
+		if pool, err = boxes.ParseSubnets(getenv); err != nil {
+			return EgressConfig{}, fmt.Errorf("egress: %w", err)
+		}
 	}
 	if *callers != egress.CallersAddress && *callers != egress.CallersPass {
 		return EgressConfig{}, fmt.Errorf("egress: SF_EGRESS_CALLERS must be %s or %s, got %q", egress.CallersAddress, egress.CallersPass, *callers)
 	}
-	if *callers == egress.CallersPass && *keyFile == "" {
+	if secret != "" {
+		if !session.ValidStartSecret(secret) {
+			return EgressConfig{}, fmt.Errorf("egress: %s must be 43 base64url characters", session.StartSecretVariable)
+		}
+		if *keyFile != "" {
+			return EgressConfig{}, fmt.Errorf("egress: %s and EGRESS_CONTROL_KEY_FILE contradict each other: with a start secret egress derives its control key and TLS certificate from it, so unset the key file", session.StartSecretVariable)
+		}
+		explicit := getenv("SF_EGRESS_CALLERS") != ""
+		fs.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "callers" })
+		if explicit && *callers == egress.CallersAddress {
+			return EgressConfig{}, fmt.Errorf("egress: %s and SF_EGRESS_CALLERS=address contradict each other: with a start secret egress knows every container by its pass, so unset SF_EGRESS_CALLERS", session.StartSecretVariable)
+		}
+		*callers = egress.CallersPass
+	} else if *callers == egress.CallersPass && *keyFile == "" {
 		return EgressConfig{}, errors.New("egress: SF_EGRESS_CALLERS=pass needs the control channel (EGRESS_CONTROL_KEY_FILE), since the sessions' passes come only through it")
 	}
 	return EgressConfig{
+		StartSecret:  secret,
 		PassCallers:  *callers == egress.CallersPass,
 		Listen:       *listen,
 		ReviewListen: *reviewListen,

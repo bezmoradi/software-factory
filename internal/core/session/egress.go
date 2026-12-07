@@ -51,14 +51,16 @@ func (l EgressLists) Side(side string) EgressList {
 }
 
 type EgressState struct {
-	Starting bool
-	Lists    EgressLists
-	Deny     []string
-	Grants   map[netip.Prefix]EgressList
+	Starting  bool
+	Lists     EgressLists
+	Deny      []string
+	Grants    map[netip.Prefix]EgressList
+	BoxGrants map[string]EgressList
 }
 
 type SubnetRefusal struct {
 	Subnet netip.Prefix
+	Box    string
 	Host   string
 	Count  int
 	Last   time.Time
