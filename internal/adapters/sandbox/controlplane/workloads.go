@@ -180,7 +180,7 @@ func (c *Client) StartWorkload(ctx context.Context, r session.WorkloadRequest) (
 			return session.Workload{}, fmt.Errorf("%w: it started the reviewer run without saying where it runs and what it vouches for", session.ErrBoxUnavailable)
 		}
 		c.secrets.Put(ReviewerSecret(r.ID), q.Secret)
-		info := session.BoxInfo{Box: v.ID, State: v.State, Recipe: v.Recipe, Host: v.Host, Place: PlaceOf(v.Place, v.Host), Facts: append(facts, recipeVerified)}
+		info := session.BoxInfo{Box: v.ID, State: v.State, Recipe: v.Recipe, Host: v.Host, Place: PlaceOf(v.Place, v.Host), Facts: facts}
 		return session.Workload{Kind: session.WorkloadReviewer, ID: v.ID, Recipe: v.Recipe, Box: info}, nil
 	}
 	limit, ok := limitOf(v)

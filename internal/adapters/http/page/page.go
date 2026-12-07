@@ -68,6 +68,8 @@ type Config struct {
 	Want           caller.Principal
 	Hosts          []string
 	KeyOnly        bool
+	StartFor       time.Duration
+	NoDocker       bool
 }
 
 type Issuer interface {

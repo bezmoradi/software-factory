@@ -143,6 +143,9 @@ var ControlPlaneFacts = []BoxFact{
 func ReviewerFacts() []BoxFact {
 	out := make([]BoxFact, 0, len(ControlPlaneFacts))
 	for _, f := range ControlPlaneFacts {
+		if f.Key == "recipe" {
+			continue
+		}
 		f.Why = strings.ReplaceAll(f.Why, "the session's task", "the reviewer run's task")
 		out = append(out, f)
 	}

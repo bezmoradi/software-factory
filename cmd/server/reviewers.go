@@ -282,12 +282,6 @@ func (h *reviewerHosts) probed(ctx context.Context, l *reviewerLease, dir string
 	if h.sandbox == nil {
 		return reviewerProblem(reviewerSandbox, "this engine has no sandbox check for the reviewer containers")
 	}
-	if h.vouched != nil {
-		if parts := session.VouchedFactProblems(l.info, h.vouched); len(parts) > 0 {
-			shared.For(ctx, h.logger).Warn("reviewer container", "event", "sandbox-failed", "run", l.run)
-			return reviewerProblem(reviewerSandbox, "the reviewer container's sandbox check failed: "+strings.Join(parts, "; "))
-		}
-	}
 	cctx, cancel := context.WithTimeout(ctx, reviewerProbeFor)
 	defer cancel()
 	o := h.sandbox.CheckBox(cctx, session.BoxProbe{Box: l.run, Host: l.host, Dir: dir, Place: l.info.Place})
@@ -332,6 +326,9 @@ func (h *reviewerHosts) leased(ctx context.Context, dir string, brief bool, back
 		return backstopped(parent, ctx, err)
 	}
 	defer h.close(ctx, l.run)
+	if err := h.vouchedFor(ctx, l); err != nil {
+		return backstopped(parent, ctx, err)
+	}
 	if snapshot != "" {
 		if err := h.probed(ctx, l, dir); err != nil {
 			return backstopped(parent, ctx, err)
@@ -527,4 +524,16 @@ func (h *reviewerHosts) watch(ctx context.Context) {
 			wait = reviewerSweepWait
 		}
 	}
+}
+
+func (h *reviewerHosts) vouchedFor(ctx context.Context, l *reviewerLease) error {
+	if h.vouched == nil {
+		return nil
+	}
+	parts := session.VouchedFactProblems(l.info, h.vouched)
+	if len(parts) == 0 {
+		return nil
+	}
+	shared.For(ctx, h.logger).Warn("reviewer container", "event", "sandbox-failed", "run", l.run)
+	return reviewerProblem(reviewerSandbox, "the reviewer container's sandbox check failed: "+strings.Join(parts, "; "))
 }

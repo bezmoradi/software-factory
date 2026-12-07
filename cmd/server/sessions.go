@@ -37,6 +37,8 @@ func parseSessions(cfg *PageConfig, getenv func(string) string) error {
 		return fmt.Errorf("%s=%s doesn't take SF_PREVIEW_ADDRESS: previews of sessions the control plane runs aren't offered yet, so unset it", sessionsSetting, sessionsControlPlane)
 	case getenv("SF_ACTIONS") != "":
 		return fmt.Errorf("%s=%s doesn't take SF_ACTIONS: action containers run only in the box helper, so unset it", sessionsSetting, sessionsControlPlane)
+	case getenv("SF_SANDBOX_CHECK") == "off":
+		return fmt.Errorf("%s=%s doesn't take SF_SANDBOX_CHECK=off: a person's code goes to tasks the engine checks only through the sandbox check, so unset it", sessionsSetting, sessionsControlPlane)
 	case getenv("SF_EGRESS_KEY_FILE") != "" || getenv("SF_EGRESS_STATUS") != "":
 		return fmt.Errorf("%s=%s doesn't take SF_EGRESS_KEY_FILE or SF_EGRESS_STATUS: egress's control address and key come from the control plane and the start secret, so unset them", sessionsSetting, sessionsControlPlane)
 	}
@@ -106,4 +108,20 @@ func vouchedFacts(cfg PageConfig) []session.BoxFact {
 		return session.ControlPlaneFacts
 	}
 	return nil
+}
+
+const cloudBoxCallFor = 7 * time.Minute
+
+func boxCallFor(cfg PageConfig) time.Duration {
+	if cfg.controlPlane {
+		return cloudBoxCallFor
+	}
+	return 0
+}
+
+func pageStartFor(cfg PageConfig) time.Duration {
+	if cfg.controlPlane {
+		return cloudBoxCallFor + 30*time.Second
+	}
+	return 0
 }

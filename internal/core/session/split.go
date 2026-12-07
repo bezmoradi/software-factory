@@ -676,11 +676,18 @@ func (s *Splits) tick(ctx context.Context) {
 		if wait {
 			continue
 		}
-		start, cancel := context.WithTimeout(ctx, splitStartFor)
+		start, cancel := context.WithTimeout(ctx, s.startFor())
 		_, err := s.start(start, goal, queue[0], Consent{}, true)
 		cancel()
 		if err != nil {
 			shared.For(ctx, s.cfg.Logger).Info("splits", "event", "queued-start-refused")
 		}
 	}
+}
+
+func (s *Splits) startFor() time.Duration {
+	if d := s.cfg.Dispatcher; d != nil && d.cfg.BoxCallFor > boxCallFor {
+		return splitStartFor + d.cfg.BoxCallFor - boxCallFor
+	}
+	return splitStartFor
 }

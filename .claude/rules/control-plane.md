@@ -4,6 +4,16 @@ paths:
   - "cmd/server/workloads.go"
   - "cmd/server/sessions.go"
   - "cmd/server/reviewers.go"
+  - "cmd/server/boxes.go"
+  - "cmd/server/egress.go"
+  - "internal/core/session/startsecret.go"
+  - "internal/adapters/agenthost/secret.go"
+  - "internal/adapters/egress/controltls.go"
+  - "internal/adapters/egress/passes.go"
+  - "internal/adapters/egress/status.go"
+  - "internal/adapters/sandbox/docker/probe.go"
+  - "internal/adapters/sandbox/docker/confirm.go"
+  - "internal/adapters/sandbox/docker/control.go"
 ---
 
 # Sessions on a control plane
@@ -23,13 +33,13 @@ All on `SF_WORKLOADS_URL` with the workloads token, version `1`, the workload co
 | `GET /v1/sessions` | nothing | `sessions`, each box once |
 | `POST /v1/workloads` for a reviewer | the workload contract's request with `secret` | the run with its `host`, `place` and `facts` |
 
-A Docker project's session is refused before any call, with the words above. The start secret is 32 random bytes in base64url, new for each start; the control plane must hand it to that one container as `SF_START_SECRET` and keep it nowhere. The engine keeps it in memory only, drops it at Stop and Remove, and never logs it. From it the engine and the container derive, with HKDF-SHA256, agent-host's key and an Ed25519 TLS key: the engine talks to agent-host and egress's control channel only over TLS 1.3 to that key, so a container that later holds a stopped session's address can't complete the handshake. Egress started with a secret knows each session by its pass alone (pass mode on both listeners), and keys grants and refusals by box.
+A Docker project's session is refused before any call, with the words above, and the page can't turn Docker on for a project (409 `docker`). A start or Wake gets 7 minutes, the page's request 7.5, since a start may take the control plane its 3 minutes beside the prepare call and the pass; queued split starts get 105 seconds plus the same 4 more. The start secret is 32 random bytes in base64url, new for each start; the control plane must hand it to that one container as `SF_START_SECRET` and keep it nowhere, and must run agent-host as the container's first process, with no init: agent-host removes the variable from its own environment and makes itself unreadable to the agent's user, but an init that started it would keep the variable readable in `/proc/1/environ`. The engine keeps it in memory only, drops it at Stop and Remove, and never logs it. From it the engine and the container derive, with HKDF-SHA256, agent-host's key and an Ed25519 TLS key: the engine talks to agent-host and egress's control channel only over TLS 1.3 to that key, so a container that later holds a stopped session's address can't complete the handshake. Egress started with a secret knows each session by its pass alone (pass mode on both listeners), and keys grants and refusals by box.
 
 ## What the engine checks
 
 - The facts the control plane vouches for (`session.ControlPlaneFacts`): `public-ip=false`, `inbound=engine-only`, `outbound=engine-egress`, `task-role=none`, `readonly-root=true`, `privileged=false`, `cap-add=none`, `docker=off`, `storage=own`, and the recipe it reported at start (`recipe=verified`). A missing or other value is a failed check, with words naming it.
 - The probe in each session's container, through agent-host's egress front (`127.0.0.1:3130`, which adds the pass and passes the probe's marker on), with no gateway check and one more: a `CONNECT` sent straight to egress's agents' address without a pass must get 407 `session_pass` (`-bare`). Egress's record of the refusals is read by box (`docker.ConfirmFrom`).
-- A reviewer run: the engine makes it a pass, sends the pass's SHA-256 to egress as `reviewerPasses` (again every 30 seconds while the run lasts, inside egress's 5-minute pass lease, and no more once the run is removed), gives the pass to the run's agent-host over the pinned TLS, and before a run on a snapshot checks its vouched facts (`session.ReviewerFacts`) and runs the same probe through its front, with the bare check on egress's `reviewers` address and egress's refusals read by run. agent-host never gets the reviewers' old key (`/v1/key` answers 404).
+- A reviewer run: the engine makes it a pass, sends the pass's SHA-256 to egress as `reviewerPasses` (again every 30 seconds while the run lasts, inside egress's 5-minute pass lease, and no more once the run is removed), gives the pass to the run's agent-host over the pinned TLS, checks its vouched facts (`session.ReviewerFacts`, the session's list without `recipe`, which a run reports only once) before every run, the ones that carry a sign-in code or a key included, and before a run on a snapshot also runs the same probe through its front, with the bare check on egress's `reviewers` address and egress's refusals read by run. agent-host never gets the reviewers' old key (`/v1/key` answers 404).
 - Not checked: whether DNS or link-local addresses carry data out of the container. A control plane whose containers resolve outside names fails the probe's DNS checks.
 
 ## Hand checks with a fake control plane

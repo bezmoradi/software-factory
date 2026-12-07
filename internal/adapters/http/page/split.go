@@ -186,8 +186,9 @@ func (s *Server) splitPage(w http.ResponseWriter, r *http.Request, body map[stri
 			refuseFields(w)
 			return
 		}
-		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(dispatchFor + writeFor))
-		ctx, cancel := context.WithTimeout(r.Context(), dispatchFor)
+		limit := max(dispatchFor, s.cfg.StartFor)
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(limit + writeFor))
+		ctx, cancel := context.WithTimeout(r.Context(), limit)
 		defer cancel()
 		started, err := splits.Start(ctx, sid, card, consent)
 		shared.For(r.Context(), s.logger).Info("split start", "ok", err == nil, "adding", started.Adding != "")
