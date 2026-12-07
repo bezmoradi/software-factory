@@ -16,7 +16,7 @@ defaults:
     shell: bash --noprofile --norc -euo pipefail {0}
 
 env:
-  PROCTOR_SERIES: "0.12"
+  PROCTOR_SERIES: "0.13"
   OWNER: bezmoradi
 
 jobs:
@@ -149,6 +149,7 @@ jobs:
       VM_DIR: /var/lib/sf-proctor-vm
       PAGE_PORT: "17799"
       PREVIEW_PORT: "17800"
+      INSTANCES: "3"
     steps:
       - name: Check that the runner can run the stack's VM
         run: |
@@ -259,7 +260,7 @@ jobs:
           done
           ssh -F "$vm/ssh_config" vm 'cloud-init status --wait' || true
           echo "the VM answered SSH after $(( $(date +%s) - start )) s: $(ssh -F "$vm/ssh_config" vm 'uname -sr')"
-      - name: Start Docker in the VM, and forward its socket and the stack's ports to the runner
+      - name: Start Docker in the VM, and forward its socket and each instance's ports to the runner
         run: |
           vm="$RUNNER_TEMP/vm"
           cd "$vm"
@@ -281,11 +282,17 @@ jobs:
             'OOMScoreAdjust=-500' \
             '[Install]' \
             'WantedBy=multi-user.target' | ssh -F "$vm/ssh_config" vm 'sudo tee /etc/systemd/system/docker.service > /dev/null && sudo systemctl daemon-reload && sudo systemctl enable --now docker'
+          ports=()
+          forwards=()
+          for n in $(seq 1 "$INSTANCES"); do
+            for p in $((PAGE_PORT + 10 * (n - 1))) $((PREVIEW_PORT + 10 * (n - 1))); do
+              ports+=("$p")
+              forwards+=(-L "127.0.0.1:$((p + 10000)):127.0.0.1:$p")
+            done
+          done
           ssh -F "$vm/ssh_config" -f -N -o ExitOnForwardFailure=yes \
-            -L "$vm/docker.sock:/var/run/docker.sock" \
-            -L "127.0.0.1:$((PAGE_PORT + 10000)):127.0.0.1:$PAGE_PORT" \
-            -L "127.0.0.1:$((PREVIEW_PORT + 10000)):127.0.0.1:$PREVIEW_PORT" vm
-          for p in "$PAGE_PORT" "$PREVIEW_PORT"; do
+            -L "$vm/docker.sock:/var/run/docker.sock" "${forwards[@]}" vm
+          for p in "${ports[@]}"; do
             sudo iptables -t nat -I OUTPUT -o lo -p tcp -d 127.0.0.1 --dport "$p" -j REDIRECT --to-ports "$((p + 10000))"
           done
           export DOCKER_HOST="unix://$vm/docker.sock"
@@ -294,7 +301,7 @@ jobs:
           [ "$(printf '28.0.0\n%s\n' "$engine" | sort -V | head -n 1)" = 28.0.0 ] || { echo "::error::Docker Engine $engine in the VM is older than 28."; ok=0; }
           mem=$(docker info --format '{{.MemTotal}}')
           [ "$mem" -ge $((7 * 1024 * 1024 * 1024)) ] || { echo "::error::The VM has $((mem / 1048576)) MiB of memory; GATE-014 runs two 2 GiB session containers beside the stack, which needs at least 7 GiB."; ok=0; }
-          echo "Docker Engine $engine in the VM ($(docker info --format '{{.Name}}, {{.NCPU}} CPUs, {{.KernelVersion}}'), $((mem / 1048576)) MiB of memory), its socket at $DOCKER_HOST, the runner's 127.0.0.1:$PAGE_PORT and :$PREVIEW_PORT redirected to the VM's"
+          echo "Docker Engine $engine in the VM ($(docker info --format '{{.Name}}, {{.NCPU}} CPUs, {{.KernelVersion}}'), $((mem / 1048576)) MiB of memory), its socket at $DOCKER_HOST, the runner's 127.0.0.1 ports ${ports[*]} of $INSTANCES instances redirected to the VM's"
           test "$ok" = 1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -355,7 +362,7 @@ jobs:
           echo "the runner's own Docker runs no container and holds no image of the stack; the stack's Docker is the VM's at $DOCKER_HOST"
           EOF
           sh "$guard"
-      - name: Run the specifications against the base commit's environment, with the stack in the VM
+      - name: Run the specifications against the base commit's environment, with the instances' stacks in the VM
         env:
           DOCKER_HOST: unix://${{ runner.temp }}/vm/docker.sock
           GITHUB_TOKEN: ${{ github.token }}
@@ -369,7 +376,7 @@ jobs:
           if [ -n "$APPROVED_HEAD" ]; then
             set -- --approved-head "$APPROVED_HEAD"
           fi
-          "$PROCTOR_BIN/proctor" run --authoritative --github-event --base-environment --config proctor/proctor.yaml --no-progress \
+          "$PROCTOR_BIN/proctor" run --authoritative --github-event --instances "$INSTANCES" --config proctor/proctor.yaml --no-progress \
             --environment-var PROCTOR_SF_AUTHORITATIVE=1 --environment-var PROCTOR_SF_BUILT_DEV_DIGEST \
             --environment-var PROCTOR_SF_BUILT_LOCAL_DIGEST --environment-var PROCTOR_SF_BUILT_GITSERVER_DIGEST \
             --report "$RUNNER_TEMP/report-$GITHUB_RUN_ATTEMPT.json" "$@"

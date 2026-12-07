@@ -1,6 +1,6 @@
 project: sf-proctor
 requires:
-  proctor: "0.12"
+  proctor: "0.13"
 manifest: manifest.yaml
 protected_paths: [compose.yaml, compose.dev.yaml]
 protected_owners: ["@bezmoradi"]

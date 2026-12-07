@@ -28,12 +28,12 @@ while [ "$n" -gt 0 ]; do
 			n=$((n - 1))
 			;;
 		--instances=*) instances=${a#--instances=} ;;
-		-r | --repo | --repo=* | -b | --binding | --binding=* | --env-file | --env-file=* | --report | --report=* | --reuse-instance | --reuse-instance=*)
+		-r | --repo | --repo=* | --report | --report=* | --reuse-instance | --reuse-instance=*)
 			say "$a is set by this script; the report is $state/report.json"
 			exit 2
 			;;
 		--authoritative | --authoritative=*)
-			say "$a isn't for this script, which runs locally; CI's authoritative run is proctor run --authoritative --base-environment (.claude/rules/ci.md)"
+			say "$a isn't for this script, which runs locally; CI's authoritative run is proctor run --authoritative (.claude/rules/ci.md)"
 			exit 2
 			;;
 		*) set -- "$@" "$a" ;;
@@ -43,7 +43,7 @@ done
 case "${PROCTOR_SF_AUTHORITATIVE:-0}" in
 	0) ;;
 	*)
-		say "PROCTOR_SF_AUTHORITATIVE is for proctor run --authoritative --base-environment, which CI runs; this script runs locally, so unset it"
+		say "PROCTOR_SF_AUTHORITATIVE is for proctor run --authoritative, which CI runs; this script runs locally, so unset it"
 		exit 2
 		;;
 esac

@@ -26,7 +26,7 @@ case "${PROCTOR_SF_AUTHORITATIVE:-0}" in
 		;;
 esac
 if [ -n "${PROCTOR_CHECKOUT:-}" ] && [ "$(cd "$repo" && pwd -P)" != "$(cd "$PROCTOR_CHECKOUT" && pwd -P)" ]; then
-	fail "these scripts run from a copy of the base commit (proctor run --base-environment), not from $PROCTOR_CHECKOUT, so there is nothing to build here; an authoritative run passes --environment-var PROCTOR_SF_AUTHORITATIVE=1 and the built images' IDs"
+	fail "these scripts run from a copy of the base commit (proctor run --authoritative), not from $PROCTOR_CHECKOUT, so there is nothing to build here; an authoritative run passes --environment-var PROCTOR_SF_AUTHORITATIVE=1 and the built images' IDs"
 fi
 docker info >/dev/null 2>&1 || fail "Docker isn't running, or this user can't reach it"
 

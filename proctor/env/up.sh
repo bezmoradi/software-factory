@@ -53,7 +53,7 @@ case "$checkout" in
 	*) fail "PROCTOR_SF_CHECKOUT must be an absolute path, got $checkout" ;;
 esac
 for f in compose.yaml compose.dev.yaml proctor/environments/compose.proctor.yaml; do
-	[ -f "$repo/$f" ] || fail "$repo has no $f; under proctor run --base-environment it is the base commit's copy, which holds the root Compose files only when proctor.yaml's protected_paths lists them"
+	[ -f "$repo/$f" ] || fail "$repo has no $f; under proctor run --authoritative it is the base commit's copy, which holds the root Compose files only when proctor.yaml's protected_paths lists them"
 done
 case "$state" in
 	"$repo" | "$repo"/* | "$checkout" | "$checkout"/*) fail "PROCTOR_SF_STATE must be outside the repository and the checkout, so the key and the binding never enter them" ;;
