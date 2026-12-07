@@ -201,18 +201,10 @@ func StartControlTLS(secret string) (*tls.Config, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	seed, err := session.StartTLSSeed(secret)
+	want, err := session.StartPublicKey(secret)
 	if err != nil {
 		return nil, "", err
 	}
-	private := ed25519.NewKeyFromSeed(seed)
-	clear(seed)
-	public, ok := private.Public().(ed25519.PublicKey)
-	clear(private)
-	if !ok {
-		return nil, "", errStartPin
-	}
-	want := bytes.Clone(public)
 	return &tls.Config{
 		MinVersion:         tls.VersionTLS13,
 		InsecureSkipVerify: true,

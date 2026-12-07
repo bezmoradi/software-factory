@@ -1,6 +1,8 @@
 package session
 
 import (
+	"bytes"
+	"crypto/ed25519"
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
@@ -62,4 +64,21 @@ func startDerive(secret, label string, n int) ([]byte, error) {
 		return nil, ErrStartSecret
 	}
 	return hkdf.Key(sha256.New, b, nil, label, n)
+}
+
+func StartPublicKey(secret string) (ed25519.PublicKey, error) {
+	seed, err := StartTLSSeed(secret)
+	if err != nil {
+		return nil, err
+	}
+	private := ed25519.NewKeyFromSeed(seed)
+	clear(seed)
+	public, ok := private.Public().(ed25519.PublicKey)
+	if !ok {
+		clear(private)
+		return nil, ErrStartSecret
+	}
+	out := bytes.Clone(public)
+	clear(private)
+	return out, nil
 }

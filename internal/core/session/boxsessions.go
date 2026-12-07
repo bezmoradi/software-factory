@@ -359,6 +359,8 @@ func boxError(err error) error {
 			return limited("boxes", "As many sessions are running as this stack allows. Stop one to start or wake this session.")
 		}
 		return limited("boxes", n+" sessions are running, the most this stack allows. Stop one to start or wake this session.")
+	case errors.Is(err, ErrBoxNoDocker):
+		return conflict("box docker", "This engine's sessions run where Docker can't run, so a session of a project with Docker in its sessions on doesn't start here. Switch Docker in sessions off in the project's settings, then try again.")
 	case errors.Is(err, ErrBoxUnknown):
 		return conflict("box unknown", "The box helper doesn't know the session's container any more: "+msg)
 	case errors.Is(err, ErrBoxUnavailable):

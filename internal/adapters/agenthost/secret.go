@@ -72,18 +72,10 @@ func pinnedTLS(secret string) (*tls.Config, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	seed, err := session.StartTLSSeed(secret)
+	want, err := session.StartPublicKey(secret)
 	if err != nil {
 		return nil, "", err
 	}
-	private := ed25519.NewKeyFromSeed(seed)
-	clear(seed)
-	want, ok := private.Public().(ed25519.PublicKey)
-	clear(private)
-	if !ok {
-		return nil, "", errStartPin
-	}
-	want = bytes.Clone(want)
 	return &tls.Config{
 		MinVersion:         tls.VersionTLS13,
 		NextProtos:         []string{httpOne},

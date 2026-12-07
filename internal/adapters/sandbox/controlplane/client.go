@@ -41,9 +41,10 @@ var basePath = regexp.MustCompile(`^(/[A-Za-z0-9._~-]+)*/?$`)
 var loopbackHosts = map[string]bool{"127.0.0.1": true, "::1": true, "localhost": true}
 
 type Client struct {
-	base   string
-	tokens *TokenFile
-	client *http.Client
+	base    string
+	tokens  *TokenFile
+	client  *http.Client
+	secrets Secrets
 }
 
 var _ session.Workloads = (*Client)(nil)
@@ -104,7 +105,18 @@ func New(base string, tokens *TokenFile) (*Client, error) {
 		Transport:     t,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	return &Client{base: u.String(), tokens: tokens, client: c}, nil
+	return &Client{base: u.String(), tokens: tokens, client: c, secrets: NewMemorySecrets()}, nil
+}
+
+func (c *Client) WithSecrets(s Secrets) *Client {
+	if s != nil {
+		c.secrets = s
+	}
+	return c
+}
+
+func (c *Client) StartSecret(key string) (string, bool) {
+	return c.secrets.Get(key)
 }
 
 func (c *Client) request(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
@@ -140,6 +152,10 @@ func (c *Client) request(ctx context.Context, method, path string, body []byte) 
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body []byte, limit int64, wait time.Duration) ([]byte, error) {
+	return c.doFor(ctx, method, path, body, limit, wait, false)
+}
+
+func (c *Client) doFor(ctx context.Context, method, path string, body []byte, limit int64, wait time.Duration, sessions bool) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	resp, err := c.request(ctx, method, path, body)
@@ -153,6 +169,12 @@ func (c *Client) do(ctx context.Context, method, path string, body []byte, limit
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return data, nil
+	}
+	if sessions && resp.StatusCode >= 400 && resp.StatusCode < 500 {
+		var e errorJSON
+		if json.Unmarshal(data, &e) == nil && e.Version == WireVersion && e.Reason == "docker" {
+			return nil, fmt.Errorf("%w: the control plane runs no session container with Docker in it", session.ErrBoxNoDocker)
+		}
 	}
 	return nil, refusal(resp.StatusCode, data)
 }
