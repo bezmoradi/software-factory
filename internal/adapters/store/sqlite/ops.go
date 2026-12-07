@@ -134,6 +134,9 @@ func expect(ctx context.Context, tx *sql.Tx, op storage.Op) error {
 }
 
 func write(ctx context.Context, tx *sql.Tx, op storage.Op) error {
+	if op.Action == storage.Verify {
+		return nil
+	}
 	if op.Action == storage.Delete {
 		_, err := tx.ExecContext(ctx, "DELETE FROM items WHERE part = ? AND sort = ?", op.Key.Part, op.Key.Sort)
 		return err

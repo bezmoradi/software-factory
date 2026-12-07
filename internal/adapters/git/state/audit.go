@@ -27,6 +27,7 @@ type Audit struct {
 	dir   string
 	store storage.Store
 	mu    *sync.Mutex
+	fence *fence
 }
 
 var (
@@ -47,7 +48,7 @@ func NewAudit(b Base) Audit {
 		mu = &sync.Mutex{}
 		audits[b.Dir] = mu
 	}
-	return Audit{dir: b.Dir, store: b.records, mu: mu}
+	return Audit{dir: b.Dir, store: b.records, mu: mu, fence: b.fence}
 }
 
 type auditJSON struct {
@@ -137,7 +138,8 @@ func (a Audit) Append(e session.AuditEntry) error {
 		return err
 	}
 	key := storage.Key{Part: auditPart, Sort: auditSort(seq)}
-	if err := a.store.Apply(ctx, []storage.Op{{Action: storage.Put, Key: key, Value: value, Expect: storage.Absent}, put}); err != nil {
+	if err := a.store.Apply(ctx, a.fence.ops([]storage.Op{{Action: storage.Put, Key: key, Value: value, Expect: storage.Absent}, put})); err != nil {
+		a.fence.refused(ctx, a.store, err)
 		return err
 	}
 	if total > 2*auditLimit() {

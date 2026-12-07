@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -30,14 +31,16 @@ const (
 )
 
 type process struct {
-	id      string
-	command string
-	cwd     string
-	pid     int
-	started time.Time
-	done    chan struct{}
-	once    sync.Once
-	exit    *int
+	id         string
+	command    string
+	cwd        string
+	pid        int
+	started    time.Time
+	done       chan struct{}
+	once       sync.Once
+	exit       *int
+	generation int64
+	stream     net.Conn
 }
 
 func (s *Server) inside(dir string) bool {
@@ -198,7 +201,8 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		refuse(w, fail(http.StatusUnprocessableEntity, "start", "The command couldn't start."))
 		return
 	}
-	proc := &process{id: randomID(), command: filepath.Base(q.Argv[0]), cwd: q.Cwd, pid: cmd.Process.Pid, started: time.Now(), done: make(chan struct{})}
+	generation, _ := generationOf(r)
+	proc := &process{id: randomID(), command: filepath.Base(q.Argv[0]), cwd: q.Cwd, pid: cmd.Process.Pid, started: time.Now(), done: make(chan struct{}), generation: generation}
 	s.procs[proc.id] = proc
 	s.mu.Unlock()
 	go s.reap(proc, cmd)
@@ -221,6 +225,9 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		_ = outR.Close()
 		s.terminate(proc)
 		return
+	}
+	if !s.holdStream(proc, conn) {
+		_ = conn.Close()
 	}
 	go s.feed(proc, brw.Reader, inW)
 	go s.drain(proc, outR, conn)

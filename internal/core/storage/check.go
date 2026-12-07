@@ -45,6 +45,7 @@ func Check(ops []Op) error {
 	}
 	seen := make(map[Key]struct{}, len(ops))
 	total := 0
+	writes := 0
 	for _, op := range ops {
 		if err := checkOp(op); err != nil {
 			return err
@@ -54,6 +55,12 @@ func Check(ops []Op) error {
 		}
 		seen[op.Key] = struct{}{}
 		total += len(op.Key.Part) + len(op.Key.Sort) + len(op.Value)
+		if op.Action != Verify {
+			writes++
+		}
+	}
+	if len(ops) > 0 && writes == 0 {
+		return fmt.Errorf("%w: only verifies, with nothing to write", ErrInvalid)
 	}
 	if total > MaxApplyBytes {
 		return fmt.Errorf("%w: %d bytes in one apply, over %d", ErrTooLarge, total, MaxApplyBytes)
@@ -74,8 +81,15 @@ func checkOp(op Op) error {
 		if op.Value != nil {
 			return fmt.Errorf("%w: a delete with a value", ErrInvalid)
 		}
+	case Verify:
+		if op.Value != nil {
+			return fmt.Errorf("%w: a verify with a value", ErrInvalid)
+		}
+		if op.Expect.Want == WantAny {
+			return fmt.Errorf("%w: a verify that expects any version", ErrInvalid)
+		}
 	default:
-		return fmt.Errorf("%w: neither a put nor a delete", ErrInvalid)
+		return fmt.Errorf("%w: not a put, a delete or a verify", ErrInvalid)
 	}
 	switch op.Expect.Want {
 	case WantAny, WantAbsent:

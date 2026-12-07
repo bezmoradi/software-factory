@@ -42,6 +42,7 @@ type Action int
 const (
 	Put Action = iota + 1
 	Delete
+	Verify
 )
 
 type Want int

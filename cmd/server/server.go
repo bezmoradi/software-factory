@@ -61,6 +61,8 @@ type PageConfig struct {
 	Install      InstallConfig
 	Review       ReviewConfig
 	records      state.Base
+	live         func() error
+	hosts        *hostFence
 	workloads    *cloudWorkloads
 }
 
@@ -357,6 +359,7 @@ func starter(base, sends context.Context, cfg PageConfig, reg *session.Registry,
 	}
 	cfg.Sandbox.Allowlist, cfg.Sandbox.TLS = allow, tc
 	routes := newBoxRoutes(reg, allow, control, cfg.BoxRanges, reachable(helper), logger)
+	routes.fence = cfg.hosts
 	cfg.Sandbox.Grants = routes
 	sandbox, err := newSandbox(cfg, gitHostsOf(repos))
 	if err != nil {
@@ -510,7 +513,7 @@ func pusher(base context.Context, cfg PageConfig, reg *session.Registry, d *sess
 	}
 	pc := session.PushesConfig{
 		Pusher: gitpush.Pusher{Reader: files.Reader{}, Client: client}, Heads: files.Reviews{}, History: files.Reader{}, Changes: files.Reader{},
-		Repos: repos, Audit: state.NewAudit(cfg.records), Targets: d.PushTarget, Doubled: d.Doubled, Held: d.HeldTarget, Level: reg.PushLevel, Show: reg.SetPush, Base: base, Logger: logger,
+		Repos: repos, Audit: state.NewAudit(cfg.records), Targets: d.PushTarget, Doubled: d.Doubled, Held: d.HeldTarget, Level: reg.PushLevel, Show: reg.SetPush, Base: base, Logger: logger, Live: cfg.live,
 		Tell: tellSession(reg), Note: reg.NoteFor("push"), Denials: state.NewDenials(cfg.records), Waiting: state.NewWaiting(cfg.records),
 		TurnBase: reg.TurnBase, Branch: files.Reader{}, Checks: reg.AgentChecks, Offers: session.PageOffers{Info: reg.Session},
 		ReviewerRuns: reg.RunLimits().InUse().ReviewerRuns,
@@ -566,7 +569,7 @@ func httpServer(handler http.Handler, base context.Context) *http.Server {
 	}
 }
 
-func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error {
+func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) (err error) {
 	signin, err := parseSignin(os.Getenv, os.Unsetenv)
 	if err != nil {
 		return err
@@ -607,8 +610,23 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error
 			logger.Warn("state folder", "event", "close-failed", "err", err.Error())
 		}
 	}()
+	var lease *engineLease
+	if cloud {
+		if ctx, lease, err = takeLease(ctx, opened.records, logger); err != nil || lease == nil {
+			return err
+		}
+		defer lease.release()
+		defer func() {
+			if lost := lease.lostErr(); lost != nil {
+				err = lost
+			}
+		}()
+	}
 	if cfg.records, err = opened.base(cfg.StateDir); err != nil {
 		return fmt.Errorf("state folder: %w", err)
+	}
+	if lease != nil {
+		cfg.records, cfg.live, cfg.hosts = lease.fence(cfg.records)
 	}
 	begun, err := startState(cfg, os.Getenv, logger)
 	if err != nil {
@@ -870,7 +888,9 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) error
 	stopClones()
 	reviewsEnded := parts.endReviews(reviewsGrace, logger)
 	reg.DetachAll()
-	parts.waitSends(pushGrace)
+	if !lease.lost() {
+		parts.waitSends(pushGrace)
+	}
 	stopSends()
 	parts.waitSends(sendsAfter)
 	<-reviewsEnded

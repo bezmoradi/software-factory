@@ -340,6 +340,9 @@ func (c *Client) RunStreamed(ctx context.Context, cmd session.Command, progress 
 	if id := shared.RequestOf(ctx); id != "" {
 		req.Header.Set(shared.RequestHeader, id)
 	}
+	if err := c.stamp(req.Header); err != nil {
+		return session.StreamedRun{}, err
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return session.StreamedRun{}, err
@@ -347,7 +350,7 @@ func (c *Client) RunStreamed(ctx context.Context, cmd session.Command, progress 
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxProblem))
-		return session.StreamedRun{}, hostError(resp.StatusCode, body)
+		return session.StreamedRun{}, c.answered(resp.StatusCode, body)
 	}
 	if kind, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err != nil || kind != streamType {
 		return session.StreamedRun{}, &session.HostError{Code: "reply", Message: "agent-host's answer wasn't a stream of review progress"}

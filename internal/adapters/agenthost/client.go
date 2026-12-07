@@ -57,10 +57,13 @@ func (h *headerBudget) Read(p []byte) (int, error) {
 var processID = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 type Client struct {
-	address string
-	http    *http.Client
-	dialer  *net.Dialer
-	key     string
+	address    string
+	http       *http.Client
+	dialer     *net.Dialer
+	key        string
+	generation int64
+	live       func() error
+	refused    func()
 }
 
 var _ session.Host = (*Client)(nil)
@@ -88,6 +91,31 @@ func NewClientFor(address string, longest time.Duration) (*Client, error) {
 func (c *Client) WithKey(key string) *Client {
 	c.key = key
 	return c
+}
+
+func (c *Client) WithGeneration(generation int64, live func() error, refused func()) *Client {
+	c.generation, c.live, c.refused = generation, live, refused
+	return c
+}
+
+func (c *Client) stamp(h http.Header) error {
+	if c.live != nil {
+		if err := c.live(); err != nil {
+			return &session.HostError{Code: "lease", Message: "this engine no longer holds its lease, so it sent nothing to agent-host"}
+		}
+	}
+	if c.generation > 0 {
+		h.Set(GenerationHeader, strconv.FormatInt(c.generation, 10))
+	}
+	return nil
+}
+
+func (c *Client) answered(status int, body []byte) error {
+	err := hostError(status, body)
+	if h, ok := errors.AsType[*session.HostError](err); ok && status == http.StatusConflict && h.Code == generationCode && c.refused != nil {
+		c.refused()
+	}
+	return err
 }
 
 func (c *Client) GiveKey(ctx context.Context) error {
@@ -148,6 +176,9 @@ func (c *Client) callWith(ctx context.Context, method, path string, in, out any,
 		req.Header.Set(shared.RequestHeader, id)
 	}
 	maps.Copy(req.Header, extra)
+	if err := c.stamp(req.Header); err != nil {
+		return err
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return err
@@ -161,7 +192,7 @@ func (c *Client) callWith(ctx context.Context, method, path string, in, out any,
 		return &session.HostError{Code: "too-large"}
 	}
 	if resp.StatusCode != http.StatusOK {
-		return hostError(resp.StatusCode, data)
+		return c.answered(resp.StatusCode, data)
 	}
 	if out == nil {
 		return nil
@@ -285,6 +316,10 @@ func (c *Client) Start(ctx context.Context, cmd session.Command) (session.Proces
 	if err != nil {
 		return nil, err
 	}
+	stamped := http.Header{}
+	if err := c.stamp(stamped); err != nil {
+		return nil, err
+	}
 	conn, err := c.dialer.DialContext(ctx, "tcp", c.address)
 	if err != nil {
 		return nil, err
@@ -303,6 +338,7 @@ func (c *Client) Start(ctx context.Context, cmd session.Command) (session.Proces
 	if c.key != "" {
 		req.Header.Set(KeyHeader, c.key)
 	}
+	maps.Copy(req.Header, stamped)
 	req.Header.Set("Connection", "Upgrade")
 	req.Header.Set("Upgrade", Upgrade)
 	if err := req.Write(conn); err != nil {
@@ -323,7 +359,7 @@ func (c *Client) Start(ctx context.Context, cmd session.Command) (session.Proces
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxProblem))
 		_ = resp.Body.Close()
 		_ = conn.Close()
-		return nil, hostError(resp.StatusCode, body)
+		return nil, c.answered(resp.StatusCode, body)
 	}
 	id := resp.Header.Get(ProcessHeader)
 	if !processID.MatchString(id) || !strings.EqualFold(resp.Header.Get("Upgrade"), Upgrade) {

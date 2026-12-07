@@ -187,6 +187,7 @@ type PushesConfig struct {
 	Base        context.Context
 	Now         func() time.Time
 	Logger      shared.Logger
+	Live        func() error
 
 	ReviewerSignIn func() (SignIn, bool)
 	SessionSignIn  func(sid string) (SignIn, bool)
@@ -1330,6 +1331,9 @@ func (p *Pushes) decideRun(ctx context.Context, sid, by string, answer *gate.Ans
 		pre.Result, pre.Reason, pre.Missing, pre.PersonReason = string(gate.Allowed), "pushing "+shortSHA(head)+" to "+t.Branch+" at "+url+"; the next entry says whether it went out", slices.Clone(d.Missing), x.clean(d.Exception)
 		if err := p.cfg.Audit.Append(pre); err != nil {
 			return x.end(gate.Refused, "the engine couldn't write its audit log, so it didn't push", d.Missing, d.Exception), d
+		}
+		if err := live(p.cfg.Live); err != nil {
+			return x.end(gate.Refused, err.Error()+", so it didn't push", d.Missing, d.Exception), d
 		}
 		res := p.cfg.Pusher.Push(ctx, push.Request{Repo: t.Repo, Target: target, Commit: head, Expected: remote.BranchCommit})
 		if res.Outcome == push.Unclear {

@@ -170,6 +170,15 @@ func (s *Store) applyOne(ctx context.Context, op storage.Op) error {
 
 func transactItem(table string, op storage.Op) types.TransactWriteItem {
 	c := conditionOf(op.Expect)
+	if op.Action == storage.Verify {
+		return types.TransactWriteItem{ConditionCheck: &types.ConditionCheck{
+			TableName:                           aws.String(table),
+			Key:                                 keyOf(op.Key),
+			ConditionExpression:                 c.expression,
+			ExpressionAttributeValues:           c.values,
+			ReturnValuesOnConditionCheckFailure: types.ReturnValuesOnConditionCheckFailureAllOld,
+		}}
+	}
 	if op.Action == storage.Delete {
 		return types.TransactWriteItem{Delete: &types.Delete{
 			TableName:                           aws.String(table),

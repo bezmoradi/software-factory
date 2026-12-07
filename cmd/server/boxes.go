@@ -67,6 +67,7 @@ type boxRoutes struct {
 	sent     map[netip.Prefix]session.EgressList
 	refusing bool
 	known    *egress.Known
+	fence    *hostFence
 }
 
 var _ session.BoxRoutes = (*boxRoutes)(nil)
@@ -258,6 +259,7 @@ func (b *boxRoutes) Up(ctx context.Context, info session.BoxInfo, pass string) e
 	if err != nil {
 		return err
 	}
+	client = b.fence.apply(client, info.Box)
 	b.mu.Lock()
 	var stale []string
 	for box, e := range b.hosts {
