@@ -62,6 +62,7 @@ type PageConfig struct {
 	Review       ReviewConfig
 	records      state.Base
 	live         func() error
+	hosts        *hostFence
 	workloads    *cloudWorkloads
 }
 
@@ -358,6 +359,7 @@ func starter(base, sends context.Context, cfg PageConfig, reg *session.Registry,
 	}
 	cfg.Sandbox.Allowlist, cfg.Sandbox.TLS = allow, tc
 	routes := newBoxRoutes(reg, allow, control, cfg.BoxRanges, reachable(helper), logger)
+	routes.fence = cfg.hosts
 	cfg.Sandbox.Grants = routes
 	sandbox, err := newSandbox(cfg, gitHostsOf(repos))
 	if err != nil {
@@ -624,7 +626,7 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) (err 
 		return fmt.Errorf("state folder: %w", err)
 	}
 	if lease != nil {
-		cfg.records, cfg.live = lease.fence(cfg.records)
+		cfg.records, cfg.live, cfg.hosts = lease.fence(cfg.records)
 	}
 	begun, err := startState(cfg, os.Getenv, logger)
 	if err != nil {

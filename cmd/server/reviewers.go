@@ -136,7 +136,7 @@ func (h *reviewerHosts) start(ctx context.Context, snapshot string) (*reviewerLe
 		h.close(ctx, run)
 		return nil, reviewerProblem(reviewerHostCode, clipError(err))
 	}
-	client.WithKey(randomHex(32))
+	client = h.routes.fence.apply(client.WithKey(randomHex(32)), info.Box)
 	if err := client.GiveKey(ctx); err != nil {
 		h.close(ctx, run)
 		if stopped(ctx) {

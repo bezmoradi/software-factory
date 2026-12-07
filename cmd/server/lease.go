@@ -7,6 +7,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/bezmoradi/software-factory/internal/adapters/agenthost"
 	"github.com/bezmoradi/software-factory/internal/adapters/git/state"
 	"github.com/bezmoradi/software-factory/internal/core/shared"
 	"github.com/bezmoradi/software-factory/internal/core/storage"
@@ -77,8 +78,28 @@ func (e *engineLease) lostErr() error {
 	return lostLease(why)
 }
 
-func (e *engineLease) fence(records state.Base) (state.Base, func() error) {
-	return records.Fenced(e.lease.Generation(), e.lease.Fenced), e.lease.Live
+func (e *engineLease) fence(records state.Base) (state.Base, func() error, *hostFence) {
+	return records.Fenced(e.lease.Generation(), e.lease.Fenced), e.lease.Live, &hostFence{lease: e.lease, logger: e.logger}
+}
+
+type hostFence struct {
+	lease  *state.Lease
+	logger shared.Logger
+}
+
+func (f *hostFence) apply(c *agenthost.Client, box string) *agenthost.Client {
+	if f == nil {
+		return c
+	}
+	return c.WithGeneration(f.lease.Generation(), f.lease.Live, func() { f.refused(box) })
+}
+
+func (f *hostFence) refused(box string) {
+	ctx, cancel := context.WithTimeout(context.Background(), leaseReleaseIn)
+	defer cancel()
+	if f.lease.StillHeld(ctx) {
+		f.logger.Warn("boxes", "event", "generation-refused", "box", box)
+	}
 }
 
 func (e *engineLease) release() {

@@ -86,6 +86,8 @@ type Server struct {
 	docker   *dockerDaemon
 	nested   bool
 	pass     *BoxPass
+
+	generation int64
 }
 
 type commandJSON struct {
@@ -411,19 +413,20 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		refuse(w, fail(http.StatusBadRequest, "query", ""))
 		return
 	}
-	if r.URL.Path == "/v1/processes" {
-		switch r.Method {
-		case http.MethodGet:
-			send(w, http.StatusOK, map[string]any{"processes": s.list(), "boot": s.boot})
-		case http.MethodPost:
-			s.start(w, r)
-		default:
-			refuse(w, fail(http.StatusMethodNotAllowed, "method", ""))
-		}
+	if r.URL.Path == "/v1/processes" && r.Method != http.MethodGet && r.Method != http.MethodPost || r.URL.Path != "/v1/processes" && r.Method != want {
+		refuse(w, fail(http.StatusMethodNotAllowed, "method", ""))
 		return
 	}
-	if r.Method != want {
-		refuse(w, fail(http.StatusMethodNotAllowed, "method", ""))
+	if p := s.checkGeneration(r); p != nil {
+		refuse(w, p)
+		return
+	}
+	if r.URL.Path == "/v1/processes" {
+		if r.Method == http.MethodGet {
+			send(w, http.StatusOK, map[string]any{"processes": s.list(), "boot": s.boot})
+		} else {
+			s.start(w, r)
+		}
 		return
 	}
 	switch r.URL.Path {

@@ -284,6 +284,18 @@ func (l *Lease) ours(item storage.Item) bool {
 	return json.Unmarshal(item.Value, &v) == nil && v.Holder == l.holder && v.Generation == l.generation && v.State == leaseHeld
 }
 
+func (l *Lease) StillHeld(ctx context.Context) bool {
+	item, found, err := l.store.Get(ctx, generationKey)
+	if err != nil {
+		return true
+	}
+	if !found || item.Version != l.generation {
+		l.lose(lostSuperseded)
+		return false
+	}
+	return true
+}
+
 func (l *Lease) Fenced() {
 	l.lose(lostFenced)
 }

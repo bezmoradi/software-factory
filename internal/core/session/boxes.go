@@ -75,9 +75,10 @@ func NewBox() (string, error) {
 }
 
 const (
-	BoxPassHeader = "X-SF-Box-Pass"
-	BoxPassLength = 43
-	boxPassBytes  = 32
+	BoxPassHeader          = "X-SF-Box-Pass"
+	EngineGenerationHeader = "X-SF-Engine-Generation"
+	BoxPassLength          = 43
+	boxPassBytes           = 32
 )
 
 func NewBoxPass() (string, error) {
