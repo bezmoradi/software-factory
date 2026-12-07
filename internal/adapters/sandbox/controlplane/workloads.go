@@ -106,6 +106,14 @@ func validRun(v runJSON, k session.WorkloadKind) bool {
 	}
 	switch k {
 	case session.WorkloadReviewer:
+		if v.Place != "" && !placeWord.MatchString(v.Place) {
+			return false
+		}
+		if v.Facts != nil {
+			if _, ok := factsList(v.Facts); !ok {
+				return false
+			}
+		}
 		return v.Host == "" || validHost(v.Host)
 	case session.WorkloadVerification:
 		return v.Host == ""
@@ -139,7 +147,16 @@ func (c *Client) StartWorkload(ctx context.Context, r session.WorkloadRequest) (
 	if err := checkRequest(r); err != nil {
 		return session.Workload{}, err
 	}
-	body, err := json.Marshal(startJSON{Version: WireVersion, Kind: string(r.Kind), ID: r.ID, Files: r.Files, Digest: r.Digest, Browser: r.Browser})
+	q := startJSON{Version: WireVersion, Kind: string(r.Kind), ID: r.ID, Files: r.Files, Digest: r.Digest, Browser: r.Browser}
+	if r.Kind == session.WorkloadReviewer {
+		secret, err := session.NewStartSecret()
+		if err != nil {
+			return session.Workload{}, fmt.Errorf("%w: the engine couldn't make a start secret", session.ErrBoxRefused)
+		}
+		c.secrets.Drop(ReviewerSecret(r.ID))
+		q.Secret = secret
+	}
+	body, err := json.Marshal(q)
 	if err != nil {
 		return session.Workload{}, fmt.Errorf("%w: the request couldn't be made", session.ErrBoxRefused)
 	}
@@ -158,7 +175,12 @@ func (c *Client) StartWorkload(ctx context.Context, r session.WorkloadRequest) (
 		if v.Host == "" {
 			return session.Workload{}, fmt.Errorf("%w: it started the reviewer run without saying where its agent-host answers", session.ErrBoxUnavailable)
 		}
-		info := session.BoxInfo{Box: v.ID, State: v.State, Recipe: v.Recipe, Host: v.Host}
+		facts, ok := factsList(v.Facts)
+		if v.Place == "" || !ok {
+			return session.Workload{}, fmt.Errorf("%w: it started the reviewer run without saying where it runs and what it vouches for", session.ErrBoxUnavailable)
+		}
+		c.secrets.Put(ReviewerSecret(r.ID), q.Secret)
+		info := session.BoxInfo{Box: v.ID, State: v.State, Recipe: v.Recipe, Host: v.Host, Place: PlaceOf(v.Place, v.Host), Facts: facts}
 		return session.Workload{Kind: session.WorkloadReviewer, ID: v.ID, Recipe: v.Recipe, Box: info}, nil
 	}
 	limit, ok := limitOf(v)
@@ -240,6 +262,9 @@ func (c *Client) RemoveWorkload(ctx context.Context, k session.WorkloadKind, id 
 	if err != nil {
 		return err
 	}
+	if k == session.WorkloadReviewer {
+		c.secrets.Drop(ReviewerSecret(id))
+	}
 	_, err = c.do(ctx, http.MethodDelete, p, nil, maxAnswer, callWait)
 	return err
 }
@@ -262,7 +287,11 @@ func (c *Client) ListWorkloads(ctx context.Context, k session.WorkloadKind) ([]s
 		if !validRun(v, k) {
 			return nil, unreadable("list of " + kind + " runs")
 		}
-		out = append(out, session.BoxInfo{Box: v.ID, State: v.State, Recipe: v.Recipe, Host: v.Host})
+		info := session.BoxInfo{Box: v.ID, State: v.State, Recipe: v.Recipe, Host: v.Host}
+		if k == session.WorkloadReviewer && v.Place != "" && v.Host != "" {
+			info.Place = PlaceOf(v.Place, v.Host)
+		}
+		out = append(out, info)
 	}
 	return out, nil
 }

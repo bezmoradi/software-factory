@@ -49,6 +49,7 @@ var (
 	ErrBoxUnknown     = errors.New("the session's container isn't known to the box helper")
 	ErrBoxRefused     = errors.New("the box helper refused")
 	ErrBoxUnavailable = errors.New("the box helper didn't answer")
+	ErrBoxNoDocker    = errors.New("this engine's sessions run where Docker can't run")
 )
 
 const boxIDLength = 16

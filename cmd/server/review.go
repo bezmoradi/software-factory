@@ -19,6 +19,7 @@ import (
 	"github.com/bezmoradi/software-factory/internal/adapters/http/page"
 	"github.com/bezmoradi/software-factory/internal/adapters/install/npm"
 	"github.com/bezmoradi/software-factory/internal/adapters/sandbox/boxes"
+	"github.com/bezmoradi/software-factory/internal/adapters/sandbox/controlplane"
 	"github.com/bezmoradi/software-factory/internal/adapters/sandbox/docker"
 	"github.com/bezmoradi/software-factory/internal/core/review"
 	"github.com/bezmoradi/software-factory/internal/core/session"
@@ -115,9 +116,14 @@ func reviewSandbox(cfg PageConfig, hosts func() []string) (session.Sandbox, erro
 		return nil, nil
 	}
 	sb := cfg.Sandbox
+	proxy := cfg.Review.Proxy
+	if cfg.controlPlane {
+		proxy = session.EgressFrontAt
+	}
 	return docker.New(docker.Config{
 		Probe: []string{cfg.AgentBinary, "sandbox-probe"},
-		Proxy: cfg.Review.Proxy, Status: sb.Status, Side: ReviewersSide, Allow: sb.Allow, Deny: sb.Deny, Outside: sb.Outside, Repos: hosts, Lists: listsOf(sb), Place: placeNet, TLS: sb.TLS,
+		Proxy: proxy, Status: sb.Status, Side: ReviewersSide, Allow: sb.Allow, Deny: sb.Deny, Outside: sb.Outside, Repos: hosts, Lists: listsOf(sb), Place: placeNet, TLS: sb.TLS,
+		Bare: sb.RunBare, ByBox: cfg.controlPlane, ByRun: cfg.controlPlane,
 	})
 }
 
@@ -147,8 +153,13 @@ func reviewer(base context.Context, cfg PageConfig, reg *session.Registry, sourc
 		logger.Warn("review", "event", "old-key-not-removed", "file", oldHostKeyFile)
 	}
 	hosts := newReviewerHosts(workloads, routes, cfg.Sandbox.Allowlist, cfg.Review.Dev, reg.RunLimits().InUse().ReviewerRuns, logger)
-	if cfg.workloads != nil {
+	if cfg.workloads != nil && !cfg.controlPlane {
 		hosts.refusal = cloudReviewRefusal
+	}
+	if cfg.controlPlane {
+		client := cfg.workloads.client
+		hosts.secretOf = func(run string) (string, bool) { return client.StartSecret(controlplane.ReviewerSecret(run)) }
+		hosts.vouched = session.ReviewerFacts()
 	}
 	sb, err := reviewSandbox(cfg, gitHostsOf(repos))
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,6 +61,7 @@ type Client struct {
 	address    string
 	http       *http.Client
 	dialer     *net.Dialer
+	tls        *tls.Config
 	key        string
 	generation int64
 	live       func() error
@@ -73,6 +75,27 @@ func NewClient(address string) (*Client, error) {
 }
 
 func NewClientFor(address string, longest time.Duration) (*Client, error) {
+	return newClient(address, longest, nil)
+}
+
+func NewSecretClient(address, secret string) (*Client, error) {
+	return NewSecretClientFor(address, MaxRunTimeout, secret)
+}
+
+func NewSecretClientFor(address string, longest time.Duration, secret string) (*Client, error) {
+	tc, key, err := pinnedTLS(secret)
+	if err != nil {
+		return nil, err
+	}
+	c, err := newClient(address, longest, tc)
+	if err != nil {
+		return nil, err
+	}
+	c.key = key
+	return c, nil
+}
+
+func newClient(address string, longest time.Duration, tc *tls.Config) (*Client, error) {
 	if _, _, err := net.SplitHostPort(address); err != nil {
 		return nil, fmt.Errorf("agent-host address must be host:port, got %q", address)
 	}
@@ -85,10 +108,24 @@ func NewClientFor(address string, longest time.Duration) (*Client, error) {
 		DisableCompression:     true,
 		MaxResponseHeaderBytes: maxHeaders,
 	}
-	return &Client{address: address, dialer: dialer, http: &http.Client{Transport: traced(transport), Timeout: longest + clientSlack}}, nil
+	if tc != nil {
+		transport.TLSClientConfig = tc
+		transport.TLSHandshakeTimeout = 10 * time.Second
+	}
+	return &Client{address: address, dialer: dialer, tls: tc, http: &http.Client{Transport: traced(transport), Timeout: longest + clientSlack}}, nil
+}
+
+func (c *Client) url(path string) string {
+	if c.tls != nil {
+		return "https://" + c.address + path
+	}
+	return "http://" + c.address + path
 }
 
 func (c *Client) WithKey(key string) *Client {
+	if c.tls != nil {
+		return c
+	}
 	c.key = key
 	return c
 }
@@ -119,7 +156,7 @@ func (c *Client) answered(status int, body []byte) error {
 }
 
 func (c *Client) GiveKey(ctx context.Context) error {
-	if len(c.key) != keyDigits {
+	if len(c.key) != keyDigits || c.tls != nil {
 		return &session.HostError{Code: "key", Message: "the engine has no key to give this agent-host"}
 	}
 	return c.call(ctx, http.MethodPost, KeyRoute, nil, nil)
@@ -162,7 +199,7 @@ func (c *Client) callWith(ctx context.Context, method, path string, in, out any,
 		}
 		body = bytes.NewReader(data)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, "http://"+c.address+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, c.url(path), body)
 	if err != nil {
 		return err
 	}
@@ -320,16 +357,11 @@ func (c *Client) Start(ctx context.Context, cmd session.Command) (session.Proces
 	if err := c.stamp(stamped); err != nil {
 		return nil, err
 	}
-	conn, err := c.dialer.DialContext(ctx, "tcp", c.address)
+	conn, err := c.dial(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if deadline, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(deadline)
-	} else {
-		_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
-	}
-	req, err := http.NewRequest(http.MethodPost, "http://"+c.address+"/v1/processes", bytes.NewReader(data))
+	req, err := http.NewRequest(http.MethodPost, c.url("/v1/processes"), bytes.NewReader(data))
 	if err != nil {
 		_ = conn.Close()
 		return nil, err
@@ -369,6 +401,27 @@ func (c *Client) Start(ctx context.Context, cmd session.Command) (session.Proces
 	budget.lifted = true
 	_ = conn.SetDeadline(time.Time{})
 	return &Stream{id: id, conn: conn, r: br}, nil
+}
+
+func (c *Client) dial(ctx context.Context) (net.Conn, error) {
+	conn, err := c.dialer.DialContext(ctx, "tcp", c.address)
+	if err != nil {
+		return nil, err
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(deadline)
+	} else {
+		_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
+	}
+	if c.tls == nil {
+		return conn, nil
+	}
+	tc := tls.Client(conn, c.tls)
+	if err := tc.HandshakeContext(ctx); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return tc, nil
 }
 
 type ProcessInfo struct {

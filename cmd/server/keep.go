@@ -13,7 +13,7 @@ import (
 
 func useKeep(srv *page.Server, reg *session.Registry, parts engineParts, cfg PageConfig, logger shared.Logger) {
 	d := parts.dispatcher
-	if d == nil || parts.repos == nil || cfg.Workspace == "" || cfg.Helper == "" {
+	if d == nil || parts.repos == nil || cfg.Workspace == "" || !cfg.sessionsOn() {
 		return
 	}
 	k := session.NewKeep(reg, d, session.KeepConfig{

@@ -31,13 +31,15 @@ type SandboxConfig struct {
 	Allowlist *session.Allowlist
 	Grants    docker.GrantLists
 	TLS       *tls.Config
+	Bare      string
+	RunBare   string
 }
 
 func parseSandbox(cfg *PageConfig, getenv func(string) string) error {
 	sb := SandboxConfig{Proxy: "egress:3128", Status: "egress-control:3129", Outside: DefaultOutsideHost}
 	switch v := getenv("SF_SANDBOX_CHECK"); v {
 	case "", "on":
-		sb.On = cfg.Helper != ""
+		sb.On = cfg.sessionsOn()
 	case "off":
 		if dockerEdition(cfg) {
 			return errors.New("SF_SANDBOX_CHECK=off is only for development outside Docker, and this engine runs as the Docker edition (SF_PAGE_HOST=0.0.0.0 or SF_PAGE_NAME is set), so it doesn't start: remove SF_SANDBOX_CHECK from the engine's environment")
@@ -98,7 +100,7 @@ func sandboxChecker(cfg PageConfig, hosts func() []string) (session.Sandbox, err
 	sb := cfg.Sandbox
 	return docker.New(docker.Config{
 		Probe: []string{cfg.AgentBinary, "sandbox-probe"},
-		Proxy: sb.Proxy, Status: sb.Status, Side: AgentsSide, Allow: sb.Allow, Deny: sb.Deny, Outside: sb.Outside, Repos: hosts, Lists: listsOf(sb), Place: placeNet, Grants: sb.Grants, TLS: sb.TLS,
+		Proxy: sb.Proxy, Status: sb.Status, Side: AgentsSide, Allow: sb.Allow, Deny: sb.Deny, Outside: sb.Outside, Repos: hosts, Lists: listsOf(sb), Place: placeNet, Grants: sb.Grants, TLS: sb.TLS, Bare: sb.Bare, ByBox: cfg.controlPlane,
 	})
 }
 

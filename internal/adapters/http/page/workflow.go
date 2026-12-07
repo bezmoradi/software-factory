@@ -570,6 +570,10 @@ func (s *Server) workflowAPI(w http.ResponseWriter, r *http.Request, path string
 				refuse(w, http.StatusBadRequest, "confirmed", saidFields)
 				return
 			}
+			if on && s.cfg.NoDocker {
+				refuse(w, http.StatusConflict, "docker", "This engine's sessions run where Docker can't run, so Docker in sessions can't be turned on.")
+				return
+			}
 			changed, err := s.cfg.Work.SetProjectOption(r.Context(), repo, op, on, confirmed)
 			shared.For(r.Context(), s.logger).Info("project setting", "op", op, "on", on, "confirmed", confirmed, "changed", changed, "ok", err == nil)
 			saved(w, err, saveSaid(changed, onOff(on, saidDockerOn, saidDockerOff), onOff(on, saidDockerStillOn, saidDockerStillOff)))

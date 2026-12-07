@@ -52,6 +52,9 @@ type Config struct {
 	Resolver Resolver
 	Client   *http.Client
 	TLS      *tls.Config
+	Bare     string
+	ByBox    bool
+	ByRun    bool
 }
 
 type Lists interface {
@@ -60,6 +63,7 @@ type Lists interface {
 
 type GrantLists interface {
 	GrantsAt(subnet netip.Prefix) session.EgressList
+	GrantsFor(box string) session.EgressList
 	ResendGrants(ctx context.Context) error
 }
 
@@ -133,6 +137,12 @@ func (c *Checker) placeNet(place string) (netip.Prefix, netip.Addr) {
 }
 
 func (c *Checker) CheckBox(ctx context.Context, b session.BoxProbe) level.Observation {
+	if c.cfg.ByBox {
+		if b.Host == nil || b.Dir == "" || !session.ValidBox(b.Box) {
+			return observation(level.CheckNotRun, []string{"the engine has no route to the session's task, so the probe couldn't run in it"})
+		}
+		return c.probed(ctx, b)
+	}
 	subnet, gateway := c.placeNet(b.Place)
 	if b.Host == nil || b.Dir == "" || !subnet.IsValid() || !gateway.IsValid() {
 		return observation(level.CheckNotRun, []string{"the engine has no route to the session's container, so the probe couldn't run in it"})
@@ -147,19 +157,29 @@ func (c *Checker) probed(ctx context.Context, b session.BoxProbe) level.Observat
 	failed = append(failed, parts...)
 	repos := c.repoHosts()
 	failed = append(failed, Uncovered(want.Allow, c.cfg.Deny, repos)...)
+	box, run := "", ""
+	switch {
+	case c.cfg.ByBox && b.Host != nil && c.cfg.ByRun:
+		run = b.Box
+	case c.cfg.ByBox && b.Host != nil:
+		box = b.Box
+	}
 	if len(parts) == 0 {
-		failed = append(failed, c.grantParts(ctx, subnet, st, repos)...)
+		failed = append(failed, c.grantParts(ctx, subnet, box, st, repos)...)
 	}
 	cfg := c.probeConfig(ctx, repos, lasting(want))
 	cfg.Marker = newMarker()
 	cfg.Request = shared.RequestOf(ctx)
-	if gateway.IsValid() {
+	if gateway.IsValid() && !c.cfg.ByBox {
 		cfg.Gateway = gateway.String()
+	}
+	if c.cfg.ByBox {
+		cfg.Bare = c.cfg.Bare
 	}
 	results, notRun := c.probe(ctx, b, cfg)
 	failed = append(failed, results...)
 	if len(failed) == 0 && notRun == "" {
-		failed = append(failed, c.confirm(ctx, cfg, subnet)...)
+		failed = append(failed, c.confirm(ctx, cfg, subnet, box, run)...)
 	}
 	switch {
 	case len(failed) > 0:
@@ -178,15 +198,29 @@ func observation(e level.Event, parts []string) level.Observation {
 	return level.Observation{By: level.Engine, Event: e, Parts: parts}
 }
 
-func (c *Checker) grantParts(ctx context.Context, subnet netip.Prefix, st session.EgressState, repos []string) []string {
+func (c *Checker) grantsWanted(subnet netip.Prefix, box string) session.EgressList {
+	if box != "" {
+		return c.cfg.Grants.GrantsFor(box)
+	}
+	return c.cfg.Grants.GrantsAt(subnet)
+}
+
+func grantsGot(st session.EgressState, subnet netip.Prefix, box string) session.EgressList {
+	if box != "" {
+		return st.BoxGrants[box]
+	}
+	return st.Grants[subnet]
+}
+
+func (c *Checker) grantParts(ctx context.Context, subnet netip.Prefix, box string, st session.EgressState, repos []string) []string {
 	want := session.EgressList{Allow: []string{}, Expires: map[string]time.Time{}}
 	if c.cfg.Grants != nil {
-		want = c.cfg.Grants.GrantsAt(subnet)
+		want = c.grantsWanted(subnet, box)
 	}
-	got := st.Grants[subnet]
+	got := grantsGot(st, subnet, box)
 	if !session.SameList(want, got) && c.cfg.Grants != nil && c.cfg.Grants.ResendGrants(ctx) == nil {
 		if again, err := c.readStatus(ctx); err == nil {
-			want, got = c.cfg.Grants.GrantsAt(subnet), again.Grants[subnet]
+			want, got = c.grantsWanted(subnet, box), grantsGot(again, subnet, box)
 		}
 	}
 	var parts []string
@@ -407,6 +441,9 @@ func Args(cfg ProbeConfig) []string {
 	args := []string{"-proxy", cfg.Proxy, "-git", strings.Join(cfg.GitHosts, ","), "-addr", strings.Join(cfg.Addrs, ","), "-outside", cfg.Outside, "-front", cfg.Front, "-marker", cfg.Marker, "-gateway", cfg.Gateway}
 	if shared.ValidRequest(cfg.Request) {
 		args = append(args, "-request", cfg.Request)
+	}
+	if cfg.Bare != "" {
+		args = append(args, "-bare", cfg.Bare)
 	}
 	return args
 }

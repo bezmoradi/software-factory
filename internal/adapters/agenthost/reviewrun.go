@@ -329,7 +329,7 @@ func (c *Client) RunStreamed(ctx context.Context, cmd session.Command, progress 
 	if err != nil {
 		return session.StreamedRun{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+c.address+reviewRunRoute, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url(reviewRunRoute), bytes.NewReader(data))
 	if err != nil {
 		return session.StreamedRun{}, err
 	}

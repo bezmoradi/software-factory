@@ -215,7 +215,7 @@ func (d *Dispatcher) isUnstopped(box string) bool {
 }
 
 func (d *Dispatcher) retryStop(ctx context.Context, box string) bool {
-	bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), boxCallFor)
+	bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), d.boxCall())
 	defer cancel()
 	err := d.cfg.Boxes.Stop(bctx, box)
 	ok := err == nil || errors.Is(err, ErrBoxUnknown)
@@ -359,6 +359,8 @@ func boxError(err error) error {
 			return limited("boxes", "As many sessions are running as this stack allows. Stop one to start or wake this session.")
 		}
 		return limited("boxes", n+" sessions are running, the most this stack allows. Stop one to start or wake this session.")
+	case errors.Is(err, ErrBoxNoDocker):
+		return conflict("box docker", "This engine's sessions run where Docker can't run, so a session of a project with Docker in its sessions on doesn't start here. Switch Docker in sessions off in the project's settings, then try again.")
 	case errors.Is(err, ErrBoxUnknown):
 		return conflict("box unknown", "The box helper doesn't know the session's container any more: "+msg)
 	case errors.Is(err, ErrBoxUnavailable):
@@ -491,7 +493,7 @@ func (d *Dispatcher) openBox(ctx context.Context, project, agent string) (string
 		d.dropBox(box, false)
 		return "", conflict("workspace", "The engine couldn't make the session's folders in the workspace, so no session started.")
 	}
-	bctx, cancel := context.WithTimeout(ctx, boxCallFor)
+	bctx, cancel := context.WithTimeout(ctx, d.boxCall())
 	defer cancel()
 	kind := d.kindOf(project)
 	if err := d.cfg.Boxes.Create(bctx, box, kind); err != nil {
@@ -576,7 +578,7 @@ func (d *Dispatcher) wakeAs(ctx context.Context, box string, kind BoxKind) error
 			return conflict("workspace", "The engine couldn't check the session's folders in the workspace.")
 		}
 	}
-	bctx, cancel := context.WithTimeout(ctx, boxCallFor)
+	bctx, cancel := context.WithTimeout(ctx, d.boxCall())
 	defer cancel()
 	return d.upBox(bctx, box, kind)
 }
@@ -600,7 +602,7 @@ func (d *Dispatcher) stopBox(ctx context.Context, box string) bool {
 	}
 	d.cfg.Routes.Down(box)
 	d.forgetSeen()
-	bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), boxCallFor)
+	bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), d.boxCall())
 	defer cancel()
 	if err := d.cfg.Boxes.Stop(bctx, box); err != nil && !errors.Is(err, ErrBoxUnknown) {
 		d.markUnstopped(box, true)
@@ -669,7 +671,7 @@ func (d *Dispatcher) clearBox(ctx context.Context, box string) {
 	if !ok {
 		return
 	}
-	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), boxCallFor)
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), d.boxCall())
 	defer cancel()
 	if err := d.ConfirmBox(cctx, box); err != nil {
 		shared.For(ctx, d.cfg.Logger).Warn("boxes", "event", "workspace-clear-skipped", "box", box)
@@ -684,7 +686,7 @@ func (d *Dispatcher) clearGone(box string) bool {
 	if !d.boxed() {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), boxCallFor)
+	ctx, cancel := context.WithTimeout(context.Background(), d.boxCall())
 	defer cancel()
 	d.cfg.Logger.Info("boxes", "event", "started-to-clear", "box", box)
 	if err := d.cfg.Folders.Make(box); err != nil {
@@ -712,7 +714,7 @@ func (d *Dispatcher) dropBox(box string, clear bool) bool {
 	if !ValidBox(box) {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), boxCallFor)
+	ctx, cancel := context.WithTimeout(context.Background(), d.boxCall())
 	defer cancel()
 	if clear {
 		d.clearBox(ctx, box)
@@ -1318,4 +1320,11 @@ func (d *Dispatcher) askedBox(q Dispatch) string {
 		d.dropBox(b, true)
 	}
 	return box
+}
+
+func (d *Dispatcher) boxCall() time.Duration {
+	if d.cfg.BoxCallFor > boxCallFor {
+		return d.cfg.BoxCallFor
+	}
+	return boxCallFor
 }

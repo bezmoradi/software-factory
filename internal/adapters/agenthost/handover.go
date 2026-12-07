@@ -341,7 +341,7 @@ func askpassScript(cases []string) []byte {
 	return []byte("#!/bin/sh\ncase \"$1\" in\n" + strings.Join(cases, "|") + ") printf '%s\\n' \"$" + session.SSHPassVariable + "\" ;;\n*) exit 1 ;;\nesac\n")
 }
 
-func (p *handPlan) addPorts(targets []string) error {
+func (p *handPlan) addPorts(targets []string, proxy string) error {
 	if len(targets) > maxHandedPorts {
 		return errors.New("too many ports")
 	}
@@ -358,7 +358,7 @@ func (p *handPlan) addPorts(targets []string) error {
 	if len(hosts) == 0 {
 		return nil
 	}
-	p.blocks[sshConfig] = append(p.blocks[sshConfig], "Host "+strings.Join(hosts, " "), "  ProxyCommand nc -X connect -x "+session.PortProxy+" %h %p", "  ServerAliveInterval 30")
+	p.blocks[sshConfig] = append(p.blocks[sshConfig], "Host "+strings.Join(hosts, " "), "  ProxyCommand nc -X connect -x "+proxy+" %h %p", "  ServerAliveInterval 30")
 	return nil
 }
 
@@ -408,7 +408,7 @@ func (s *Server) handover(q handoverJSON) *problem {
 			return fail(http.StatusBadRequest, "items", "A credential to hand over isn't one agent-host writes.")
 		}
 	}
-	if err := plan.addPorts(q.Ports); err != nil {
+	if err := plan.addPorts(q.Ports, s.sshProxy()); err != nil {
 		return fail(http.StatusBadRequest, "ports", "A port to forward isn't one agent-host forwards.")
 	}
 	if len(plan.askpass) > 0 {
@@ -489,4 +489,11 @@ func (c *Client) Handover(ctx context.Context, box string, hand session.HandedAc
 		q.Items = append(q.Items, item)
 	}
 	return c.call(ctx, http.MethodPost, handoverRoute, q, nil)
+}
+
+func (s *Server) sshProxy() string {
+	if s.secured != nil {
+		return session.EgressFrontAt
+	}
+	return session.PortProxy
 }

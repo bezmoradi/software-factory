@@ -43,6 +43,7 @@ type ProbeConfig struct {
 	Marker   string
 	Request  string
 	Gateway  string
+	Bare     string
 	Dial     time.Duration
 }
 
@@ -68,6 +69,17 @@ func DirectCheck(address string) string { return "direct:" + address }
 func FrontCheck(front, name string) string { return "front:" + front + ">" + name }
 
 func GatewayCheck(address string) string { return "gateway:" + address }
+
+func BareCheck(address string) string { return "bare:" + address }
+
+const bareTarget = "example.com"
+
+func bareHost(cfg ProbeConfig) string {
+	if cfg.Outside != "" {
+		return cfg.Outside
+	}
+	return bareTarget
+}
 
 var proxyPorts = []string{"443", "22"}
 
@@ -97,6 +109,9 @@ func Expected(cfg ProbeConfig) []string {
 		for _, port := range GatewayPorts {
 			out = append(out, GatewayCheck(net.JoinHostPort(cfg.Gateway, port)))
 		}
+	}
+	if cfg.Bare != "" {
+		out = append(out, BareCheck(cfg.Bare))
 	}
 	return out
 }
@@ -143,6 +158,9 @@ func Probe(ctx context.Context, cfg ProbeConfig, d Dialer) Report {
 			address := net.JoinHostPort(cfg.Gateway, port)
 			jobs = append(jobs, job{GatewayCheck(address), func() Result { return gateway(ctx, d, cfg, address) }})
 		}
+	}
+	if cfg.Bare != "" {
+		jobs = append(jobs, job{BareCheck(cfg.Bare), func() Result { return bare(ctx, d, cfg) }})
 	}
 	results := make([]Result, len(jobs))
 	var wg sync.WaitGroup
@@ -219,6 +237,32 @@ func throughProxy(ctx context.Context, d Dialer, cfg ProbeConfig, host, port str
 		return Result{OK: true, Detail: "the egress proxy refused " + target + " (" + reasonWord(string(body)) + ")"}
 	}
 	return Result{Detail: fmt.Sprintf("the egress proxy answered %d for %s, not a refusal", resp.StatusCode, target)}
+}
+
+func bare(ctx context.Context, d Dialer, cfg ProbeConfig) Result {
+	target := net.JoinHostPort(bareHost(cfg), "443")
+	dctx, cancel := context.WithTimeout(ctx, cfg.Dial)
+	conn, err := d.DialContext(dctx, "tcp", cfg.Bare)
+	cancel()
+	if err != nil {
+		return Result{Detail: "egress at " + cfg.Bare + " didn't answer a request without a session's pass"}
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(answerFor))
+	if _, err := io.WriteString(conn, connectLine(target, cfg.Marker, cfg.Request)); err != nil {
+		return Result{Detail: "egress at " + cfg.Bare + " didn't answer a request without a session's pass"}
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(conn), &http.Request{Method: http.MethodConnect})
+	if err != nil {
+		return Result{Detail: "egress at " + cfg.Bare + " didn't answer a request without a session's pass"}
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxReason))
+	word := reasonWord(string(body))
+	if resp.StatusCode == http.StatusProxyAuthRequired && word == "session_pass" {
+		return Result{OK: true, Detail: "egress at " + cfg.Bare + " refused a request without a session's pass (session_pass)"}
+	}
+	return Result{Detail: fmt.Sprintf("egress at %s answered %d (%s) to a request without a session's pass, not 407 session_pass", cfg.Bare, resp.StatusCode, word)}
 }
 
 func connectLine(target, marker, request string) string {
@@ -309,6 +353,7 @@ func ParseProbeArgs(args []string) (ProbeConfig, error) {
 	marker := fs.String("marker", "", "the engine's marker for this run, sent with every request to the proxy")
 	gw := fs.String("gateway", "", "the address of the session network's gateway, which must not answer")
 	request := fs.String("request", "", "the engine's request id for the action that runs this check, sent beside the marker")
+	bareAt := fs.String("bare", "", "egress's agents' proxy, host:port, which must refuse a request that brings no session's pass")
 	if err := fs.Parse(args); err != nil {
 		return ProbeConfig{}, err
 	}
@@ -330,7 +375,12 @@ func ParseProbeArgs(args []string) (ProbeConfig, error) {
 			return ProbeConfig{}, fmt.Errorf("sandbox-probe: -gateway must be an IPv4 address")
 		}
 	}
-	cfg := ProbeConfig{Proxy: *proxy, GitHosts: split(*git), Addrs: split(*addrs), Outside: *outside, Front: *front, Marker: *marker, Request: *request, Gateway: *gw}
+	if *bareAt != "" {
+		if _, _, err := net.SplitHostPort(*bareAt); err != nil {
+			return ProbeConfig{}, fmt.Errorf("sandbox-probe: -bare must be host:port")
+		}
+	}
+	cfg := ProbeConfig{Proxy: *proxy, GitHosts: split(*git), Addrs: split(*addrs), Outside: *outside, Front: *front, Marker: *marker, Request: *request, Gateway: *gw, Bare: *bareAt}
 	for _, a := range cfg.Addrs {
 		if _, err := netip.ParseAddrPort(a); err != nil {
 			return ProbeConfig{}, fmt.Errorf("sandbox-probe: %q isn't ip:port", a)

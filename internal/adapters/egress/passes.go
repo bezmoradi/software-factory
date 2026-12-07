@@ -31,6 +31,11 @@ type passJSON struct {
 	Digest string `json:"digest"`
 }
 
+type reviewerPassJSON struct {
+	Run    string `json:"run"`
+	Digest string `json:"digest"`
+}
+
 type passEntry struct {
 	subnet string
 	digest [sha256.Size]byte
@@ -40,6 +45,7 @@ type passEntry struct {
 type passCaller struct {
 	key    string
 	box    string
+	run    bool
 	digest [sha256.Size]byte
 }
 
@@ -47,6 +53,7 @@ type Passes struct {
 	mu    sync.Mutex
 	now   func() time.Time
 	byBox map[string]passEntry
+	runs  bool
 }
 
 func NewPasses(now func() time.Time) *Passes {
@@ -54,6 +61,52 @@ func NewPasses(now func() time.Time) *Passes {
 		now = time.Now
 	}
 	return &Passes{now: now, byBox: map[string]passEntry{}}
+}
+
+func NewReviewerPasses(now func() time.Time) *Passes {
+	p := NewPasses(now)
+	p.runs = true
+	return p
+}
+
+func digestOf(raw string) ([sha256.Size]byte, bool) {
+	var out [sha256.Size]byte
+	sum, err := hex.DecodeString(raw)
+	if err != nil || len(sum) != sha256.Size || strings.ToLower(raw) != raw {
+		return out, false
+	}
+	copy(out[:], sum)
+	return out, true
+}
+
+func reviewerPassesOf(raw []reviewerPassJSON) (map[string]passEntry, bool) {
+	if len(raw) > MaxSubnets {
+		return nil, false
+	}
+	out := make(map[string]passEntry, len(raw))
+	digests := map[string]bool{}
+	for _, r := range raw {
+		sum, ok := digestOf(r.Digest)
+		if !ok || !session.ValidBox(r.Run) {
+			return nil, false
+		}
+		if _, twice := out[r.Run]; twice || digests[r.Digest] {
+			return nil, false
+		}
+		digests[r.Digest] = true
+		out[r.Run] = passEntry{digest: sum}
+	}
+	return out, true
+}
+
+func boxesWithoutSubnet(passes map[string]passEntry) map[string]bool {
+	out := map[string]bool{}
+	for box, e := range passes {
+		if e.subnet == "" {
+			out[box] = true
+		}
+	}
+	return out
 }
 
 func passesOf(raw []passJSON, sessions []netip.Prefix, passMode bool) (map[string]passEntry, bool) {
@@ -73,17 +126,15 @@ func passesOf(raw []passJSON, sessions []netip.Prefix, passMode bool) (map[strin
 			}
 			subnets[r.Subnet] = true
 		}
-		sum, err := hex.DecodeString(r.Digest)
-		if !session.ValidBox(r.Box) || err != nil || len(sum) != sha256.Size || strings.ToLower(r.Digest) != r.Digest {
+		sum, ok := digestOf(r.Digest)
+		if !session.ValidBox(r.Box) || !ok {
 			return nil, false
 		}
 		if _, twice := out[r.Box]; twice || digests[r.Digest] {
 			return nil, false
 		}
 		digests[r.Digest] = true
-		e := passEntry{subnet: r.Subnet}
-		copy(e.digest[:], sum)
-		out[r.Box] = e
+		out[r.Box] = passEntry{subnet: r.Subnet, digest: sum}
 	}
 	return out, true
 }
@@ -151,7 +202,7 @@ func (p *Passes) caller(subnet string, values []string, passMode bool) (passCall
 			if key == "" {
 				key = box
 			}
-			found, matched = passCaller{key: key, box: box, digest: e.digest}, true
+			found, matched = passCaller{key: key, box: box, run: p.runs, digest: e.digest}, true
 		}
 	}
 	return found, matched

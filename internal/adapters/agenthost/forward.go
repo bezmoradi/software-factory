@@ -138,7 +138,7 @@ func (fw *forward) serve(proxy string, log shared.Logger, pass *BoxPass) {
 }
 
 func connectThrough(proxy, target, auth string) (net.Conn, error) {
-	conn, status, _, err := connectAnswer(proxy, target, auth)
+	conn, status, _, err := connectAnswer(proxy, target, auth, "")
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +148,7 @@ func connectThrough(proxy, target, auth string) (net.Conn, error) {
 	return conn, nil
 }
 
-func connectAnswer(proxy, target, auth string) (net.Conn, int, string, error) {
+func connectAnswer(proxy, target, auth, extra string) (net.Conn, int, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), forwardDial)
 	defer cancel()
 	var d net.Dialer
@@ -161,6 +161,7 @@ func connectAnswer(proxy, target, auth string) (net.Conn, int, string, error) {
 	if auth != "" {
 		head += proxyAuthField + ": " + auth + "\r\n"
 	}
+	head += extra
 	if _, err := io.WriteString(conn, head+"\r\n"); err != nil {
 		_ = conn.Close()
 		return nil, 0, "", err

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/bezmoradi/software-factory/internal/adapters/agenthost"
 	"github.com/bezmoradi/software-factory/internal/adapters/sandbox/boxes"
+	"github.com/bezmoradi/software-factory/internal/adapters/sandbox/controlplane"
 	"github.com/bezmoradi/software-factory/internal/core/level"
 	"github.com/bezmoradi/software-factory/internal/core/session"
 	"github.com/bezmoradi/software-factory/internal/core/shared"
@@ -39,6 +41,8 @@ type reviewerHosts struct {
 	dir       string
 	refusal   string
 	logger    shared.Logger
+	secretOf  func(run string) (string, bool)
+	vouched   []session.BoxFact
 
 	runs chan struct{}
 
@@ -111,6 +115,9 @@ func (h *reviewerHosts) open(ctx context.Context, snapshot string, brief bool) (
 }
 
 func (h *reviewerHosts) start(ctx context.Context, snapshot string) (*reviewerLease, error) {
+	if h.secretOf != nil {
+		return h.startCloud(ctx, snapshot)
+	}
 	run := randomHex(8)
 	h.mu.Lock()
 	h.live[run] = true
@@ -145,6 +152,57 @@ func (h *reviewerHosts) start(ctx context.Context, snapshot string) (*reviewerLe
 			log.Warn("reviewer container", "event", "key-refused", "run", run)
 		}
 		return nil, reviewerProblem(reviewerHostCode, "the reviewer container's agent-host didn't take the key the engine made for it, so the engine removed the container")
+	}
+	log.Info("reviewer container", "event", "started", "run", run, "snapshot", snapshot != "")
+	return &reviewerLease{run: run, host: withGateway(client, h.allow, h.dev), client: client, info: info}, nil
+}
+
+func (h *reviewerHosts) startCloud(ctx context.Context, snapshot string) (*reviewerLease, error) {
+	run := randomHex(8)
+	h.mu.Lock()
+	h.live[run] = true
+	h.mu.Unlock()
+	log := shared.For(ctx, h.logger)
+	pass, err := session.NewBoxPass()
+	if err != nil {
+		h.close(ctx, run)
+		return nil, reviewerProblem(reviewerHostCode, "the engine couldn't make the reviewer run a pass of its own")
+	}
+	sum := sha256.Sum256([]byte(pass))
+	w, err := h.workloads.StartWorkload(ctx, session.WorkloadRequest{Kind: session.WorkloadReviewer, ID: run, Files: snapshot})
+	if err != nil {
+		h.close(ctx, run)
+		if stopped(ctx) {
+			log.Info("reviewer container", "event", "stopped", "run", run)
+		} else {
+			log.Warn("reviewer container", "event", "not-started", "run", run)
+		}
+		return nil, reviewerProblem(reviewerHostCode, "the control plane didn't start a reviewer run: "+clipError(err))
+	}
+	info := w.Box
+	secret, ok := h.secretOf(run)
+	if !ok || !strings.HasPrefix(info.Place, controlplane.PlacePrefix) {
+		h.close(ctx, run)
+		return nil, reviewerProblem(reviewerHostCode, "the control plane started the reviewer run without saying where it runs, or the engine kept no start secret for it")
+	}
+	if err := h.routes.reviewerPassUp(ctx, run, hex.EncodeToString(sum[:])); err != nil {
+		h.close(ctx, run)
+		return nil, reviewerProblem(reviewerHostCode, clipError(err))
+	}
+	client, err := agenthost.NewSecretClientFor(info.Host, agenthost.ReviewRunTimeout, secret)
+	if err != nil {
+		h.close(ctx, run)
+		return nil, reviewerProblem(reviewerHostCode, clipError(err))
+	}
+	client = h.routes.fence.apply(client, info.Box)
+	if err := client.GiveBoxPass(ctx, pass); err != nil {
+		h.close(ctx, run)
+		if stopped(ctx) {
+			log.Info("reviewer container", "event", "stopped", "run", run)
+		} else {
+			log.Warn("reviewer container", "event", "pass-refused", "run", run)
+		}
+		return nil, reviewerProblem(reviewerHostCode, "the reviewer run's agent-host didn't take the pass the engine made for it, so the engine removed it: "+clipError(err))
 	}
 	log.Info("reviewer container", "event", "started", "run", run, "snapshot", snapshot != "")
 	return &reviewerLease{run: run, host: withGateway(client, h.allow, h.dev), client: client, info: info}, nil
@@ -268,6 +326,9 @@ func (h *reviewerHosts) leased(ctx context.Context, dir string, brief bool, back
 		return backstopped(parent, ctx, err)
 	}
 	defer h.close(ctx, l.run)
+	if err := h.vouchedFor(ctx, l); err != nil {
+		return backstopped(parent, ctx, err)
+	}
 	if snapshot != "" {
 		if err := h.probed(ctx, l, dir); err != nil {
 			return backstopped(parent, ctx, err)
@@ -463,4 +524,16 @@ func (h *reviewerHosts) watch(ctx context.Context) {
 			wait = reviewerSweepWait
 		}
 	}
+}
+
+func (h *reviewerHosts) vouchedFor(ctx context.Context, l *reviewerLease) error {
+	if h.vouched == nil {
+		return nil
+	}
+	parts := session.VouchedFactProblems(l.info, h.vouched)
+	if len(parts) == 0 {
+		return nil
+	}
+	shared.For(ctx, h.logger).Warn("reviewer container", "event", "sandbox-failed", "run", l.run)
+	return reviewerProblem(reviewerSandbox, "the reviewer container's sandbox check failed: "+strings.Join(parts, "; "))
 }

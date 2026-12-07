@@ -12,7 +12,7 @@ import (
 
 func useSessionWork(base context.Context, srv *page.Server, reg *session.Registry, parts engineParts, cfg PageConfig, logger shared.Logger) *session.SessionWork {
 	d := parts.dispatcher
-	if d == nil || cfg.Helper == "" {
+	if d == nil || !cfg.sessionsOn() {
 		return nil
 	}
 	wc := session.SessionWorkConfig{

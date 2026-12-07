@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -48,6 +49,8 @@ type Config struct {
 	Review       bool
 	Environ      []string
 	Pass         *BoxPass
+	EgressProxy  string
+	StartSecret  string
 	Logger       shared.Logger
 }
 
@@ -86,6 +89,7 @@ type Server struct {
 	docker   *dockerDaemon
 	nested   bool
 	pass     *BoxPass
+	secured  *tls.Config
 
 	generation int64
 }
@@ -179,7 +183,22 @@ func New(cfg Config) (*Server, error) {
 	if pass == nil {
 		pass = NewBoxPass()
 	}
-	s := &Server{cfg: cfg, log: log, procs: map[string]*process{}, boot: randomID(), started: time.Now(), fwd: newForwards(session.PortProxy, log, pass), pass: pass}
+	if cfg.EgressProxy == "" {
+		cfg.EgressProxy = session.PortProxy
+	}
+	var start *startIdentity
+	if cfg.StartSecret != "" {
+		id, err := startIdentityOf(cfg.StartSecret)
+		if err != nil {
+			return nil, errors.New("agent-host: " + session.ErrStartSecret.Error())
+		}
+		start = id
+		cfg.StartSecret = ""
+	}
+	s := &Server{cfg: cfg, log: log, procs: map[string]*process{}, boot: randomID(), started: time.Now(), fwd: newForwards(cfg.EgressProxy, log, pass), pass: pass}
+	if start != nil {
+		s.key, s.secured = start.keyHash, start.tls
+	}
 	s.nested = nestedBox(cfg.Environ, cfg.Review)
 	if dockerWanted(cfg.Environ, cfg.Review) {
 		d, err := newDockerDaemon(cfg.Environ, log)
@@ -194,6 +213,13 @@ func New(cfg Config) (*Server, error) {
 	}
 	s.prepareAccess()
 	return s, nil
+}
+
+func (s *Server) TLSConfig() *tls.Config {
+	if s.secured == nil {
+		return nil
+	}
+	return s.secured.Clone()
 }
 
 func randomID() string {
@@ -397,10 +423,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	want, ok := routes[r.URL.Path]
-	if ok && s.cfg.Review && !reviewRoutes[r.URL.Path] {
+	if ok && s.cfg.Review && !reviewRoutes[r.URL.Path] && (s.secured == nil || r.URL.Path != BoxPassRoute) {
 		ok = false
 	}
-	if ok && s.cfg.Review && r.URL.Path != "/healthz" && r.URL.Path != KeyRoute && !s.keyed(r) {
+	if ok && s.secured != nil && r.URL.Path == KeyRoute {
+		ok = false
+	}
+	if ok && (s.cfg.Review || s.secured != nil) && r.URL.Path != "/healthz" && r.URL.Path != KeyRoute && !s.keyed(r) {
 		s.log.Warn("agent-host request refused", "why", "key")
 		refuse(w, fail(http.StatusUnauthorized, "key", ""))
 		return

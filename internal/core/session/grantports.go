@@ -202,8 +202,11 @@ func reachWords(entries []string) string {
 	return "HTTPS connections to " + hostList(web) + " and TCP connections to " + hostList(tcp)
 }
 
-func PortReachWords(host string, port int) string {
+func PortReachWords(host string, port int, proxy string) string {
+	if proxy == "" {
+		proxy = PortProxy
+	}
 	p := strconv.Itoa(port)
 	return "ssh to " + host + " goes through the proxy by itself; another TCP client reaches it at " + PortForwardsAt + ":" + p +
-		" in your container, which agent-host forwards while the grant lasts unless another grant or something of yours already uses that port, or through the proxy with nc -X connect -x " + PortProxy + " " + host + " " + p
+		" in your container, which agent-host forwards while the grant lasts unless another grant or something of yours already uses that port, or through the proxy with nc -X connect -x " + proxy + " " + host + " " + p
 }

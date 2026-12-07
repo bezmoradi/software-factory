@@ -16,7 +16,7 @@ The script:
 
 **`software-factory-socket.yaml` gives the box helper control of Docker, which is close to control of the computer.** The helper takes requests only from the engine.
 
-`latest` is the newest published release. `releases/download/v<version>/install.sh` installs that version, such as `releases/download/v0.3.0/install.sh`.
+`latest` is the newest published release. `releases/download/v<version>/install.sh` installs that version, such as `releases/download/v0.4.0/install.sh`.
 
 ## Settings
 

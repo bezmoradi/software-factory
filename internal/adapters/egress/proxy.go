@@ -210,7 +210,7 @@ func (p *Proxy) handle(ctx context.Context, conn net.Conn) {
 			return
 		}
 		conn = &callerConn{Conn: conn, who: who}
-		marks = p.marks.from(who.key)
+		marks = p.marks.forCaller(who)
 	}
 	if req.Method != http.MethodConnect {
 		marks.note(mark, requestedTarget(req.RequestURI), "", ReasonMethod)

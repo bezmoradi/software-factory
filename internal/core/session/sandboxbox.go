@@ -123,6 +123,57 @@ func BoxFactProblems(info BoxInfo, kind BoxKind) []string {
 	return parts
 }
 
+type BoxFact struct {
+	Key, Want, Why string
+}
+
+var ControlPlaneFacts = []BoxFact{
+	{"recipe", "verified", "the control plane runs the session's task from another recipe than the one it started it with"},
+	{"public-ip", "false", "the control plane didn't vouch that the session's task has no public address"},
+	{"inbound", "engine-only", "the control plane didn't vouch that only this engine reaches the session's task"},
+	{"outbound", "engine-egress", "the control plane didn't vouch that the session's task reaches only this engine and egress"},
+	{"task-role", "none", "the control plane didn't vouch that the session's task has no role of its own"},
+	{"readonly-root", "true", "the control plane didn't vouch that the session's task has a read-only root file system"},
+	{"privileged", "false", "the control plane didn't vouch that the session's task isn't privileged"},
+	{"cap-add", "none", "the control plane didn't vouch that the session's task has no added capabilities"},
+	{"docker", "off", "the control plane didn't vouch that the session's task runs no Docker"},
+	{"storage", "own", "the control plane didn't vouch that the session's task reaches only its own storage"},
+}
+
+func ReviewerFacts() []BoxFact {
+	out := make([]BoxFact, 0, len(ControlPlaneFacts))
+	for _, f := range ControlPlaneFacts {
+		if f.Key == "recipe" {
+			continue
+		}
+		f.Why = strings.ReplaceAll(f.Why, "the session's task", "the reviewer run's task")
+		out = append(out, f)
+	}
+	return out
+}
+
+func VouchedFactProblems(info BoxInfo, list []BoxFact) []string {
+	var parts []string
+	if info.State != "running" {
+		parts = append(parts, "the control plane reports the task as "+clip(info.State, 40))
+	}
+	facts := factsOf(info.Facts)
+	for _, f := range list {
+		got, ok := facts[f.Key]
+		switch {
+		case ok && got == f.Want:
+		case ok:
+			parts = append(parts, f.Why+" ("+f.Key+"="+clip(got, 40)+")")
+		default:
+			parts = append(parts, f.Why)
+		}
+	}
+	if info.Place == "" {
+		parts = append(parts, "the control plane didn't say where the task runs")
+	}
+	return parts
+}
+
 func (d *Dispatcher) listBoxes(ctx context.Context) (map[string]BoxInfo, error) {
 	lctx, cancel := context.WithTimeout(ctx, boxListFor)
 	defer cancel()
@@ -213,6 +264,8 @@ func (d *Dispatcher) boxCheck(ctx context.Context, box string, listed map[string
 	var parts []string
 	if kind, err := d.recordedKind(box); err != nil {
 		parts = append(parts, "the engine couldn't read which kind of container the session runs in")
+	} else if d.cfg.BoxFacts != nil {
+		parts = VouchedFactProblems(info, d.cfg.BoxFacts)
 	} else {
 		parts = BoxFactProblems(info, kind)
 	}

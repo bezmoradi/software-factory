@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/netip"
 	"os"
@@ -38,6 +39,9 @@ type status struct {
 	Sides   map[string]sideJSON `json:"sides"`
 	Grants  map[string]sideJSON `json:"grants"`
 	Passes  map[string]string   `json:"passes"`
+
+	BoxGrants      map[string]sideJSON `json:"boxGrants,omitempty"`
+	ReviewerPasses map[string]string   `json:"reviewerPasses,omitempty"`
 }
 
 type setJSON struct {
@@ -51,6 +55,8 @@ type refusalJSON struct {
 	Name   string `json:"name"`
 	Reason string `json:"reason"`
 	Subnet string `json:"subnet,omitempty"`
+	Box    string `json:"box,omitempty"`
+	Run    string `json:"run,omitempty"`
 }
 
 type boxesJSON struct {
@@ -62,6 +68,9 @@ type boxesJSON struct {
 	Stack     []string            `json:"stack,omitempty"`
 	Git       []string            `json:"git,omitempty"`
 	Passes    []passJSON          `json:"passes,omitempty"`
+
+	BoxGrants      map[string]sideJSON `json:"boxGrants,omitempty"`
+	ReviewerPasses []reviewerPassJSON  `json:"reviewerPasses,omitempty"`
 }
 
 type refusalsJSON struct {
@@ -81,6 +90,7 @@ type refusedJSON struct {
 	Version string                `json:"version"`
 	Sides   map[string][]seenJSON `json:"sides"`
 	Subnets map[string][]seenJSON `json:"subnets"`
+	Boxes   map[string][]seenJSON `json:"boxes,omitempty"`
 }
 
 type StatusConfig struct {
@@ -95,6 +105,17 @@ type StatusConfig struct {
 	Passes    *Passes
 	PassMode  bool
 	Logger    shared.Logger
+
+	ControlKey     []byte
+	NoAddresses    bool
+	ReviewerPasses *Passes
+}
+
+func (cfg StatusConfig) keyed(w http.ResponseWriter, r *http.Request) bool {
+	if cfg.ControlKey != nil {
+		return keyedBy(w, r, cfg.ControlKey)
+	}
+	return keyed(w, r, cfg.KeyFile)
 }
 
 func listsOf(raw map[string]sideJSON) (map[string]Lists, bool) {
@@ -145,7 +166,7 @@ func gitNamesOf(raw []string) ([]string, bool) {
 func StatusHandler(cfg StatusConfig) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, statusOf(cfg.Live.snapshot(), cfg.Grants, cfg.Passes))
+		writeJSON(w, statusOf(cfg.Live.snapshot(), cfg.Grants, cfg.Passes, cfg.ReviewerPasses))
 	})
 	mux.HandleFunc("GET /refusals/{marker}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -166,7 +187,7 @@ func StatusHandler(cfg StatusConfig) http.Handler {
 		writeJSON(w, out)
 	})
 	mux.HandleFunc("PUT /allow", func(w http.ResponseWriter, r *http.Request) {
-		if !keyed(w, r, cfg.KeyFile) {
+		if !cfg.keyed(w, r) {
 			return
 		}
 		if r.Header.Get("Content-Type") != "application/json" {
@@ -205,10 +226,10 @@ func StatusHandler(cfg StatusConfig) http.Handler {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		writeJSON(w, statusOf(cfg.Live.snapshot(), cfg.Grants, cfg.Passes))
+		writeJSON(w, statusOf(cfg.Live.snapshot(), cfg.Grants, cfg.Passes, cfg.ReviewerPasses))
 	})
 	mux.HandleFunc("PUT /boxes", func(w http.ResponseWriter, r *http.Request) {
-		if !keyed(w, r, cfg.KeyFile) {
+		if !cfg.keyed(w, r) {
 			return
 		}
 		if cfg.Subnets == nil || cfg.Reviewers == nil {
@@ -249,6 +270,15 @@ func StatusHandler(cfg StatusConfig) http.Handler {
 			http.Error(w, "the session passes aren't ones egress reads", http.StatusBadRequest)
 			return
 		}
+		runs, rpok := reviewerPassesOf(q.ReviewerPasses)
+		if !rpok || len(runs) > 0 && cfg.ReviewerPasses == nil {
+			http.Error(w, "the reviewer passes aren't ones egress reads", http.StatusBadRequest)
+			return
+		}
+		if cfg.NoAddresses && (len(sessions) > 0 || len(reviewers) > 0 || len(actions) > 0) {
+			http.Error(w, "egress started with a start secret takes no subnets: it knows each container by its pass", http.StatusBadRequest)
+			return
+		}
 		for _, p := range actions {
 			if slices.ContainsFunc(sessions, p.Overlaps) || slices.ContainsFunc(reviewers, p.Overlaps) {
 				http.Error(w, "an action container's subnet is also another container's", http.StatusBadRequest)
@@ -273,12 +303,24 @@ func StatusHandler(cfg StatusConfig) http.Handler {
 			http.Error(w, "the grants aren't ones egress reads", http.StatusBadRequest)
 			return
 		}
+		rawBoxes, bok := listsOf(q.BoxGrants)
+		if !bok || len(q.BoxGrants) > 0 && cfg.Grants == nil {
+			http.Error(w, "the grants aren't ones egress reads", http.StatusBadRequest)
+			return
+		}
+		passBoxes := boxesWithoutSubnet(passes)
 		var granted map[string]Policy
 		if cfg.Grants != nil {
 			if granted, err = cfg.Grants.Check(boxes, raw); err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
+			byBox, err := cfg.Grants.CheckBoxes(passBoxes, rawBoxes)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			maps.Copy(granted, byBox)
 			for _, p := range actions {
 				l := raw[p.String()]
 				if len(l.Allow)+len(l.Ports) != 1 {
@@ -309,14 +351,18 @@ func StatusHandler(cfg StatusConfig) http.Handler {
 		if cfg.Passes != nil {
 			cfg.Passes.Replace(passes)
 		}
-		cfg.Tried.Keep(boxes)
+		if cfg.ReviewerPasses != nil {
+			cfg.ReviewerPasses.Replace(runs)
+		}
+		cfg.Tried.Keep(boxes, passBoxes)
 		writeJSON(w, boxesJSON{Version: Version, Subnets: q.Subnets, Reviewers: q.Reviewers, Actions: q.Actions})
 	})
 	mux.HandleFunc("GET /refused", func(w http.ResponseWriter, r *http.Request) {
-		if !keyed(w, r, cfg.KeyFile) {
+		if !cfg.keyed(w, r) {
 			return
 		}
-		out := refusedJSON{Version: Version, Sides: map[string][]seenJSON{}, Subnets: cfg.Tried.list()}
+		subnets, byBox := cfg.Tried.list()
+		out := refusedJSON{Version: Version, Sides: map[string][]seenJSON{}, Subnets: subnets, Boxes: byBox}
 		for name, book := range cfg.Seen {
 			list := []seenJSON{}
 			for _, e := range book.List() {
@@ -374,8 +420,12 @@ func controlRoute(path string) string {
 	return "other"
 }
 
-func statusOf(s snapshot, g *Grants, passes *Passes) status {
-	out := status{Version: Version, Boot: s.boot, Set: s.set, Deny: s.deny, Sides: map[string]sideJSON{}, Grants: g.snapshot(), Passes: passes.fingerprints()}
+func statusOf(s snapshot, g *Grants, passes, runs *Passes) status {
+	grants, byBox := g.snapshot()
+	out := status{Version: Version, Boot: s.boot, Set: s.set, Deny: s.deny, Sides: map[string]sideJSON{}, Grants: grants, Passes: passes.fingerprints(), BoxGrants: byBox}
+	if runs != nil {
+		out.ReviewerPasses = runs.fingerprints()
+	}
 	if out.Deny == nil {
 		out.Deny = []string{}
 	}
@@ -402,7 +452,10 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 func keyed(w http.ResponseWriter, r *http.Request, file string) bool {
-	want := keyHash(file)
+	return keyedBy(w, r, keyHash(file))
+}
+
+func keyedBy(w http.ResponseWriter, r *http.Request, want []byte) bool {
 	if want == nil {
 		http.Error(w, "egress has no control key yet", http.StatusServiceUnavailable)
 		return false

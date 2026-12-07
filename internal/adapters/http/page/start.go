@@ -159,6 +159,9 @@ func (s *Server) manage(w http.ResponseWriter, r *http.Request, body map[string]
 	if path == "/api/dispatch" {
 		limit = dispatchFor
 	}
+	if s.cfg.StartFor > limit {
+		limit = s.cfg.StartFor
+	}
 	_ = rc.SetWriteDeadline(time.Now().Add(limit + writeFor))
 	ctx, cancel := context.WithTimeout(r.Context(), limit)
 	defer cancel()

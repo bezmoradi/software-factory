@@ -114,6 +114,7 @@ type GrantsConfig struct {
 	Tell       func(sid, text string) error
 	Idle       func(sid string) bool
 	Actions    ActionsConfig
+	PortProxy  string
 	Audit      Audit
 	Now        func() time.Time
 	Logger     shared.Logger
