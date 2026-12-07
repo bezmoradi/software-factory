@@ -194,6 +194,10 @@ func NewControl(status, key string, tc *tls.Config) (*Control, error) {
 	return &Control{status: status, key: key, tls: tc, client: statusClient(tc)}, nil
 }
 
+func (c *Control) Address() string {
+	return c.status
+}
+
 var errStartPin = errors.New("egress control: egress didn't show the key its start secret gives")
 
 func StartControlTLS(secret string) (*tls.Config, string, error) {

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -21,10 +22,38 @@ const (
 )
 
 type EgressFront struct {
-	proxy string
-	pass  *BoxPass
-	log   shared.Logger
-	slots chan struct{}
+	proxy   string
+	pass    *BoxPass
+	log     shared.Logger
+	slots   chan struct{}
+	markers bool
+}
+
+const (
+	probeMarkerHeader  = "Software-Factory-Probe"
+	probeRequestHeader = "Software-Factory-Request"
+)
+
+var probeMarker = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+func (f *EgressFront) WithMarkers() *EgressFront {
+	f.markers = true
+	return f
+}
+
+func (f *EgressFront) markerLines(h http.Header) string {
+	if !f.markers {
+		return ""
+	}
+	marks := h.Values(probeMarkerHeader)
+	if len(marks) != 1 || !probeMarker.MatchString(marks[0]) {
+		return ""
+	}
+	out := probeMarkerHeader + ": " + marks[0] + "\r\n"
+	if ids := h.Values(probeRequestHeader); len(ids) == 1 && shared.ValidRequest(ids[0]) {
+		out += probeRequestHeader + ": " + ids[0] + "\r\n"
+	}
+	return out
 }
 
 func NewEgressFront(proxy string, pass *BoxPass, logger shared.Logger) *EgressFront {
@@ -94,7 +123,7 @@ func (f *EgressFront) serve(c net.Conn) {
 		f.answer(c, http.StatusBadRequest, "bad_target")
 		return
 	}
-	up, status, word, err := connectAnswer(f.proxy, target, f.pass.proxyAuth())
+	up, status, word, err := connectAnswer(f.proxy, target, f.pass.proxyAuth(), f.markerLines(req.Header))
 	if err != nil {
 		f.log.Warn("egress front", "event", "egress-unreachable", "why", relayFailure(err))
 		f.answer(c, http.StatusBadGateway, "egress")

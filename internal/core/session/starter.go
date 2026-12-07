@@ -116,6 +116,7 @@ type DispatcherConfig struct {
 	Identity     *Identities
 	KeyRoutes    KeyRoutes
 	DevChecks    bool
+	BoxFacts     []BoxFact
 	Logger       shared.Logger
 }
 

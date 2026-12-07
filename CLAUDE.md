@@ -108,6 +108,7 @@ This file holds only what applies to every change. Claude Code loads it at every
 | [`environment-variables.md`](.claude/rules/environment-variables.md) | Every setting of the engine, agent-host, egress, the box helper and the control channel, and the development switches |
 | [`ci.md`](.claude/rules/ci.md) | The workflows and each CI job, the rulesets, what the owner sets on GitHub, and how to release |
 | [`moving-a-pin.md`](.claude/rules/moving-a-pin.md) | What to check when a pinned agent, plugin, browser or release tool moves |
+| [`control-plane.md`](.claude/rules/control-plane.md) | Sessions and egress on a control plane, the start secret, and their hand checks |
 | [`proctor.md`](.claude/rules/proctor.md) | Proctor's specifications of the Go API: running `make proctor`, the page key, declared reads, Docker reads, waivers, and what they can't check |
 
 **Where does a new rule go?** Write the glob first: list the files a change to which makes the rule apply, then let that list pick the home. Reason: a rule's subject misleads, and its files don't.

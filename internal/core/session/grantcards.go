@@ -463,7 +463,7 @@ func (g *Grants) requestAccess(ctx context.Context, sid string, q AccessAsk) Acc
 		card.host, card.port = host, q.Port
 		what = card.target()
 		if how, open := g.portOpenTo(t, what); open {
-			return AccessAnswer{Result: AccessAllowed, Reason: what + " is already open to this session: " + how + "; " + PortReachWords(host, q.Port)}
+			return AccessAnswer{Result: AccessAllowed, Reason: what + " is already open to this session: " + how + "; " + PortReachWords(host, q.Port, g.cfg.PortProxy)}
 		}
 	} else {
 		host, err := g.hostRule(q.Host)

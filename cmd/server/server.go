@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -25,6 +26,8 @@ import (
 	"github.com/bezmoradi/software-factory/internal/adapters/http/page"
 	"github.com/bezmoradi/software-factory/internal/adapters/install/npm"
 	"github.com/bezmoradi/software-factory/internal/adapters/sandbox/boxes"
+	"github.com/bezmoradi/software-factory/internal/adapters/sandbox/controlplane"
+	"github.com/bezmoradi/software-factory/internal/adapters/sandbox/docker"
 	"github.com/bezmoradi/software-factory/internal/adapters/telemetry/otel"
 	"github.com/bezmoradi/software-factory/internal/core/push"
 	"github.com/bezmoradi/software-factory/internal/core/session"
@@ -64,6 +67,7 @@ type PageConfig struct {
 	live         func() error
 	hosts        *hostFence
 	workloads    *cloudWorkloads
+	controlPlane bool
 }
 
 func ParsePageConfig(getenv func(string) string) (PageConfig, error) {
@@ -111,6 +115,9 @@ func ParsePageConfig(getenv func(string) string) (PageConfig, error) {
 		}
 	}
 	if err := parsePreview(&cfg, getenv); err != nil {
+		return cfg, err
+	}
+	if err := parseSessions(&cfg, getenv); err != nil {
 		return cfg, err
 	}
 	dir, err := stateDir(getenv)
@@ -188,6 +195,9 @@ func parseStarts(cfg *PageConfig, getenv func(string) string) error {
 	}
 	if cfg.Helper != "" && cfg.Workspace == "" {
 		return errors.New("set SF_WORKSPACE, the engine's path to the workspace, when SF_HELPER is set")
+	}
+	if cfg.controlPlane && cfg.Workspace == "" {
+		return errors.New("set SF_WORKSPACE, the engine's path to the workspace, when SF_SESSIONS=control-plane")
 	}
 	pool, err := boxes.ParseConfig(getenv)
 	if err != nil {
@@ -346,20 +356,38 @@ var newSandbox = sandboxChecker
 
 func starter(base, sends context.Context, cfg PageConfig, reg *session.Registry, uploads *page.UploadDir, logger shared.Logger) (engineParts, error) {
 	repos := repositories(base, cfg, reg, logger)
-	if cfg.Helper == "" {
+	if !cfg.sessionsOn() {
 		return engineParts{repos: repos}, nil
 	}
-	helper, err := HelperBoxes(cfg.Helper, cfg.HelperKey)
-	if err != nil {
-		return engineParts{}, err
+	var helper session.Boxes
+	var allow *session.Allowlist
+	var control *docker.Control
+	var secrets func(string) (string, bool)
+	if cfg.controlPlane {
+		client := cfg.workloads.client
+		helper = controlplane.NewSessions(client)
+		secrets = func(box string) (string, bool) { return client.StartSecret(controlplane.SessionSecret(box)) }
+		logger.Info("sessions", "event", "control-plane", "host", cfg.workloads.host)
+		var err error
+		if allow, control, err = cloudLists(base, &cfg, repos, logger); err != nil {
+			return engineParts{}, err
+		}
+	} else {
+		h, err := HelperBoxes(cfg.Helper, cfg.HelperKey)
+		if err != nil {
+			return engineParts{}, err
+		}
+		helper = h
+		var tc *tls.Config
+		if allow, tc, control, err = egressLists(cfg, repos, logger); err != nil {
+			return engineParts{}, err
+		}
+		cfg.Sandbox.TLS = tc
 	}
-	allow, tc, control, err := egressLists(cfg, repos, logger)
-	if err != nil {
-		return engineParts{}, err
-	}
-	cfg.Sandbox.Allowlist, cfg.Sandbox.TLS = allow, tc
+	cfg.Sandbox.Allowlist = allow
 	routes := newBoxRoutes(reg, allow, control, cfg.BoxRanges, reachable(helper), logger)
 	routes.fence = cfg.hosts
+	routes.secretOf = secrets
 	cfg.Sandbox.Grants = routes
 	sandbox, err := newSandbox(cfg, gitHostsOf(repos))
 	if err != nil {
@@ -447,6 +475,7 @@ func starter(base, sends context.Context, cfg PageConfig, reg *session.Registry,
 		Identity:     identity,
 		KeyRoutes:    state.NewKeyRoutes(cfg.records),
 		DevChecks:    devChecks,
+		BoxFacts:     vouchedFacts(cfg),
 		Logger:       logger,
 	})
 	if allow != nil {
@@ -582,7 +611,7 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) (err 
 	if err != nil {
 		return err
 	}
-	if cfg.workloads, err = parseWorkloads(os.Getenv, cfg.Helper); err != nil {
+	if cfg.workloads, err = parseWorkloads(os.Getenv, cfg.sessionsOn()); err != nil {
 		return err
 	}
 	var under session.LimitCeiling = boxes.Ceiling{}
@@ -632,7 +661,7 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) (err 
 	if err != nil {
 		return err
 	}
-	if cfg.Helper != "" {
+	if cfg.sessionsOn() {
 		moved, err := files.PrepareBoxes(cfg.Workspace)
 		if moved != "" {
 			logger.Warn("workspace", "event", "sessions-folder-moved-aside", "to", moved)
@@ -679,7 +708,7 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) (err 
 		_ = pageLn.Close()
 		return err
 	}
-	srv, err := page.New(page.Config{AgentAddresses: true, PublicPort: public, ClientOrigin: cfg.ClientOrigin, Version: Version, Out: os.Stdout, Starter: parts.starter(), Reviews: parts.reviewing(), Repos: parts.admin(), Push: parts.requests(), Pushes: parts.pushing(), ReviewerSignIn: parts.reviewerSignIn(), Work: parts.workPage(), Workspace: cfg.Workspace, Audit: parts.auditPage(cfg), Logins: parts.logins(), Forge: parts.forging(), ReviewerAgents: parts.reviewerAgentsPage(), Packs: parts.packsPage(), Identity: parts.identities(), OpenTree: files.OpenTree, HelperDown: parts.helperDown(), Diagnostics: diagnosticsPage(parts, reg, updates, signin, logger), Callers: callers.callers, Issuer: callers.issuer, Want: callers.want, Hosts: signin.hosts, KeyOnly: signin.mode == signinIntrospection}, reg, logger)
+	srv, err := page.New(page.Config{AgentAddresses: !cfg.controlPlane, PublicPort: public, ClientOrigin: cfg.ClientOrigin, Version: Version, Out: os.Stdout, Starter: parts.starter(), Reviews: parts.reviewing(), Repos: parts.admin(), Push: parts.requests(), Pushes: parts.pushing(), ReviewerSignIn: parts.reviewerSignIn(), Work: parts.workPage(), Workspace: cfg.Workspace, Audit: parts.auditPage(cfg), Logins: parts.logins(), Forge: parts.forging(), ReviewerAgents: parts.reviewerAgentsPage(), Packs: parts.packsPage(), Identity: parts.identities(), OpenTree: files.OpenTree, HelperDown: parts.helperDown(), Diagnostics: diagnosticsPage(parts, reg, updates, signin, logger), Callers: callers.callers, Issuer: callers.issuer, Want: callers.want, Hosts: signin.hosts, KeyOnly: signin.mode == signinIntrospection}, reg, logger)
 	if err != nil {
 		_ = pageLn.Close()
 		return err
@@ -735,16 +764,20 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) (err 
 	defer stop()
 	restart.set(stop)
 
-	var agentLn *page.BoxListener
+	var agentLn net.Listener
 	if cfg.AgentAddress != "" {
 		ln, err := net.Listen("tcp", cfg.AgentAddress)
 		if err != nil {
 			_ = pageLn.Close()
 			return fmt.Errorf("agent listener: %w", err)
 		}
-		agentLn = page.NewBoxListener(ln, dropCounter(logger, "agent-listener", "a session container's"))
-		if parts.routes != nil {
-			parts.routes.useListener(agentLn)
+		agentLn = ln
+		if !cfg.controlPlane {
+			boxLn := page.NewBoxListener(ln, dropCounter(logger, "agent-listener", "a session container's"))
+			if parts.routes != nil {
+				parts.routes.useListener(boxLn)
+			}
+			agentLn = boxLn
 		}
 	}
 	pageListener, err := pageOnly(ctx, pageLn, cfg)
@@ -867,6 +900,9 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) (err 
 	helperAddress := cfg.Helper
 	if helperAddress == "" {
 		helperAddress = "off"
+	}
+	if cfg.controlPlane {
+		helperAddress = sessionsControlPlane
 	}
 	reviewerHost := "helper"
 	if cfg.workloads != nil {

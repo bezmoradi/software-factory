@@ -19,7 +19,7 @@ type cloudWorkloads struct {
 	host   string
 }
 
-func parseWorkloads(getenv func(string) string, helper string) (*cloudWorkloads, error) {
+func parseWorkloads(getenv func(string) string, sessions bool) (*cloudWorkloads, error) {
 	raw, file := getenv(workloadsURLSetting), getenv(workloadsTokenSetting)
 	switch {
 	case raw == "" && file == "":
@@ -38,7 +38,7 @@ func parseWorkloads(getenv func(string) string, helper string) (*cloudWorkloads,
 	if err != nil {
 		return nil, fmt.Errorf("%s must name a regular file holding the token the control plane gave this engine: %s; got %q", workloadsTokenSetting, err.Error(), file)
 	}
-	if helper == "" {
+	if !sessions {
 		return nil, errors.New(workloadsURLSetting + " is set without SF_HELPER: sessions still run in the box helper's containers, so without it no review or verification run starts; set SF_HELPER too, or unset " + workloadsURLSetting)
 	}
 	client, err := controlplane.New(raw, tokens)

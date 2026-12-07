@@ -159,7 +159,11 @@ func ServeAgentHost(ctx context.Context, args []string, logger shared.Logger) er
 		if front, err := agenthost.ListenEgressFront(); err != nil {
 			logger.Warn("egress front", "event", "not-listening", "address", session.EgressFrontAt)
 		} else {
-			go func() { _ = agenthost.NewEgressFront(cfg.EgressFront, pass, logger).Serve(ctx, front) }()
+			f := agenthost.NewEgressFront(cfg.EgressFront, pass, logger)
+			if secured {
+				f.WithMarkers()
+			}
+			go func() { _ = f.Serve(ctx, front) }()
 		}
 	}
 	srv := &http.Server{

@@ -16,6 +16,7 @@ import (
 	"github.com/bezmoradi/software-factory/internal/adapters/git/remote"
 	"github.com/bezmoradi/software-factory/internal/adapters/http/page"
 	"github.com/bezmoradi/software-factory/internal/adapters/sandbox/boxes"
+	"github.com/bezmoradi/software-factory/internal/adapters/sandbox/controlplane"
 	"github.com/bezmoradi/software-factory/internal/adapters/sandbox/docker"
 	"github.com/bezmoradi/software-factory/internal/core/session"
 	"github.com/bezmoradi/software-factory/internal/core/shared"
@@ -68,6 +69,8 @@ type boxRoutes struct {
 	refusing bool
 	known    *egress.Known
 	fence    *hostFence
+	secretOf func(box string) (string, bool)
+	sentBox  map[string]session.EgressList
 }
 
 var _ session.BoxRoutes = (*boxRoutes)(nil)
@@ -139,10 +142,16 @@ func (b *boxRoutes) useListener(l *page.BoxListener) {
 	}
 }
 
+func (b *boxRoutes) cloud() bool {
+	return b.secretOf != nil
+}
+
 func (b *boxRoutes) subnetsLocked() []netip.Prefix {
 	out := make([]netip.Prefix, 0, len(b.hosts))
 	for _, e := range b.hosts {
-		out = append(out, e.place.Subnet)
+		if e.place.Subnet.IsValid() {
+			out = append(out, e.place.Subnet)
+		}
 	}
 	slices.SortFunc(out, func(x, y netip.Prefix) int { return x.Addr().Compare(y.Addr()) })
 	return out
@@ -216,17 +225,18 @@ func (b *boxRoutes) sendSubnets(ctx context.Context) error {
 	}
 	b.mu.Unlock()
 	passes := b.passEntries(placed)
-	grants := b.grantLists()
+	grants, byBox := b.grantTables()
 	sent := maps.Clone(grants)
 	maps.Copy(grants, lists)
 	sctx, cancel := context.WithTimeout(ctx, subnetsFor)
 	defer cancel()
-	if err := b.control.SetBoxes(sctx, subnets, reviews, acts, grants, b.ownNetworks(), b.gitNames(), passes); err != nil {
+	table := docker.BoxTable{Subnets: subnets, Reviewers: reviews, Actions: acts, Grants: grants, Stack: b.ownNetworks(), Git: b.gitNames(), Passes: passes, BoxGrants: byBox}
+	if err := b.control.SetBoxTable(sctx, table); err != nil {
 		return err
 	}
 	grants = sent
 	b.mu.Lock()
-	b.sent = grants
+	b.sent, b.sentBox = grants, byBox
 	b.mu.Unlock()
 	return nil
 }
@@ -249,6 +259,9 @@ func (b *boxRoutes) passEntries(placed map[string]netip.Prefix) []docker.BoxPass
 func (b *boxRoutes) Up(ctx context.Context, info session.BoxInfo, pass string) error {
 	if !session.ValidBox(info.Box) || info.Host == "" {
 		return errors.New("the box helper's answer names no agent-host")
+	}
+	if b.cloud() {
+		return b.upCloud(ctx, info, pass)
 	}
 	place := placeIn(info)
 	if !boxes.InPool(b.pool, place.Subnet) {
@@ -292,6 +305,46 @@ func (b *boxRoutes) Up(ctx context.Context, info session.BoxInfo, pass string) e
 	if err := b.sendSubnets(ctx); err != nil {
 		b.logger.Warn("boxes", "event", "egress-not-set", "box", info.Box)
 		return errors.New("egress didn't take the session container's network: " + err.Error())
+	}
+	return nil
+}
+
+func (b *boxRoutes) upCloud(ctx context.Context, info session.BoxInfo, pass string) error {
+	if !strings.HasPrefix(info.Place, controlplane.PlacePrefix) {
+		return errors.New("the control plane's answer doesn't say where the session's task runs")
+	}
+	secret, ok := b.secretOf(info.Box)
+	if !ok {
+		return errors.New("the engine kept no start secret for the session's task, so it can't check that it reaches the right one")
+	}
+	client, err := agenthost.NewSecretClient(info.Host, secret)
+	if err != nil {
+		return err
+	}
+	client = b.fence.apply(client, info.Box)
+	b.mu.Lock()
+	var stale []string
+	for box, e := range b.hosts {
+		if box != info.Box && e.info.Host == info.Host {
+			stale = append(stale, box)
+		}
+	}
+	b.mu.Unlock()
+	slices.Sort(stale)
+	for _, box := range stale {
+		b.logger.Warn("boxes", "event", "stale-route-evicted", "box", box, "by", info.Box)
+		b.Down(box)
+	}
+	if err := client.GiveBoxPass(ctx, pass); err != nil {
+		b.logger.Warn("boxes", "event", "pass-not-given", "box", info.Box)
+		return errors.New("its agent-host didn't take the pass the engine made for it: " + err.Error())
+	}
+	b.mu.Lock()
+	b.hosts[info.Box] = boxEntry{info: info, host: withGateway(client, b.allow), client: client, up: time.Now()}
+	b.mu.Unlock()
+	if err := b.sendSubnets(ctx); err != nil {
+		b.logger.Warn("boxes", "event", "egress-not-set", "box", info.Box)
+		return errors.New("egress didn't take the session's pass: " + err.Error())
 	}
 	return nil
 }

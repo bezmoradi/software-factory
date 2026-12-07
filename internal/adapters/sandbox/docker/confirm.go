@@ -21,6 +21,7 @@ var (
 	portRefusals   = []string{"port"}
 	nameRefusals   = []string{"sni_mismatch"}
 	frontFailures  = []string{"resolve_failed", "dial_failed"}
+	passRefusals   = []string{"session_pass"}
 )
 
 type Refusal struct {
@@ -29,6 +30,8 @@ type Refusal struct {
 	Name   string `json:"name"`
 	Reason string `json:"reason"`
 	Subnet string `json:"subnet"`
+	Box    string `json:"box"`
+	Run    string `json:"run"`
 }
 
 type refusalsJSON struct {
@@ -43,6 +46,7 @@ type Expect struct {
 	Name   string
 	Reason []string
 	Or     *Expect
+	NoPass bool
 }
 
 func newMarker() string {
@@ -64,6 +68,9 @@ func Expects(cfg ProbeConfig) []Expect {
 	if cfg.Outside != "" {
 		out = append(out, Expect{Check: ProxyCheck(cfg.Outside, "443"), Target: net.JoinHostPort(hostName(cfg.Outside), "443"), Reason: policyRefusals})
 	}
+	if cfg.Bare != "" {
+		out = append(out, Expect{Check: BareCheck(cfg.Bare), Target: net.JoinHostPort(hostName(bareHost(cfg)), "443"), Reason: passRefusals, NoPass: true})
+	}
 	if cfg.Front != "" {
 		front := net.JoinHostPort(hostName(cfg.Front), "443")
 		for _, h := range cfg.GitHosts {
@@ -74,14 +81,22 @@ func Expects(cfg ProbeConfig) []Expect {
 	return out
 }
 
-func (e Expect) matches(side, subnet string, r Refusal) bool {
-	if r.Side == side && r.Subnet == subnet && r.Target == e.Target && r.Name == e.Name && slices.Contains(e.Reason, r.Reason) {
+func (e Expect) matches(side, subnet, box string, r Refusal) bool {
+	from := r.Subnet == subnet && r.Box == box
+	if e.NoPass {
+		from = r.Subnet == "" && r.Box == "" && r.Run == ""
+	}
+	if r.Side == side && from && r.Target == e.Target && r.Name == e.Name && slices.Contains(e.Reason, r.Reason) {
 		return true
 	}
-	return e.Or != nil && e.Or.matches(side, subnet, r)
+	return e.Or != nil && e.Or.matches(side, subnet, box, r)
 }
 
 func Confirm(side string, subnet netip.Prefix, expected []Expect, got []Refusal, dropped int) []string {
+	return ConfirmFrom(side, subnet, "", expected, got, dropped)
+}
+
+func ConfirmFrom(side string, subnet netip.Prefix, box string, expected []Expect, got []Refusal, dropped int) []string {
 	from := ""
 	if subnet.IsValid() {
 		from = subnet.String()
@@ -91,7 +106,7 @@ func Confirm(side string, subnet netip.Prefix, expected []Expect, got []Refusal,
 	for _, e := range expected {
 		found := false
 		for i, r := range got {
-			if !used[i] && e.matches(side, from, r) {
+			if !used[i] && e.matches(side, from, box, r) {
 				used[i], found = true, true
 				break
 			}
@@ -107,13 +122,16 @@ func Confirm(side string, subnet netip.Prefix, expected []Expect, got []Refusal,
 	if from != "" {
 		part = "egress has no record of refusing the probe's requests from the session's network " + clipList(missing) + ", so the probe's report isn't confirmed"
 	}
+	if box != "" {
+		part = "egress has no record of refusing the probe's requests from the session's task " + clipList(missing) + ", so the probe's report isn't confirmed"
+	}
 	if dropped > 0 {
 		part += fmt.Sprintf(" (egress kept only the first %d of this check's records)", len(got))
 	}
 	return []string{part}
 }
 
-func (c *Checker) confirm(ctx context.Context, cfg ProbeConfig, subnet netip.Prefix) []string {
+func (c *Checker) confirm(ctx context.Context, cfg ProbeConfig, subnet netip.Prefix, box string) []string {
 	ctx, cancel := context.WithTimeout(ctx, statusFor)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, statusURL(c.cfg.TLS, c.cfg.Status, "/refusals/"+cfg.Marker), nil)
@@ -136,5 +154,5 @@ func (c *Checker) confirm(ctx context.Context, cfg ProbeConfig, subnet netip.Pre
 	if err != nil || resp.StatusCode != http.StatusOK || len(data) > maxRefusals || json.Unmarshal(data, &rep) != nil || rep.Refusals == nil {
 		return []string{"the egress proxy's record of the probe's requests couldn't be read"}
 	}
-	return Confirm(c.cfg.Side, subnet, Expects(cfg), rep.Refusals, rep.Dropped)
+	return ConfirmFrom(c.cfg.Side, subnet, box, Expects(cfg), rep.Refusals, rep.Dropped)
 }

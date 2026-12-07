@@ -35,7 +35,7 @@ func (g *Grants) allowedWords(gr Grant) string {
 		}
 		return madeNote(c, gr) + " " + carryOnAllowed
 	case gr.Port > 0:
-		return "The person allowed " + gr.Target() + lasts + "now: " + PortReachWords(gr.Host, gr.Port) + ". " + carryOnAllowed
+		return "The person allowed " + gr.Target() + lasts + "now: " + PortReachWords(gr.Host, gr.Port, g.cfg.PortProxy) + ". " + carryOnAllowed
 	}
 	return "The person allowed " + gr.Host + lasts + "over HTTPS through the proxy now. " + carryOnAllowed
 }

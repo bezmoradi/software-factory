@@ -36,7 +36,7 @@ func useGrants(base context.Context, cfg PageConfig, allow *session.Allowlist, d
 	g, err := session.NewGrants(session.GrantsConfig{
 		Store: state.NewGrants(cfg.records), Creds: state.NewCredentials(cfg.records), Presets: state.NewPresets(cfg.records), SSH: sshsign.Keys{}, AWS: sts.New(), Allow: allow,
 		Session: d.GrantTarget, Targets: d.GrantTargets, InBox: d.BoxSession, Host: routes.handoverHost, Projects: projectNames(repos), HostTokens: repos.HostTokens, Stack: routes.ownNetworks, GitAddress: routes.known.GitHost, Apply: routes.syncGrants,
-		Show: reg.SetAccess, Note: reg.NotesFor("access"), Tell: tellSession(reg), Idle: func(sid string) bool { return reg.TurnSince(sid).IsZero() }, Actions: acts, Audit: state.NewAudit(cfg.records), Logger: logger,
+		Show: reg.SetAccess, Note: reg.NotesFor("access"), Tell: tellSession(reg), Idle: func(sid string) bool { return reg.TurnSince(sid).IsZero() }, Actions: acts, PortProxy: portProxy(cfg), Audit: state.NewAudit(cfg.records), Logger: logger,
 	})
 	if err != nil {
 		return nil, err
@@ -49,17 +49,25 @@ func useGrants(base context.Context, cfg PageConfig, allow *session.Allowlist, d
 	return g, nil
 }
 
+func portProxy(cfg PageConfig) string {
+	if cfg.controlPlane {
+		return session.EgressFrontAt
+	}
+	return session.PortProxy
+}
+
 func (b *boxRoutes) grantsOf() *session.Grants {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.grants
 }
 
-func (b *boxRoutes) grantLists() map[netip.Prefix]session.EgressList {
+func (b *boxRoutes) grantTables() (map[netip.Prefix]session.EgressList, map[string]session.EgressList) {
 	out := map[netip.Prefix]session.EgressList{}
+	var byBox map[string]session.EgressList
 	g := b.grantsOf()
 	if g == nil {
-		return out
+		return out, byBox
 	}
 	b.mu.Lock()
 	entries := make([]boxEntry, 0, len(b.hosts))
@@ -68,11 +76,19 @@ func (b *boxRoutes) grantLists() map[netip.Prefix]session.EgressList {
 	}
 	b.mu.Unlock()
 	for _, e := range entries {
-		if l := g.ForBox(e.info.Box); len(l.Allow) > 0 || len(l.Ports) > 0 {
+		l := g.ForBox(e.info.Box)
+		switch {
+		case len(l.Allow) == 0 && len(l.Ports) == 0:
+		case e.place.Subnet.IsValid():
 			out[e.place.Subnet] = l
+		default:
+			if byBox == nil {
+				byBox = map[string]session.EgressList{}
+			}
+			byBox[e.info.Box] = l
 		}
 	}
-	return out
+	return out, byBox
 }
 
 func sameGrants(a, b map[netip.Prefix]session.EgressList) bool {
@@ -80,9 +96,9 @@ func sameGrants(a, b map[netip.Prefix]session.EgressList) bool {
 }
 
 func (b *boxRoutes) syncGrants(ctx context.Context) error {
-	want := b.grantLists()
+	want, byBox := b.grantTables()
 	b.mu.Lock()
-	same := b.sent != nil && sameGrants(want, b.sent)
+	same := b.sent != nil && sameGrants(want, b.sent) && maps.EqualFunc(byBox, b.sentBox, session.SameList)
 	b.mu.Unlock()
 	if same {
 		return nil
@@ -110,6 +126,21 @@ func (b *boxRoutes) GrantsAt(subnet netip.Prefix) session.EgressList {
 	return g.ForBox(box)
 }
 
+func (b *boxRoutes) GrantsFor(box string) session.EgressList {
+	out := session.EgressList{Allow: []string{}, Ports: []string{}, Expires: map[string]time.Time{}}
+	g := b.grantsOf()
+	if g == nil {
+		return out
+	}
+	b.mu.Lock()
+	_, routed := b.hosts[box]
+	b.mu.Unlock()
+	if !routed {
+		return out
+	}
+	return g.ForBox(box)
+}
+
 func (b *boxRoutes) ResendGrants(ctx context.Context) error {
 	return b.sendSubnets(ctx)
 }
@@ -131,11 +162,16 @@ func (b *boxRoutes) readRefusals(ctx context.Context) {
 	g := b.grantsOf()
 	b.mu.Lock()
 	up := map[netip.Prefix]boxEntry{}
+	byBox := map[string]boxEntry{}
 	for _, e := range b.hosts {
-		up[e.place.Subnet] = e
+		if e.place.Subnet.IsValid() {
+			up[e.place.Subnet] = e
+		} else {
+			byBox[e.info.Box] = e
+		}
 	}
 	b.mu.Unlock()
-	if g == nil || b.control == nil || len(up) == 0 {
+	if g == nil || b.control == nil || len(up)+len(byBox) == 0 {
 		return
 	}
 	rctx, cancel := context.WithTimeout(ctx, refusalsFor)
@@ -153,6 +189,9 @@ func (b *boxRoutes) readRefusals(ctx context.Context) {
 	}
 	for _, r := range list {
 		e, ok := up[r.Subnet]
+		if r.Box != "" {
+			e, ok = byBox[r.Box]
+		}
 		if !ok || r.Last.Before(e.up.Truncate(time.Second)) {
 			continue
 		}
