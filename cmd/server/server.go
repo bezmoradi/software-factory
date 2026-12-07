@@ -764,6 +764,9 @@ func Serve(ctx context.Context, logger shared.Logger, tel *otel.Telemetry) (err 
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	restart.set(stop)
+	if cfg.controlPlane && parts.routes != nil {
+		go watchCloudEgress(ctx, parts.routes.control, restart.restart, logger)
+	}
 
 	var agentLn net.Listener
 	if cfg.AgentAddress != "" {
