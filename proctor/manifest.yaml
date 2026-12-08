@@ -5,9 +5,6 @@ specifications:
   - id: stack
     path: specs/stack.yaml
     place: every_instance_first
-  - id: repositories
-    path: specs/repositories.yaml
-    place: every_instance_first
   - id: events-stream
     path: specs/events-stream.yaml
   - id: preview
@@ -26,6 +23,9 @@ specifications:
     path: specs/run-limits.yaml
   - id: sessions
     path: specs/sessions.yaml
+  - id: repositories
+    path: specs/repositories.yaml
+    group: gate
   - id: gate
     path: specs/gate.yaml
     group: gate
@@ -34,8 +34,10 @@ specifications:
     group: gate
   - id: reviews
     path: specs/reviews.yaml
+    group: gate
   - id: packs
     path: specs/packs.yaml
+    group: gate
   - id: diagnostics
     path: specs/diagnostics.yaml
     place: every_instance_last
