@@ -21,10 +21,11 @@ specifications:
     path: specs/fields.yaml
   - id: run-limits
     path: specs/run-limits.yaml
-  - id: repositories
-    path: specs/repositories.yaml
   - id: sessions
     path: specs/sessions.yaml
+  - id: repositories
+    path: specs/repositories.yaml
+    group: gate
   - id: gate
     path: specs/gate.yaml
     group: gate
@@ -33,8 +34,10 @@ specifications:
     group: gate
   - id: reviews
     path: specs/reviews.yaml
+    group: gate
   - id: packs
     path: specs/packs.yaml
+    group: gate
   - id: diagnostics
     path: specs/diagnostics.yaml
     place: every_instance_last
