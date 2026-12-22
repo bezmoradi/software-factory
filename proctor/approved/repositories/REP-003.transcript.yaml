@@ -309,7 +309,7 @@ steps:
     phase: "verification"
     poll:
       mode: "eventually"
-      window: "1m0s"
+      window: "1m"
     with:
       body: {}
       headers:
