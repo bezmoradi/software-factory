@@ -11,10 +11,11 @@ if [ -n "${PROCTOR_INSTANCE:-}" ]; then
 		printf 'sf-proctor: PROCTOR_INSTANCE %s is above 32, so its box subnets and ports would leave the ranges this stack uses\n' "$PROCTOR_INSTANCE" >&2
 		exit 2
 	fi
+	expected_name=sf-proctor-$(printf %02d "$PROCTOR_INSTANCE")
 	case "${PROCTOR_INSTANCE_NAME:-}" in
-		sf-proctor-"$PROCTOR_INSTANCE") ;;
+		"$expected_name") ;;
 		*)
-			printf 'sf-proctor: PROCTOR_INSTANCE_NAME is %s, not sf-proctor-%s; proctor.yaml sets project: sf-proctor, which names the instances and which the docker scope and the specifications rely on\n' "${PROCTOR_INSTANCE_NAME:-nothing}" "$PROCTOR_INSTANCE" >&2
+			printf 'sf-proctor: PROCTOR_INSTANCE_NAME is %s, not %s; proctor.yaml sets project: sf-proctor, which names the instances and which the docker scope and the specifications rely on\n' "${PROCTOR_INSTANCE_NAME:-nothing}" "$expected_name" >&2
 			exit 2
 			;;
 	esac
@@ -24,7 +25,7 @@ if [ -n "${PROCTOR_INSTANCE:-}" ]; then
 	port=$((17799 + 10 * offset))
 	preview_port=$((17800 + 10 * offset))
 else
-	project=sf-proctor-1
+	project=sf-proctor-01
 	offset=0
 	state=${PROCTOR_SF_STATE:-/tmp/sf-proctor}
 	port=${PROCTOR_SF_PORT:-17799}

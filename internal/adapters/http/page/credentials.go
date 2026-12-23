@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/bezmoradi/software-factory/internal/core/session"
 	"github.com/bezmoradi/software-factory/internal/core/shared"
@@ -76,7 +77,7 @@ func boundOf(v any) ([]string, bool) {
 
 func varsOf(v any) ([]session.CredentialVar, bool) {
 	t, ok := v.(string)
-	if !ok || len(t) > 2*session.MaxCredentialVars*(session.MaxCredentialValue+maxCredentialRef) {
+	if !ok || len(t) > 2*session.MaxCredentialVars*(utf8.UTFMax*session.MaxCredentialValue+maxCredentialRef) {
 		return nil, false
 	}
 	var out []session.CredentialVar
@@ -120,9 +121,9 @@ func credentialOf(raw any) (session.Credential, bool) {
 	}
 	c := session.Credential{ID: text("id", maxCredentialRef), Name: text("name", maxCredentialRef), Type: text("type", 16)}
 	c.Secret = session.CredentialSecret{
-		Variable: text("variable", maxCredentialRef), Value: text("value", session.MaxCredentialValue+maxCredentialField), KeyID: text("keyId", maxCredentialField),
+		Variable: text("variable", maxCredentialRef), Value: text("value", utf8.UTFMax*session.MaxCredentialValue+maxCredentialField), KeyID: text("keyId", maxCredentialField),
 		SecretKey: text("secretKey", maxCredentialField), Role: text("role", maxCredentialField), Region: text("region", maxCredentialRef), User: text("user", maxCredentialRef),
-		PrivateKey: text("privateKey", session.MaxCredentialKey+maxCredentialField), Password: text("password", session.MaxCredentialPass+maxCredentialField),
+		PrivateKey: text("privateKey", session.MaxCredentialKey+maxCredentialField), Password: text("password", utf8.UTFMax*session.MaxCredentialPass+maxCredentialField),
 		HostKey: text("hostKey", 8192), Path: text("path", session.MaxCredentialPath+maxCredentialField), Mode: text("mode", 8),
 		Contents: text("contents", session.MaxCredentialFile+maxCredentialField),
 	}

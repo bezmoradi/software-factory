@@ -4,7 +4,7 @@ This page is for working on the engine. [CLAUDE.md](../CLAUDE.md) holds the rule
 
 ## Build from source
 
-With Go 1.27.4 or later (the version `go.mod` names), Docker and `make`, in a clone of this repository:
+With Go 1.27.5 or later (the version `go.mod` names), Docker and `make`, in a clone of this repository:
 
 ```sh
 go build ./...
@@ -59,7 +59,7 @@ make markdown links shell workflows secrets   # need Docker
 make proctor
 ```
 
-It needs Docker and a Proctor of the 0.13 series, on `PATH` or named by `PROCTOR=<path to proctor>`. It builds its own images and runs its own stack, the Compose project `sf-proctor-1` on `127.0.0.1:17799`, and refuses to start while `software-factory` or `software-factory-dev` runs. CI runs the same specifications on every pull request to `main`. A change that alters the API's behavior on purpose changes the specifications in the same pull request: [Proctor's specifications](../.claude/rules/proctor.md#changing-the-api) says how.
+It needs Docker and a Proctor of the 0.25 series, on `PATH` or named by `PROCTOR=<path to proctor>`. It builds its own images and runs its own stack, the Compose project `sf-proctor-01` on `127.0.0.1:17799`, and refuses to start while `software-factory` or `software-factory-dev` runs. CI runs the same specifications on every pull request to `main`. A change that alters the API's behavior on purpose changes the specifications in the same pull request: [Proctor's specifications](../.claude/rules/proctor.md#changing-the-api) says how.
 
 ## Releasing
 
