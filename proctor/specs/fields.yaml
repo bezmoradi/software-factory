@@ -1143,3 +1143,162 @@ scenarios:
             "$.body.gateway": null
           absent: ["$.body.message", "$.body.tone"]
         waive: { EXE-07: "op read changes nothing; /api/egress isn't declared a read, since op gateway and the allowlist's ops on the same path change what it holds" }
+
+  - id: FLD-005
+    name: "A credential's value is counted in characters, not bytes, as the user guide and the refusal say: a token of 4,096 characters, 98 of them two bytes long, is saved, and one of 4,097 is refused on its field"
+    steps:
+      - id: save
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/credentials"
+          headers: { Origin: "${page.origin}" }
+          body: { op: save, credential: { name: "${uuid.token}", type: token, bound: "registry.example.org", variable: PROCTOR_TOKEN, value: "${fill(3998)}éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé" } }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.message": "Saved ${uuid.token}. The page never shows its secret again."
+            "$.body.tone": ok
+          any:
+            "$.body.credentials": { name: "${uuid.token}", type: token }
+        save: { credential: "$.body.credentials[?@.name=='${uuid.token}'].id" }
+        waive: { EXE-07: "only /api/credentials answers the saved credentials and its op decides read or write, so it isn't declared a read; the scenario's op read step reads them back" }
+      - id: refused
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/credentials"
+          headers: { Origin: "${page.origin}" }
+          body: { op: save, credential: { name: "${uuid.token_long}", type: token, bound: "registry.example.org", variable: PROCTOR_TOKEN, value: "${fill(3999)}éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé" } }
+        expect:
+          equal:
+            "$.status": 400
+            "$.body": { error: value, field: value, message: "One line of 1 to 4,096 characters." }
+        waive: { EXE-07: "only /api/credentials answers the saved credentials and its op decides read or write, so it isn't declared a read; the scenario's op read step reads them back" }
+      - id: read
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/credentials"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read }
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.credentials": { id: "${credential}", name: "${uuid.token}", type: token }
+          none:
+            "$.body.credentials": { name: "${uuid.token_long}" }
+        waive: { EXE-07: "only /api/credentials answers the saved credentials and its op decides read or write, so it isn't declared a read; the scenario's op read step reads them back" }
+    cleanup:
+      - id: remove
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/credentials"
+          headers: { Origin: "${page.origin}" }
+          body: { op: delete, id: "${credential}" }
+        expect:
+          equal:
+            "$.status": 200
+          none:
+            "$.body.credentials": { id: "${credential}" }
+
+  - id: FLD-006
+    name: "An SSH credential's password is counted in characters, not bytes, as the refusal says: a password of 512 characters, 50 of them two bytes long, is saved, and one of 513 is refused on its field"
+    steps:
+      - id: save
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/credentials"
+          headers: { Origin: "${page.origin}" }
+          body: { op: save, credential: { name: "${uuid.ssh}", type: ssh, bound: "ssh.example.org:22", user: proctor, password: "${fill(462)}éééééééééééééééééééééééééééééééééééééééééééééééééé" } }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.message": "Saved ${uuid.ssh}. The page never shows its secret again."
+            "$.body.tone": ok
+          any:
+            "$.body.credentials": { name: "${uuid.ssh}", type: ssh }
+        save: { credential: "$.body.credentials[?@.name=='${uuid.ssh}'].id" }
+        waive: { EXE-07: "only /api/credentials answers the saved credentials and its op decides read or write, so it isn't declared a read; the scenario's op read step reads them back" }
+      - id: refused
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/credentials"
+          headers: { Origin: "${page.origin}" }
+          body: { op: save, credential: { name: "${uuid.ssh_long}", type: ssh, bound: "ssh.example.org:22", user: proctor, password: "${fill(463)}éééééééééééééééééééééééééééééééééééééééééééééééééé" } }
+        expect:
+          equal:
+            "$.status": 400
+            "$.body": { error: password, field: password, message: "One line of 1 to 512 characters." }
+        waive: { EXE-07: "only /api/credentials answers the saved credentials and its op decides read or write, so it isn't declared a read; the scenario's op read step reads them back" }
+      - id: read
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/credentials"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read }
+        expect:
+          equal:
+            "$.status": 200
+          any:
+            "$.body.credentials": { id: "${credential}", name: "${uuid.ssh}", type: ssh }
+          none:
+            "$.body.credentials": { name: "${uuid.ssh_long}" }
+        waive: { EXE-07: "only /api/credentials answers the saved credentials and its op decides read or write, so it isn't declared a read; the scenario's op read step reads them back" }
+    cleanup:
+      - id: remove
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/credentials"
+          headers: { Origin: "${page.origin}" }
+          body: { op: delete, id: "${credential}" }
+        expect:
+          equal:
+            "$.status": 200
+          none:
+            "$.body.credentials": { id: "${credential}" }
+
+  - id: FLD-007
+    name: "A saved prompt's name that holds an invisible character is refused with a message that says so, not with the length limit it meets"
+    steps:
+      - id: refused
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/saved-prompts"
+          headers: { Origin: "${page.origin}" }
+          body: { op: save, repo: demo, name: "proctor\u200B ${run.id}", text: "say: ${run.id}" }
+        expect:
+          equal:
+            "$.status": 400
+            "$.body": { error: name, field: name, message: "Has an invisible character. Type the name again without it." }
+        waive: { EXE-07: "only /api/saved-prompts answers the saved prompts and its op decides read or write, so it isn't declared a read; the list step reads them back" }
+      - id: list
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/saved-prompts"
+          headers: { Origin: "${page.origin}" }
+          body: { op: list, repo: demo }
+        expect:
+          equal:
+            "$.status": 200
+          none:
+            "$.body.prompts": { text: "say: ${run.id}" }
+        waive: { EXE-07: "op list changes nothing; /api/saved-prompts isn't declared a read, since op save and op remove on the same path change the prompts" }
