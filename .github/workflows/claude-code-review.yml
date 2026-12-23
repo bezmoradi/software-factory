@@ -123,7 +123,7 @@ jobs:
           if [ "$DRAFT" = true ]; then
             why="It's a draft; mark it ready for review to start one."
           elif [ "$HEAD_REPO" != "$REPO" ]; then
-            why="This pull request comes from a fork, which doesn't get the secret Claude needs, so Claude can't review it here. Read its commits, push them to a branch in this repository and open a pull request from that branch."
+            why="This pull request comes from a fork, and this project accepts issues, not pull requests; see CONTRIBUTING.md."
           elif [ "$RESULT" != success ] && [ "$ACTOR" = 'dependabot[bot]' ]; then
             why="The review job ended as $RESULT. Runs that Dependabot starts read CLAUDE_CODE_OAUTH_TOKEN from the Dependabot secrets, so check that it's set there, then re-run all jobs."
           elif [ "$RESULT" != success ]; then
