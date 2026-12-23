@@ -12,7 +12,6 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 )
 
@@ -38,24 +37,12 @@ func (c *checker) report(line int, text string) {
 	c.findings = append(c.findings, finding{c.file, line, text})
 }
 
-var (
-	pinnedRef       = regexp.MustCompile(`(\b[0-9a-f]{40}\b|@sha256:[0-9a-f]{64}\b)`)
-	versionComment  = regexp.MustCompile(`^#[ \t]*v[0-9][^ \t]*[ \t]*$`)
-	hashDirective   = regexp.MustCompile(`^#[ \t]*(zizmor:[ \t]*ignore\[|shellcheck[ \t]+(disable|enable|source|shell)=)`)
-	goDirective     = regexp.MustCompile(`^//(go:[a-z]|nolint\b|line )|^// Code generated .* DO NOT EDIT\.$`)
-	tsDirective     = regexp.MustCompile(`^(/// <reference |// ?@ts-(expect-error|ignore|nocheck|check)\b)`)
-	dockerDirective = regexp.MustCompile(`^#[ \t]*(syntax|escape|check)[ \t]*=`)
-)
+var goDirective = regexp.MustCompile(`^//go:(build|embed)[ \t]`)
 
-func hashAllowed(line int, before, comment string) bool {
-	if line == 1 && strings.HasPrefix(comment, "#!") && strings.TrimSpace(before) == "" {
-		return true
-	}
-	if hashDirective.MatchString(comment) {
-		return true
-	}
-	return versionComment.MatchString(strings.TrimSpace(comment)) && pinnedRef.MatchString(before)
-}
+const (
+	kindNoCommentSyntax = "no comment syntax"
+	kindUnknown         = ""
+)
 
 func kindOf(name string) string {
 	base := path.Base(name)
@@ -65,14 +52,28 @@ func kindOf(name string) string {
 	case base == "Makefile" || base == "GNUmakefile" || strings.HasSuffix(base, ".mk"):
 		return "Makefile"
 	}
+	switch base {
+	case "go.mod":
+		return "go.mod"
+	case "pre-commit":
+		return "sh"
+	case ".gitignore", ".dockerignore":
+		return "ignore"
+	case "CODEOWNERS":
+		return "CODEOWNERS"
+	case "LICENSE", "NOTICE", "go.sum":
+		return kindNoCommentSyntax
+	}
 	switch path.Ext(base) {
 	case ".go":
 		return "go"
 	case ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs":
 		return "ts/js"
+	case ".json", ".jsonc":
+		return "json"
 	case ".css":
 		return "css"
-	case ".html", ".htm":
+	case ".html", ".htm", ".svg":
 		return "html"
 	case ".sh":
 		return "sh"
@@ -80,22 +81,30 @@ func kindOf(name string) string {
 		return "yaml"
 	case ".toml":
 		return "toml"
+	case ".md", ".log":
+		return kindNoCommentSyntax
 	}
-	return ""
+	return kindUnknown
 }
 
 func (c *checker) check(kind string, src []byte) {
 	switch kind {
 	case "go":
 		c.goFile(src)
+	case "go.mod":
+		c.goMod(string(src))
 	case "ts/js":
+		body, first := afterShebang(string(src))
+		c.js(body, first)
+	case "json":
 		c.js(string(src), 1)
 	case "css":
 		c.css(string(src), 1)
 	case "html":
 		c.html(string(src))
 	case "sh":
-		c.shell(string(src), 1)
+		body, first := afterShebang(string(src))
+		c.shell(body, first)
 	case "yaml":
 		c.yaml(string(src))
 	case "Dockerfile":
@@ -104,6 +113,49 @@ func (c *checker) check(kind string, src []byte) {
 		c.makefile(string(src))
 	case "toml":
 		c.toml(string(src))
+	case "ignore":
+		c.hashLines(string(src), false)
+	case "CODEOWNERS":
+		c.hashLines(string(src), true)
+	case kindUnknown:
+		c.report(1, "unknown file type: teach scripts/nocomments/main.go to read it")
+	}
+}
+
+func afterShebang(s string) (body string, first int) {
+	if !strings.HasPrefix(s, "#!/") {
+		return s, 1
+	}
+	_, body, _ = strings.Cut(s, "\n")
+	return body, 2
+}
+
+func (c *checker) hashLines(s string, trailing bool) {
+	for k, l := range strings.Split(s, "\n") {
+		for i := range len(l) {
+			if l[i] == '#' && (i == 0 || trailing && (l[i-1] == ' ' || l[i-1] == '\t')) {
+				c.report(k+1, l[i:])
+				break
+			}
+		}
+	}
+}
+
+func (c *checker) goMod(s string) {
+	for k, l := range strings.Split(s, "\n") {
+		for i := 0; i < len(l); {
+			switch {
+			case l[i] == '"' || l[i] == '`':
+				i = skipQuoted(l, i, l[i])
+			case strings.HasPrefix(l[i:], "//"):
+				if strings.TrimSpace(l[i:]) != "// indirect" {
+					c.report(k+1, l[i:])
+				}
+				i = len(l)
+			default:
+				i++
+			}
+		}
 	}
 }
 
@@ -177,9 +229,7 @@ func (c *checker) js(s string, first int) {
 				end = n - i
 			}
 			text := s[i : i+end]
-			if !tsDirective.MatchString(text) {
-				c.report(first+lineAt(s, i), text)
-			}
+			c.report(first+lineAt(s, i), text)
 			i += end
 		case ch == '/' && i+1 < n && s[i+1] == '*':
 			end := strings.Index(s[i+2:], "*/")
@@ -379,11 +429,7 @@ func (c *checker) shell(s string, first int) {
 			if end < 0 {
 				end = n - i
 			}
-			line := first + lineAt(s, i)
-			lineStart := strings.LastIndexByte(s[:i], '\n') + 1
-			if !hashAllowed(line, s[lineStart:i], s[i:i+end]) {
-				c.report(line, s[i:i+end])
-			}
+			c.report(first+lineAt(s, i), s[i:i+end])
 			i += end
 		case ch == '<' && strings.HasPrefix(s[i:], "<<") && !strings.HasPrefix(s[i:], "<<<"):
 			if m := heredocStart.FindStringSubmatch(s[i:]); m != nil {
@@ -471,9 +517,7 @@ func (c *checker) yamlLine(line int, l string, quote *byte) {
 		}
 		switch {
 		case ch == '#' && (i == 0 || l[i-1] == ' ' || l[i-1] == '\t'):
-			if !hashAllowed(line, l[:i], l[i:]) {
-				c.report(line, l[i:])
-			}
+			c.report(line, l[i:])
 			return
 		case (ch == '"' || ch == '\'') && scalarStart:
 			*quote = ch
@@ -492,18 +536,12 @@ func (c *checker) yamlLine(line int, l string, quote *byte) {
 
 func (c *checker) dockerfile(s string) {
 	lines := strings.Split(s, "\n")
-	directives := true
 	for k := 0; k < len(lines); k++ {
 		t := strings.TrimSpace(lines[k])
 		if strings.HasPrefix(t, "#") {
-			if directives && dockerDirective.MatchString(t) {
-				continue
-			}
-			directives = false
 			c.report(k+1, t)
 			continue
 		}
-		directives = false
 		if !strings.HasPrefix(strings.ToUpper(t), "RUN ") {
 			continue
 		}
@@ -555,11 +593,7 @@ func (c *checker) makefile(s string) {
 				continue
 			}
 			if logical[i] == '#' {
-				line := start + 1 + lineAt(logical, i)
-				ls := strings.LastIndexByte(logical[:i], '\n') + 1
-				if !hashAllowed(line, logical[ls:i], logical[i:]) {
-					c.report(line, logical[i:])
-				}
+				c.report(start+1+lineAt(logical, i), logical[i:])
 				logical = logical[:i]
 				break
 			}
@@ -603,11 +637,7 @@ func (c *checker) toml(s string) {
 			if end < 0 {
 				end = len(s) - i
 			}
-			line := 1 + lineAt(s, i)
-			ls := strings.LastIndexByte(s[:i], '\n') + 1
-			if !hashAllowed(line, s[ls:i], s[i:i+end]) {
-				c.report(line, s[i:i+end])
-			}
+			c.report(1+lineAt(s, i), s[i:i+end])
 			i += end
 		default:
 			i++
@@ -617,7 +647,6 @@ func (c *checker) toml(s string) {
 
 func main() {
 	root := flag.String("root", ".", "the repository's root; file names on stdin are relative to it")
-	summary := flag.Bool("summary", false, "print only the number of comments per file type")
 	flag.Parse()
 
 	names, err := io.ReadAll(bufio.NewReader(os.Stdin))
@@ -626,15 +655,9 @@ func main() {
 		os.Exit(2)
 	}
 	var all []finding
-	counts := map[string]int{}
-	files := map[string]int{}
 	checked := 0
 	for name := range bytes.SplitSeq(names, []byte{0}) {
 		if len(name) == 0 {
-			continue
-		}
-		kind := kindOf(string(name))
-		if kind == "" {
 			continue
 		}
 		src, err := os.ReadFile(filepath.Join(*root, string(name)))
@@ -644,34 +667,20 @@ func main() {
 		}
 		checked++
 		c := &checker{file: string(name)}
-		c.check(kind, src)
-		if len(c.findings) > 0 {
-			counts[kind] += len(c.findings)
-			files[kind]++
-		}
+		c.check(kindOf(string(name)), src)
 		all = append(all, c.findings...)
 	}
 	if checked == 0 {
 		fmt.Fprintln(os.Stderr, "no-comments: no files to check")
 		os.Exit(2)
 	}
-	if !*summary {
-		for _, f := range all {
-			fmt.Printf("%s:%d: %s\n", f.file, f.line, f.text)
-		}
+	for _, f := range all {
+		fmt.Printf("%s:%d: %s\n", f.file, f.line, f.text)
 	}
 	if len(all) == 0 {
 		fmt.Printf("No comments in the %d files checked.\n", checked)
 		return
 	}
-	kinds := make([]string, 0, len(counts))
-	for k := range counts {
-		kinds = append(kinds, k)
-	}
-	sort.Strings(kinds)
-	for _, k := range kinds {
-		fmt.Printf("%-10s %5d comments in %d files\n", k, counts[k], files[k])
-	}
-	fmt.Printf("%d comments in %d files checked: the repository has no comments (CLAUDE.md), only version comments after pinned references and tool directives.\n", len(all), checked)
+	fmt.Printf("Problems: %d, in the %d files checked: the repository has no comments and no suppressions (CLAUDE.md).\n", len(all), checked)
 	os.Exit(1)
 }

@@ -51,6 +51,12 @@ make markdown links shell workflows secrets   # need Docker
 
 `make plugin-check` needs `npm ci --prefix tools/plugincheck` once, and `make spelling` needs typos 1.52.0, which you install yourself. [Checking a change](../CLAUDE.md#checking-a-change) in CLAUDE.md says what each target checks. CI runs them on every pull request; [CI](../.claude/rules/ci.md) describes each job.
 
+Turn on the Git hook once in each clone. It runs `make no-comments` before every commit, and stops the commit when the check fails:
+
+```sh
+git config core.hooksPath scripts/hooks
+```
+
 ## Proctor's specifications
 
 `proctor/` holds [Proctor](https://github.com/bezmoradi/proctor)'s specifications of the engine's HTTP API. A change that touches anything but Markdown isn't done until they pass:

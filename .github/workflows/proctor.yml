@@ -32,7 +32,7 @@ jobs:
       approved_head: ${{ steps.approval.outputs.approved_head }}
       changes: ${{ steps.approval.outputs.changes }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 2
           persist-credentials: false
@@ -79,7 +79,7 @@ jobs:
       local: ${{ steps.images.outputs.local }}
       gitserver: ${{ steps.images.outputs.gitserver }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Install Compose
@@ -119,7 +119,7 @@ jobs:
             echo "software-factory-proctor:$t is $id"
             echo "$t=$id" >> "$GITHUB_OUTPUT"
           done
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: proctor-subject
           path: ${{ runner.temp }}/images.tar
@@ -166,7 +166,7 @@ jobs:
           done
           echo "Docker Compose $compose, $mem MiB of memory, $(nproc) CPUs"
           test "$ok" = 1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 2
           persist-credentials: false
@@ -303,7 +303,7 @@ jobs:
           [ "$mem" -ge $((7 * 1024 * 1024 * 1024)) ] || { echo "::error::The VM has $((mem / 1048576)) MiB of memory; GATE-014 runs two 2 GiB session containers beside the stack, which needs at least 7 GiB."; ok=0; }
           echo "Docker Engine $engine in the VM ($(docker info --format '{{.Name}}, {{.NCPU}} CPUs, {{.KernelVersion}}'), $((mem / 1048576)) MiB of memory), its socket at $DOCKER_HOST, the runner's 127.0.0.1 ports ${ports[*]} of $INSTANCES instances redirected to the VM's"
           test "$ok" = 1
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: proctor-subject
           path: ${{ runner.temp }}/subject
@@ -392,7 +392,7 @@ jobs:
           sh "$RUNNER_TEMP/runner-docker-guard.sh"
       - name: Upload the report
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: proctor-report-${{ github.run_attempt }}
           path: ${{ runner.temp }}/report-${{ github.run_attempt }}.json
@@ -417,7 +417,7 @@ jobs:
     steps:
       - name: Download this attempt's report
         continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: proctor-report-${{ github.run_attempt }}
           path: ${{ runner.temp }}/report
