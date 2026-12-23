@@ -130,6 +130,10 @@ func afterShebang(s string) (body string, first int) {
 	return body, 2
 }
 
+func (c *checker) unread(line int, what string) {
+	c.report(line, "can't read: "+what)
+}
+
 func (c *checker) hashLines(s string, trailing bool) {
 	for k, l := range strings.Split(s, "\n") {
 		for i := range len(l) {
@@ -146,7 +150,7 @@ func (c *checker) goMod(s string) {
 		for i := 0; i < len(l); {
 			switch {
 			case l[i] == '"' || l[i] == '`':
-				i = skipQuoted(l, i, l[i])
+				i, _ = skipQuoted(l, i, l[i])
 			case strings.HasPrefix(l[i:], "//"):
 				if strings.TrimSpace(l[i:]) != "// indirect" {
 					c.report(k+1, l[i:])
@@ -163,7 +167,7 @@ func (c *checker) goFile(src []byte) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, c.file, src, parser.ParseComments)
 	if err != nil {
-		c.report(1, "can't parse: "+err.Error())
+		c.unread(1, err.Error())
 		return
 	}
 	for _, group := range f.Comments {
@@ -239,13 +243,21 @@ func (c *checker) js(s string, first int) {
 			c.report(first+lineAt(s, i), s[i:min(n, i+2+end+2)])
 			i += 2 + end + 2
 		case ch == '\'' || ch == '"':
-			i = skipQuoted(s, i, ch)
+			end, closed := skipQuoted(s, i, ch)
+			if !closed {
+				c.unread(first+lineAt(s, i), "a string that doesn't end")
+			}
+			i = end
 			prevSignificant, prevWord = '"', ""
 		case ch == '`':
 			inTemplate = true
 			i++
 		case ch == '/' && regexAllowed():
-			i = skipRegex(s, i)
+			end, closed := skipRegex(s, i)
+			if !closed || end < n && (s[end] == '/' || s[end] == '*') {
+				c.unread(first+lineAt(s, i), "a regular expression that doesn't end, or a comment or division right after one")
+			}
+			i = end
 			prevSignificant, prevWord = ')', ""
 		case ch == '{':
 			stack = append(stack, frame{})
@@ -278,13 +290,16 @@ func (c *checker) js(s string, first int) {
 			i++
 		}
 	}
+	if inTemplate {
+		c.unread(first+lineAt(s, n), "a template literal that doesn't end")
+	}
 }
 
 func isIdent(b byte) bool {
 	return b == '_' || b == '$' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= 0x80
 }
 
-func skipQuoted(s string, i int, q byte) int {
+func skipQuoted(s string, i int, q byte) (end int, closed bool) {
 	i++
 	for i < len(s) {
 		switch s[i] {
@@ -292,18 +307,16 @@ func skipQuoted(s string, i int, q byte) int {
 			i += 2
 			continue
 		case q:
-			return i + 1
+			return i + 1, true
 		case '\n':
-			if q != '`' {
-				return i
-			}
+			return i, false
 		}
 		i++
 	}
-	return i
+	return len(s), false
 }
 
-func skipRegex(s string, i int) int {
+func skipRegex(s string, i int) (end int, closed bool) {
 	i++
 	inClass := false
 	for i < len(s) {
@@ -321,21 +334,25 @@ func skipRegex(s string, i int) int {
 				for i < len(s) && isIdent(s[i]) {
 					i++
 				}
-				return i
+				return i, true
 			}
 		case '\n':
-			return i
+			return i, false
 		}
 		i++
 	}
-	return i
+	return len(s), false
 }
 
 func (c *checker) css(s string, first int) {
 	for i := 0; i < len(s); {
 		switch {
 		case s[i] == '"' || s[i] == '\'':
-			i = skipQuoted(s, i, s[i])
+			end, closed := skipQuoted(s, i, s[i])
+			if !closed {
+				c.unread(first+lineAt(s, i), "a string that doesn't end")
+			}
+			i = end
 		case s[i] == '/' && i+1 < len(s) && s[i+1] == '*':
 			end := strings.Index(s[i+2:], "*/")
 			if end < 0 {
@@ -376,95 +393,235 @@ func (c *checker) html(s string) {
 	}
 }
 
-var heredocStart = regexp.MustCompile(`^<<(-?)[ \t]*(['"]?)([A-Za-z_][A-Za-z0-9_]*)(['"]?)`)
+type heredoc struct {
+	word      string
+	stripTabs bool
+	line      int
+}
+
+type shellScanner struct {
+	*checker
+	s        string
+	first    int
+	heredocs []heredoc
+}
 
 func (c *checker) shell(s string, first int) {
-	n := len(s)
-	var heredocs []struct {
-		word  string
-		strip bool
-	}
-	atWordStart := true
-	for i := 0; i < n; {
-		ch := s[i]
-		switch {
-		case ch == '\n':
-			i++
-			atWordStart = true
-			for len(heredocs) > 0 {
-				h := heredocs[0]
-				heredocs = heredocs[1:]
-				for i < n {
-					end := strings.IndexByte(s[i:], '\n')
-					lineEnd := n
-					if end >= 0 {
-						lineEnd = i + end
-					}
-					l := s[i:lineEnd]
-					if h.strip {
-						l = strings.TrimLeft(l, "\t")
-					}
-					i = min(n, lineEnd+1)
-					if l == h.word {
-						break
-					}
-				}
-			}
-		case ch == '\\':
-			i += 2
-			atWordStart = false
-		case ch == '\'':
-			j := strings.IndexByte(s[i+1:], '\'')
-			if j < 0 {
-				i = n
-			} else {
-				i += j + 2
-			}
-			atWordStart = false
-		case ch == '"' || ch == '`':
-			i = skipShellDouble(s, i, ch)
-			atWordStart = false
-		case ch == '#' && atWordStart:
-			end := strings.IndexByte(s[i:], '\n')
-			if end < 0 {
-				end = n - i
-			}
-			c.report(first+lineAt(s, i), s[i:i+end])
-			i += end
-		case ch == '<' && strings.HasPrefix(s[i:], "<<") && !strings.HasPrefix(s[i:], "<<<"):
-			if m := heredocStart.FindStringSubmatch(s[i:]); m != nil {
-				heredocs = append(heredocs, struct {
-					word  string
-					strip bool
-				}{m[3], m[1] == "-"})
-				i += len(m[0])
-			} else {
-				i += 2
-			}
-			atWordStart = false
-		case ch == ' ' || ch == '\t' || ch == ';' || ch == '&' || ch == '|' || ch == '(' || ch == ')':
-			i++
-			atWordStart = true
-		default:
-			i++
-			atWordStart = false
-		}
+	sh := &shellScanner{checker: c, s: s, first: first}
+	sh.commands(0, 0)
+	for _, h := range sh.heredocs {
+		sh.unread(h.line, "a here-document that doesn't end")
 	}
 }
 
-func skipShellDouble(s string, i int, q byte) int {
+func (sh *shellScanner) lineOf(i int) int { return sh.first + lineAt(sh.s, i) }
+
+var heredocStart = regexp.MustCompile(`^<<(-?)[ \t]*['"\\]?([A-Za-z_][A-Za-z0-9_]*)['"]?`)
+
+func (sh *shellScanner) commands(i int, closer byte) int {
+	s, n, opened := sh.s, len(sh.s), i
+	wordStart := true
+	parens, cases := 0, 0
+	for i < n {
+		ch := s[i]
+		if ch == closer && closer != 0 && parens == 0 && cases == 0 {
+			return i + 1
+		}
+		if next, ok := sh.expansion(i, false); ok {
+			i, wordStart = next, false
+			continue
+		}
+		switch {
+		case ch == '\n':
+			i = sh.heredocBodies(i + 1)
+			wordStart = true
+		case strings.HasPrefix(s[i:], "\\\n"):
+			i += 2
+		case ch == '\\':
+			i += 2
+			wordStart = false
+		case ch == '\'':
+			i = sh.singleQuoted(i)
+			wordStart = false
+		case ch == '"':
+			i = sh.doubleQuoted(i)
+			wordStart = false
+		case ch == '#' && wordStart:
+			stops := "\n"
+			if closer == '`' {
+				stops = "\n`"
+			}
+			end := strings.IndexAny(s[i:], stops)
+			if end < 0 {
+				end = n - i
+			}
+			sh.report(sh.lineOf(i), s[i:i+end])
+			i += end
+		case strings.HasPrefix(s[i:], "<<<"):
+			i += 3
+			wordStart = true
+		case strings.HasPrefix(s[i:], "<<"):
+			m := heredocStart.FindStringSubmatch(s[i:])
+			if m == nil {
+				sh.unread(sh.lineOf(i), "a here-document's delimiter")
+				i += 2
+				continue
+			}
+			sh.heredocs = append(sh.heredocs, heredoc{word: m[2], stripTabs: m[1] == "-", line: sh.lineOf(i)})
+			i += len(m[0])
+			wordStart = false
+		case strings.IndexByte(" \t;&|<>", ch) >= 0:
+			i++
+			wordStart = true
+		case ch == '(':
+			parens++
+			i++
+			wordStart = true
+		case ch == ')':
+			parens = max(0, parens-1)
+			i++
+			wordStart = true
+		case wordStart && isIdent(ch):
+			end := i
+			for end < n && strings.IndexByte(" \t\n;&|<>()", s[end]) < 0 && isIdent(s[end]) {
+				end++
+			}
+			if closer == ')' && (end == n || strings.IndexByte(" \t\n;&|<>()", s[end]) >= 0) {
+				switch s[i:end] {
+				case "case":
+					cases++
+				case "esac":
+					cases = max(0, cases-1)
+				}
+			}
+			i = end
+			wordStart = false
+		default:
+			i++
+			wordStart = false
+		}
+	}
+	if closer != 0 {
+		sh.unread(sh.lineOf(opened), "a command substitution that doesn't end")
+	}
+	return n
+}
+
+func (sh *shellScanner) heredocBodies(i int) int {
+	for len(sh.heredocs) > 0 {
+		h := sh.heredocs[0]
+		ended := false
+		for i < len(sh.s) && !ended {
+			l, _, _ := strings.Cut(sh.s[i:], "\n")
+			i = min(len(sh.s), i+len(l)+1)
+			if h.stripTabs {
+				l = strings.TrimLeft(l, "\t")
+			}
+			ended = l == h.word
+		}
+		if !ended {
+			return i
+		}
+		sh.heredocs = sh.heredocs[1:]
+	}
+	return i
+}
+
+func (sh *shellScanner) expansion(i int, quoted bool) (next int, ok bool) {
+	rest := sh.s[i:]
+	switch {
+	case strings.HasPrefix(rest, "$(("):
+		return sh.arithmetic(i + len("$((")), true
+	case strings.HasPrefix(rest, "$("):
+		return sh.commands(i+len("$("), ')'), true
+	case strings.HasPrefix(rest, "${"):
+		return sh.parameter(i+len("${"), quoted), true
+	case strings.HasPrefix(rest, "`"):
+		return sh.commands(i+1, '`'), true
+	}
+	return i, false
+}
+
+func (sh *shellScanner) singleQuoted(i int) int {
+	end := strings.IndexByte(sh.s[i+1:], '\'')
+	if end < 0 {
+		sh.unread(sh.lineOf(i), "a string that doesn't end")
+		return len(sh.s)
+	}
+	return i + 1 + end + 1
+}
+
+func (sh *shellScanner) doubleQuoted(i int) int {
+	opened := i
 	i++
-	for i < len(s) {
-		switch s[i] {
+	for i < len(sh.s) {
+		if next, ok := sh.expansion(i, true); ok {
+			i = next
+			continue
+		}
+		switch sh.s[i] {
 		case '\\':
 			i += 2
+		case '"':
+			return i + 1
+		default:
+			i++
+		}
+	}
+	sh.unread(sh.lineOf(opened), "a string that doesn't end")
+	return len(sh.s)
+}
+
+func (sh *shellScanner) parameter(i int, quoted bool) int {
+	opened := i
+	for i < len(sh.s) && isIdent(sh.s[i]) {
+		i++
+	}
+	trimsPattern := i > opened && i < len(sh.s) && (sh.s[i] == '#' || sh.s[i] == '%')
+	for i < len(sh.s) {
+		if next, ok := sh.expansion(i, quoted); ok {
+			i = next
 			continue
-		case q:
+		}
+		switch {
+		case sh.s[i] == '\\':
+			i += 2
+		case sh.s[i] == '\'' && (!quoted || trimsPattern):
+			i = sh.singleQuoted(i)
+		case sh.s[i] == '"':
+			i = sh.doubleQuoted(i)
+		case sh.s[i] == '}':
+			return i + 1
+		default:
+			i++
+		}
+	}
+	sh.unread(sh.lineOf(opened), "a parameter expansion that doesn't end")
+	return len(sh.s)
+}
+
+func (sh *shellScanner) arithmetic(i int) int {
+	opened, parens := i, 0
+	for i < len(sh.s) {
+		if next, ok := sh.expansion(i, false); ok {
+			i = next
+			continue
+		}
+		switch {
+		case sh.s[i] == '(':
+			parens++
+		case sh.s[i] == ')' && parens > 0:
+			parens--
+		case strings.HasPrefix(sh.s[i:], "))"):
+			return i + len("))")
+		case sh.s[i] == ')':
+			sh.unread(sh.lineOf(opened), "an arithmetic expansion; put a space between $( and a subshell's parenthesis")
 			return i + 1
 		}
 		i++
 	}
-	return i
+	sh.unread(sh.lineOf(opened), "an arithmetic expansion that doesn't end")
+	return len(sh.s)
 }
 
 var blockKey = regexp.MustCompile(`^([ \t]*)(?:-[ \t]+)*([A-Za-z0-9_.-]+|"[^"]*"|'[^']*'):[ \t]*[|>][-+0-9]*[ \t]*(#.*)?$`)
@@ -489,7 +646,7 @@ func (c *checker) yaml(s string) {
 					end++
 				}
 				if key == "run" && end > start {
-					c.shell(strings.Join(lines[start:end], "\n"), start+1)
+					c.shell(dedent(lines[start:end]), start+1)
 				}
 				k = end - 1
 				continue
@@ -497,6 +654,21 @@ func (c *checker) yaml(s string) {
 		}
 		c.yamlLine(k+1, l, &quote)
 	}
+	if quote != 0 {
+		c.unread(len(lines), "a quoted value that doesn't end")
+	}
+}
+
+func dedent(lines []string) string {
+	indent := -1
+	out := make([]string, len(lines))
+	for k, l := range lines {
+		if indent < 0 && strings.TrimSpace(l) != "" {
+			indent = indentOf(l)
+		}
+		out[k] = l[min(max(indent, 0), indentOf(l)):]
+	}
+	return strings.Join(out, "\n")
 }
 
 func (c *checker) yamlLine(line int, l string, quote *byte) {
@@ -611,37 +783,27 @@ func (c *checker) makefile(s string) {
 
 func (c *checker) toml(s string) {
 	for i := 0; i < len(s); {
+		line := 1 + lineAt(s, i)
+		end, closed := i+1, true
 		switch {
-		case strings.HasPrefix(s[i:], `"""`):
-			j := strings.Index(s[i+3:], `"""`)
-			if j < 0 {
-				return
-			}
-			i += 3 + j + 3
-		case strings.HasPrefix(s[i:], `'''`):
-			j := strings.Index(s[i+3:], `'''`)
-			if j < 0 {
-				return
-			}
-			i += 3 + j + 3
+		case strings.HasPrefix(s[i:], `"""`) || strings.HasPrefix(s[i:], `'''`):
+			length := strings.Index(s[i+3:], s[i:i+3])
+			end, closed = i+3+length+3, length >= 0
 		case s[i] == '"':
-			i = skipQuoted(s, i, '"')
+			end, closed = skipQuoted(s, i, '"')
 		case s[i] == '\'':
-			j := strings.IndexAny(s[i+1:], "'\n")
-			if j < 0 {
-				return
-			}
-			i += j + 2
+			length := strings.IndexAny(s[i+1:], "'\n")
+			end, closed = i+1+length+1, length >= 0 && s[i+1+length] == '\''
 		case s[i] == '#':
-			end := strings.IndexByte(s[i:], '\n')
-			if end < 0 {
-				end = len(s) - i
-			}
-			c.report(1+lineAt(s, i), s[i:i+end])
-			i += end
-		default:
-			i++
+			text, _, _ := strings.Cut(s[i:], "\n")
+			c.report(line, text)
+			end = i + len(text)
 		}
+		if !closed {
+			c.unread(line, "a string that doesn't end")
+			return
+		}
+		i = end
 	}
 }
 
