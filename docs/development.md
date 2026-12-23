@@ -4,7 +4,7 @@ This page is for working on the engine. [CLAUDE.md](../CLAUDE.md) holds the rule
 
 ## Build from source
 
-With Go 1.27.4 or later (the version `go.mod` names), Docker and `make`, in a clone of this repository:
+With Go 1.27.5 or later (the version `go.mod` names), Docker and `make`, in a clone of this repository:
 
 ```sh
 go build ./...
