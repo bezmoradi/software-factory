@@ -629,7 +629,7 @@ func main() {
 	counts := map[string]int{}
 	files := map[string]int{}
 	checked := 0
-	for _, name := range bytes.Split(names, []byte{0}) {
+	for name := range bytes.SplitSeq(names, []byte{0}) {
 		if len(name) == 0 {
 			continue
 		}

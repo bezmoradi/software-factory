@@ -556,6 +556,17 @@ logs engine 'msg=review event=finished' | tail -n 6; gate lp; gate bh
 
 Expect `lp`'s roles `state=unknown why=no-verdict`, each listed as `a verdict line from knackpack:adversarial-reviewer: it finished, but its reply's last line wasn't knackpack-verdict/1: pass or knackpack-verdict/1: block, so it counts as no verdict` (and the slop reviewer); `bh`'s `state=unknown why=uncounted`, each role's reason `it passed, but the engine couldn't count its findings: its knackpack-findings/1 line says critical=0 high=0 medium=0 low=0 blocking=0, but its findings table has critical=0 high=1 medium=0 low=0 blocking=1, so it counts as no verdict`; and `sp`'s `state=unknown why=severe-pass`. A plain commit still passes, since the fake's every pass ends with `## Findings table`, `No findings.`, the findings line and the verdict line. With the pack `beta` of the Packs check in use, `BOLD-HIGH` and `SEVERE-PASS` give both pack roles `why=severe-pass`, `NO-VERDICT` still `why=no-verdict`, and `LATE-PASS` `why=no-verdict` too, since a pack's or your own agent's `Verdict: pass` counts only as the reply's last line, not among its last three. `make proctor`'s REV-001, REV-002 and PCK-004 specify the first two and the pack's bolded row.
 
+**An approved lesson counts the commits its finding blocks afterwards** (`blockedBefore` and `blockedSince` of `/api/lessons`; [The lessons loop](../../docs/research/lessons-loop.md)). `BLOCK-FINDING` blocks every commit that carries it with the same finding.
+
+```bash
+start ls; for i in 1 2 3; do commit ls BLOCK-FINDING "$i"; reviewed ls; done
+sf /api/lessons '{"op":"suggest","name":"demo","costOk":true}'; sleep 15; sf /api/lessons '{"op":"read","name":"demo"}'
+sf /api/lessons "{\"op\":\"approve\",\"name\":\"demo\",\"id\":\"<a line's id>\",\"sid\":\"$(sid ls)\"}"
+start lt; commit lt BLOCK-FINDING 4; reviewed lt; sf /api/lessons '{"op":"read","name":"demo"}'
+```
+
+Expect the approve to answer the line with `state` `approved`, `blockedBefore` 3 and `blockedSince` 0, and the last read `blockedBefore` 3 and `blockedSince` 1. A second review of the same commit adds nothing, and both numbers survive an engine restart.
+
 **A reviewer that tried to read outside its review folder loses only a pass** (the owner's decision REQ-76). `READ-OUTSIDE` makes the fake reviewer report a denied `Read` of `/home/reviewer/.claude/.credentials.json`.
 
 ```bash
