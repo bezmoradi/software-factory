@@ -1302,3 +1302,34 @@ scenarios:
           none:
             "$.body.prompts": { text: "say: ${run.id}" }
         waive: { EXE-07: "op list changes nothing; /api/saved-prompts isn't declared a read, since op save and op remove on the same path change the prompts" }
+
+  - id: FLD-008
+    name: "Text a person adds to the decision log is refused, when it holds an invisible character, with a message that says so, not with the length limit it meets"
+    steps:
+      - id: refused
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/decision-log"
+          headers: { Origin: "${page.origin}" }
+          body: { op: add, repo: demo, text: "proctor\u200B ${run.id}" }
+        expect:
+          equal:
+            "$.status": 400
+            "$.body": { error: text, field: text, message: "Has an invisible character. Type the text again without it." }
+        waive: { EXE-07: "only /api/decision-log answers a project's decision log and its op decides read or write, so it isn't declared a read; the list step reads the log back" }
+      - id: list
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/decision-log"
+          headers: { Origin: "${page.origin}" }
+          body: { op: read, repo: demo }
+        expect:
+          equal:
+            "$.status": 200
+          none:
+            "$.body.entries": { text: "proctor\u200B ${run.id}" }
+        waive: { EXE-07: "op read changes nothing; /api/decision-log isn't declared a read, since op add, set and remove on the same path change the log" }
