@@ -18,6 +18,15 @@ updates:
     groups:
       go-modules:
         patterns: ["*"]
+  - package-ecosystem: gomod
+    directory: /scripts/nocomments
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      go-modules:
+        patterns: ["*"]
   - package-ecosystem: npm
     directory: /tools/plugincheck
     schedule:
