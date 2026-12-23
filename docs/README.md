@@ -7,6 +7,8 @@ Guides say how to do a task. Using Software Factory itself is documented in soft
 - [The guide](https://github.com/bezmoradi/software-factory-client/blob/main/docs.md): everything about using Software Factory, from projects and sessions to reviews, pushes and maintenance, with every engine setting under [Configuration](https://github.com/bezmoradi/software-factory-client/blob/main/docs.md#configuration). The page shows it too, under **Docs**.
 - [Sign-in](signin.md): the page key, or a bearer token checked with an introspection endpoint: the settings, the answers and the cache.
 - [Telemetry](telemetry.md): send traces, metrics and logs to an OpenTelemetry collector: how to turn it on, what is sent and what never is.
+- [The reviewer gate](research/reviewer-gate.md): the labelled challenge set, what catches a weakening of the gate, and whether Proctor needs changes for AI evaluations.
+- [The lessons loop](research/lessons-loop.md): what was tried from the findings on lessons, CI failures and health ratios, and what wasn't built.
 - [Development](development.md): build from source, run with the development fakes, check a change, run Proctor's specifications, and release.
 
 The rules for changing the code, for people and coding agents alike, are in [CLAUDE.md](../CLAUDE.md) and the rule files it links in [`.claude/rules/`](../.claude/rules/).

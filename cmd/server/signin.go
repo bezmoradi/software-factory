@@ -150,8 +150,8 @@ func apiHost(v string) bool {
 			return false
 		}
 	} else {
-		if i := strings.LastIndex(v, ":"); i >= 0 {
-			host, port, hasPort = v[:i], v[i+1:], true
+		if before, after, found := strings.CutLast(v, ":"); found {
+			host, port, hasPort = before, after, true
 		}
 		if len(host) > 253 || !apiHostName.MatchString(host) {
 			return false

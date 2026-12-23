@@ -205,13 +205,12 @@ func npmLock(s string) map[string]string {
 	doc := decodeJSON(s)
 	if pkgs, ok := doc["packages"].(map[string]any); ok {
 		for key, v := range pkgs {
-			i := strings.LastIndex(key, "node_modules/")
-			if i < 0 {
+			_, name, found := strings.CutLast(key, "node_modules/")
+			if !found {
 				continue
 			}
 			entry, _ := v.(map[string]any)
 			version, _ := entry["version"].(string)
-			name := key[i+len("node_modules/"):]
 			if old, seen := out[name]; seen && old != version {
 				version = old + ", " + version
 			}

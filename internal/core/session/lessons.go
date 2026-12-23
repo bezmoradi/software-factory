@@ -65,6 +65,8 @@ type LessonLine struct {
 	State   string
 	Session string
 	At      time.Time
+	Before  int
+	Since   []string
 }
 
 type LessonProject struct {
@@ -323,6 +325,7 @@ func (l *Lessons) record(project string, k review.Key, items []FindingItem) {
 			f := &p.Findings[i]
 			f.Excerpt, f.Last = clip(it.Text, MaxLessonExcerpt), now
 			if !slices.Contains(f.Commits, k.Commit) {
+				blockedAgain(p.Lines, id, k.Commit)
 				f.Commits = append(f.Commits, k.Commit)
 				if len(f.Commits) > MaxLessonCommits {
 					f.Commits = f.Commits[len(f.Commits)-MaxLessonCommits:]
@@ -338,6 +341,27 @@ func (l *Lessons) record(project string, k review.Key, items []FindingItem) {
 		l.dropped += keptProjects(all, project)
 		return nil
 	})
+}
+
+func blockedAgain(lines []LessonLine, finding, commit string) {
+	for i := range lines {
+		x := &lines[i]
+		if x.State == LessonApproved && slices.Contains(x.From, finding) && !slices.Contains(x.Since, commit) && len(x.Since) < MaxLessonCommits {
+			x.Since = append(x.Since, commit)
+		}
+	}
+}
+
+func commitsBlockedBy(p LessonProject, from []string) int {
+	commits := map[string]bool{}
+	for _, f := range p.Findings {
+		if slices.Contains(from, f.ID) {
+			for _, c := range f.Commits {
+				commits[c] = true
+			}
+		}
+	}
+	return len(commits)
 }
 
 func keptProjects(all map[string]LessonProject, keep string) int {
@@ -456,7 +480,7 @@ func (l *Lessons) Lessons(project string) (LessonsView, error) {
 	for _, x := range p.Lines {
 		if x.State != LessonDeclined {
 			c := x
-			c.From = slices.Clone(x.From)
+			c.From, c.Since = slices.Clone(x.From), slices.Clone(x.Since)
 			v.Lines = append(v.Lines, c)
 		}
 	}
@@ -687,6 +711,7 @@ func (l *Lessons) Approve(project, id, sid string) error {
 			return conflict("not offered", "That line isn't waiting for your answer any more. Read the list again.")
 		}
 		p.Lines[i].State, p.Lines[i].Session, p.Lines[i].At = LessonApproved, sid, l.cfg.Now()
+		p.Lines[i].Before = commitsBlockedBy(p, p.Lines[i].From)
 		line = p.Lines[i]
 		all[project] = p
 		return nil

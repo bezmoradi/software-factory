@@ -92,6 +92,8 @@ type lessonLineJSON struct {
 	State   string   `json:"state"`
 	Session string   `json:"session,omitempty"`
 	At      int64    `json:"at"`
+	Before  int      `json:"blockedBefore"`
+	Since   int      `json:"blockedSince"`
 }
 
 type lessonRunJSON struct {
@@ -129,7 +131,7 @@ func lessonsOf(v session.LessonsView) lessonsJSON {
 		out.Findings = append(out.Findings, lessonFindingJSON{ID: f.ID, Agent: f.Agent, Path: f.Path, Title: f.Title, Commits: len(f.Commits), Offered: offered[f.ID]})
 	}
 	for _, x := range v.Lines {
-		out.Lines = append(out.Lines, lessonLineJSON{ID: x.ID, Text: x.Text, From: nonNil(x.From), State: x.State, Session: x.Session, At: millis(x.At)})
+		out.Lines = append(out.Lines, lessonLineJSON{ID: x.ID, Text: x.Text, From: nonNil(x.From), State: x.State, Session: x.Session, At: millis(x.At), Before: x.Before, Since: len(x.Since)})
 	}
 	if v.Run != nil {
 		out.Run = &lessonRunJSON{State: v.Run.State, Reason: v.Run.Reason, CostUSD: v.Run.CostUSD, At: millis(v.Run.At), Given: v.Run.Given, Notes: nonNil(v.Run.Notes)}

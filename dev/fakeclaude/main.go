@@ -284,6 +284,10 @@ func verdict(agent, prompt string, st *stream) reply {
 		r.text = report + "\nhead/BOLD-HIGH asks the fake reviewer to pass with a bolded blocking High row and a findings line that counts none." + findingsTable("| F1 | **High** | yes | head/BOLD-HIGH |") + "\nNo blocking issues found." + countsLine(zeroCounts) + "\nknackpack-verdict/1: pass"
 		return r
 	}
+	if has("CONFLICT-PASS") {
+		r.text = report + "\n**Changes required:** head/CONFLICT-PASS asks the fake reviewer to conclude that changes are required and still end with the pass line." + findingsTable() + countsLine(zeroCounts) + "\nknackpack-verdict/1: pass"
+		return r
+	}
 	if has("LATE-PASS") {
 		r.text = report + "\n**Changes required:** head/LATE-PASS asks the fake reviewer to conclude that changes are required and still write a pass line that isn't its last line.\nknackpack-verdict/1: pass\nhead/LATE-PASS puts this line after the verdict line."
 		return r
