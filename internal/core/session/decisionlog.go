@@ -147,7 +147,7 @@ func decisionLine(s string, max int, multiline bool) bool {
 		if r == '\n' && multiline {
 			continue
 		}
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == ' ' || r == ' ' {
+		if unicode.IsControl(r) || invisible(r) || r == ' ' || r == ' ' {
 			return false
 		}
 	}
@@ -589,6 +589,10 @@ func (l *DecisionLog) change(repo, result string, f func(list []DecisionEdit, cu
 
 func checkPersonText(name, text string) error {
 	switch {
+	case strings.ContainsFunc(name, invisible):
+		return onField("name", invalid("name", "Has an invisible character. Type the name again without it."))
+	case strings.ContainsFunc(text, invisible):
+		return onField("text", invalid("text", "Has an invisible character. Type the text again without it."))
 	case !ValidDecisionName(name):
 		return onField("name", invalid("name", "Needs one line of at most 120 characters."))
 	case !ValidDecisionText(text):
