@@ -177,7 +177,7 @@ func (c Credential) secretTexts() []string {
 }
 
 func lineValue(v string, limit int) bool {
-	return v != "" && len(v) <= limit && utf8.ValidString(v) && !hostReasonControl.MatchString(v)
+	return v != "" && utf8.ValidString(v) && utf8.RuneCountInString(v) <= limit && !hostReasonControl.MatchString(v)
 }
 
 func checkVariable(field, name string) error {

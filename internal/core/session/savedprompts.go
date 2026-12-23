@@ -75,12 +75,14 @@ func NewSavedPrompts(cfg SavedPromptsConfig) *SavedPrompts {
 
 func ValidPromptID(id string) bool { return promptID.MatchString(id) }
 
+func invisible(r rune) bool { return unicode.Is(unicode.Cf, r) }
+
 func ValidPromptName(name string) bool {
 	if name == "" || name != strings.TrimSpace(name) || !utf8.ValidString(name) || utf8.RuneCountInString(name) > MaxPromptName {
 		return false
 	}
 	for _, r := range name {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == ' ' || r == ' ' {
+		if unicode.IsControl(r) || invisible(r) || r == ' ' || r == ' ' {
 			return false
 		}
 	}
@@ -236,6 +238,8 @@ func (s *SavedPrompts) SavePrompt(repo, id, name, text string) ([]SavedPrompt, b
 	switch {
 	case id != "" && !ValidPromptID(id):
 		return nil, false, invalid("id", "That isn't the id of a saved prompt. Reload the list and try again.")
+	case strings.ContainsFunc(name, invisible):
+		return nil, false, onField("name", invalid("name", "Has an invisible character. Type the name again without it."))
 	case !ValidPromptName(name):
 		return nil, false, onField("name", invalid("name", "One line of 1 to 60 characters."))
 	case !ValidPromptText(text):
