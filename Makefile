@@ -118,7 +118,7 @@ workflows: review-workflow
 		--strict-collection --no-progress --color never $$offline .github
 
 shell:
-	@sh scripts/files.sh '*.sh' | xargs -0 docker run --rm --network none -v "$(CURDIR):/mnt:ro" -w /mnt $(SHELLCHECK_IMAGE) -s sh -S warning
+	@sh scripts/files.sh '*.sh' 'scripts/hooks/*' | xargs -0 docker run --rm --network none -v "$(CURDIR):/mnt:ro" -w /mnt $(SHELLCHECK_IMAGE) -s sh -S warning
 
 markdown:
 	@sh scripts/files.sh '*.md' | xargs -0 docker run --rm --network none -v "$(CURDIR):/workdir:ro" -w /workdir $(MARKDOWNLINT_IMAGE)
