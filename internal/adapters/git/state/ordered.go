@@ -263,10 +263,8 @@ func blobOf(items []storage.Item, prefix string) ([]byte, bool, error) {
 }
 
 func blobGroup(sort string) string {
-	if i := strings.LastIndexByte(sort, '#'); i >= 0 {
-		return sort[:i]
-	}
-	return sort
+	group, _, _ := strings.CutLast(sort, "#")
+	return group
 }
 
 type blobEntry struct {

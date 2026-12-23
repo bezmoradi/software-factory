@@ -35,6 +35,9 @@ specifications:
   - id: reviews
     path: specs/reviews.yaml
     group: gate
+  - id: challenge
+    path: specs/challenge.yaml
+    group: gate
   - id: packs
     path: specs/packs.yaml
     group: gate

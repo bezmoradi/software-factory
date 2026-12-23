@@ -51,6 +51,10 @@ The script checks Docker and Compose, downloads the release's Compose files into
 - [The guide](https://github.com/bezmoradi/software-factory-client/blob/main/docs.md): using Software Factory, from projects and sessions to reviews, pushes and maintenance. It is in software-factory-client, and the page shows it under **Docs**.
 - [Development](docs/development.md): build from source, check a change, run Proctor's specifications, and release.
 
+## Security
+
+Report a vulnerability privately, not in a public issue: [SECURITY.md](SECURITY.md) says how.
+
 ## Author
 
 This project is maintained by [Bez Moradi](https://github.com/bezmoradi).

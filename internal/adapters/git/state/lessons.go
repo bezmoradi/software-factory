@@ -52,6 +52,8 @@ type lessonLineJSON struct {
 	State   string    `json:"state"`
 	Session string    `json:"session,omitempty"`
 	At      time.Time `json:"at"`
+	Before  int       `json:"before,omitempty"`
+	Since   []string  `json:"since,omitempty"`
 }
 
 type lessonProjectJSON struct {
@@ -114,7 +116,12 @@ func lessonLineOf(x lessonLineJSON) (session.LessonLine, bool) {
 		(x.Session != "" && !sessionID.MatchString(x.Session)) {
 		return session.LessonLine{}, false
 	}
-	out := session.LessonLine{ID: x.ID, Text: x.Text, State: x.State, Session: x.Session, At: x.At}
+	out := session.LessonLine{ID: x.ID, Text: x.Text, State: x.State, Session: x.Session, At: x.At, Before: min(max(x.Before, 0), session.MaxLessonGiven*session.MaxLessonCommits)}
+	for _, c := range x.Since {
+		if commitID.MatchString(c) && !slices.Contains(out.Since, c) && len(out.Since) < session.MaxLessonCommits {
+			out.Since = append(out.Since, c)
+		}
+	}
 	for _, id := range x.From {
 		if lessonFingerprint.MatchString(id) && !slices.Contains(out.From, id) && len(out.From) < session.MaxLessonGiven {
 			out.From = append(out.From, id)
@@ -144,7 +151,7 @@ func lessonProjectJSONOf(p session.LessonProject) lessonProjectJSON {
 		v.Findings = append(v.Findings, lessonFindingJSON{ID: x.ID, Agent: x.Agent, Path: x.Path, Title: x.Title, Excerpt: x.Excerpt, Commits: x.Commits, Last: x.Last.UTC()})
 	}
 	for _, x := range p.Lines {
-		v.Lines = append(v.Lines, lessonLineJSON{ID: x.ID, Text: x.Text, From: x.From, State: x.State, Session: x.Session, At: x.At.UTC()})
+		v.Lines = append(v.Lines, lessonLineJSON{ID: x.ID, Text: x.Text, From: x.From, State: x.State, Session: x.Session, At: x.At.UTC(), Before: x.Before, Since: x.Since})
 	}
 	return v
 }
