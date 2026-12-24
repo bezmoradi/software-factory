@@ -10,6 +10,10 @@ concurrency:
   group: workflow-guard-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   workflow-guard:
     name: Workflow guard
@@ -27,9 +31,9 @@ jobs:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           OWNER: bezmoradi
-          GUARDED: '^(\.github/|scripts/|proctor/|Makefile$|\.golangci\.yml$|\.go-arch-lint\.yml$|\.gitleaks\.toml$|\.typos\.toml$|\.markdownlint-cli2\.jsonc$|compose\.yaml$|compose\.dev\.yaml$|\.gitattributes$|\.gitmodules$|\.lfsconfig$|CODEOWNERS$|docs/CODEOWNERS$)'
+          GUARDED: '^(\.github/|\.githooks/|scripts/|proctor/|Makefile$|\.golangci\.yml$|\.go-arch-lint\.yml$|\.gitleaks\.toml$|\.typos\.toml$|\.markdownlint-cli2\.jsonc$|compose\.yaml$|compose\.dev\.yaml$|\.gitmodules$|\.lfsconfig$|CODEOWNERS$|docs/CODEOWNERS$|(.*/)?(\.gitattributes|\.gitleaksignore|\.lycheeignore|\.npmrc|npm-shrinkwrap\.json|tsconfig\.json)$)'
         run: |
-          set -euo pipefail
+          set -u
           gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" > "$RUNNER_TEMP/files.json"
           listed=$(jq -s 'add | length' "$RUNNER_TEMP/files.json")
           total=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq '.changed_files')
@@ -40,7 +44,7 @@ jobs:
           (GitHub listed only $listed of the $total changed files, so the rest are unknown)"
           fi
           if [ -z "$changed" ]; then
-            echo "This pull request changes none of the files that define the checks."
+            echo "This pull request changes none of the files that define its checks."
             exit 0
           fi
           labeled=$(gh api "repos/$GITHUB_REPOSITORY/issues/$NUMBER/labels" --jq 'any(.[]; .name == "review-override")')
@@ -53,10 +57,10 @@ jobs:
             pushed=$forced
           fi
           if [ "$labeled" = true ] && [ -n "$pushed" ] && [[ "$added" > "$pushed" ]]; then
-            echo "The owner ($OWNER) added the review-override label after this commit was pushed, so these changes are allowed:"
+            echo "The owner ($OWNER) added the review-override label after the latest push, so these changes are allowed:"
             echo "$changed"
             exit 0
           fi
-          echo "::error title=Workflow change::This pull request changes files that define its own checks. The owner reads them and adds the review-override label after the latest push. Changed:"
+          echo "::error title=Workflow change::This pull request changes files that define its own checks. The owner reads them and adds the review-override label after the latest push. Only the owner adds it. Changed:"
           echo "$changed"
           exit 1
