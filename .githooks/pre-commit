@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+staged=$(mktemp -d "${TMPDIR:-/tmp}/pre-commit.XXXXXX")
+trap 'rm -rf "$staged"' EXIT
+trap 'exit 1' HUP INT TERM
+mkdir "$staged/tree"
+git checkout-index --all --prefix="$staged/tree/"
+git ls-files -z --cached >"$staged/files"
+cd "$staged/tree/scripts/nocomments"
+go run . -root ../.. <"$staged/files"

@@ -7,7 +7,7 @@ allow:
 
 excludeFiles:
   - "^.*/dev/(fakeacp|fakeclaude|gitserver|watch)/.*\\.go$"
-  - "^.*/scripts/nocomments/main\\.go$"
+  - "^.*/scripts/(checkrequired|nocomments)/main\\.go$"
 
 components:
   shared:     { in: internal/core/shared }

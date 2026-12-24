@@ -11,10 +11,93 @@ on:
 permissions: {}
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
+  static:
+    name: Static checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: false
+      - &restore-cache
+        name: Restore this job's Go cache from main
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/go/pkg/mod
+          key: go-${{ github.job }}-${{ hashFiles('**/go.mod') }}-${{ github.sha }}
+          restore-keys: go-${{ github.job }}-${{ hashFiles('**/go.mod') }}-
+      - &keep-cache
+        name: Restore this job's Go cache, and save it when the job ends
+        if: github.event_name != 'pull_request'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/go/pkg/mod
+          key: go-${{ github.job }}-${{ hashFiles('**/go.mod') }}-${{ github.sha }}
+          restore-keys: go-${{ github.job }}-${{ hashFiles('**/go.mod') }}-
+      - name: No test files or testdata
+        run: sh scripts/lint.sh tests
+      - name: Files
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh files
+      - name: Spelling
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh spelling
+      - name: actionlint
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh actionlint
+      - name: zizmor
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/lint.sh zizmor
+      - name: Shell
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh shell
+      - name: Markdown
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh markdown
+      - name: Links
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh links
+      - name: Secrets in the whole history
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh secrets
+      - name: No comments
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh comments
+      - name: Required checks
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh required
+      - name: Instructions
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh instructions
+      - name: Claude review workflow
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh review-workflow
+
   go:
     name: Go
     runs-on: ubuntu-24.04
@@ -29,18 +112,83 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-      - name: Build
-        run: go build ./...
-      - name: Vet
-        run: go vet ./...
-      - name: Lint
-        run: make lint
-      - name: Architecture check
-        run: make arch-check
-      - name: go fix check
-        run: make fix-check
-      - name: govulncheck
-        run: make vuln
+          cache: false
+      - *restore-cache
+      - *keep-cache
+      - name: Build, vet, go mod tidy, go fix and gofmt
+        run: sh scripts/check-go.sh modules
+      - name: golangci-lint
+        if: ${{ !cancelled() }}
+        run: sh scripts/lint.sh go
+
+  node:
+    name: Node
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Read the Node.js version the image uses
+        id: node
+        run: sh scripts/check-node.sh version >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+      - name: The plugin's types
+        run: sh scripts/check-node.sh types
+      - name: Claude Code's plugin validator
+        if: ${{ !cancelled() }}
+        run: sh scripts/check-node.sh plugin
+
+  architecture:
+    name: Architecture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: false
+      - *restore-cache
+      - *keep-cache
+      - name: Check the layer rules
+        run: sh scripts/check-arch.sh
+
+  build:
+    name: Build (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Load the pinned versions
+        run: cat scripts/versions.env >> "$GITHUB_ENV"
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
+        with:
+          image: ${{ env.QEMU_IMAGE }}
+          platforms: arm64
+          cache-image: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+        with:
+          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
+          cache-binary: false
+      - name: Build the images, without pushing them
+        run: sh scripts/check-build.sh images
+      - name: Start the stack and wait until every container is healthy
+        if: ${{ !cancelled() }}
+        run: sh scripts/check-build.sh stack
 
   cross-build:
     name: Cross-builds
@@ -56,29 +204,14 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
+          cache: false
+      - *restore-cache
+      - *keep-cache
       - name: Build and vet for each platform
-        run: make cross-build
+        run: sh scripts/check-go.sh cross
 
-  typescript:
-    name: TypeScript
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: 26.15.0
-      - name: Install the plugin check's TypeScript
-        run: npm ci --prefix tools/plugincheck --ignore-scripts
-      - name: Plugin type check
-        run: make plugin-check
-
-  plugin:
-    name: Plugin
+  release-archives:
+    name: Release archives
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -87,81 +220,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Install Claude Code
-        env:
-          VERSION: 2.1.322
-          SHA256: bfb3703ad5380242328459bc62ada4bde8ae7ba57c6e1eeadb9c00e08874c478
-        run: |
-          if ! grep -q "ID: \"claude\", Name: \"Claude Code\", Version: \"$VERSION\"" internal/adapters/install/npm/versions.go; then
-            echo "::error::internal/adapters/install/npm/versions.go doesn't pin Claude Code $VERSION; update VERSION and SHA256 here with it."
-            exit 1
-          fi
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/claude" "https://downloads.claude.ai/claude-code-releases/$VERSION/linux-x64/claude"
-          echo "$SHA256  $RUNNER_TEMP/claude" | sha256sum --check --strict
-          chmod 755 "$RUNNER_TEMP/claude"
-      - name: Validate the plugin
-        env:
-          DISABLE_AUTOUPDATER: "1"
-          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
-        run: |
-          rc=0
-          "$RUNNER_TEMP/claude" plugin validate plugin >"$RUNNER_TEMP/validate" 2>&1 || rc=$?
-          cat "$RUNNER_TEMP/validate"
-          [ "$rc" = 0 ] && grep -qx '✔ Validation passed' "$RUNNER_TEMP/validate"
+      - name: Install the pinned Docker Compose
+        run: sh scripts/install-compose.sh
+      - name: Write and check the release's files, with a made-up digest
+        run: sh scripts/release-files.sh 0.0.0 "sha256:$(printf '%064d' 1)" "$RUNNER_TEMP/release"
 
-  image:
-    name: Image
+  vulnerabilities:
+    name: Vulnerabilities
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
-        with:
-          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
-          platforms: arm64
-          cache-image: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
-        with:
-          driver-opts: image=docker.io/moby/buildkit:v0.34.2@sha256:c5f8862f52499773af85bc07695b2379ef08e8002352b0df2c4864c91d78dabe
-          cache-binary: false
-      - name: Build the runtime image for linux/amd64 and linux/arm64 (not pushed)
-        run: docker buildx build --platform linux/amd64,linux/arm64 --target runtime --output type=cacheonly .
-      - name: Build the development targets for linux/amd64 (not pushed)
-        run: |
-          docker buildx build --platform linux/amd64 --target dev --output type=cacheonly .
-          docker buildx build --platform linux/amd64 --target gitserver --output type=cacheonly .
-      - name: Start the linux/amd64 stack and wait until every container is healthy
-        run: |
-          docker buildx build --platform linux/amd64 --target runtime --load -t software-factory:local .
-          SF_DOCKER_GID=$(stat -c %g /var/run/docker.sock)
-          export SF_DOCKER_GID
-          rc=0
-          docker compose -p sf-ci up -d --wait --wait-timeout 180 || rc=$?
-          docker compose -p sf-ci ps -a
-          [ "$rc" = 0 ] || docker compose -p sf-ci logs --no-color
-          docker compose -p sf-ci down -v
-          exit "$rc"
-
-  no-tests:
-    name: No tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - run: make no-tests
-
-  no-comments:
-    name: No comments
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -170,114 +237,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
-          go-version-file: scripts/nocomments/go.mod
+          go-version-file: go.mod
           check-latest: true
-      - run: make no-comments
-
-  files:
-    name: Files
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - run: make files
-      - run: make instructions
-
-  spelling:
-    name: Spelling
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Install typos
-        env:
-          VERSION: 1.52.0
-          SHA256: 6155d4114f9a0f5b8f6d4fda96266c9d5f6add71df80da7f684ee5e72eb14588
-        run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/typos.tar.gz" "https://github.com/crate-ci/typos/releases/download/v$VERSION/typos-v$VERSION-x86_64-unknown-linux-musl.tar.gz"
-          echo "$SHA256  $RUNNER_TEMP/typos.tar.gz" | sha256sum --check --strict
-          mkdir "$RUNNER_TEMP/typos"
-          tar -xzf "$RUNNER_TEMP/typos.tar.gz" -C "$RUNNER_TEMP/typos" ./typos
-          echo "$RUNNER_TEMP/typos" >> "$GITHUB_PATH"
-      - run: make spelling
-
-  workflows:
-    name: Workflows
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: make workflows
-
-  shell:
-    name: Shell
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - run: make shell
-
-  markdown:
-    name: Markdown
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - run: make markdown
-
-  links:
-    name: Links
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - run: make links
-
-  secrets:
-    name: Secrets
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Install gitleaks
-        env:
-          VERSION: 8.30.1
-          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-        run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/releases/download/v$VERSION/gitleaks_${VERSION}_linux_x64.tar.gz"
-          echo "$SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check --strict
-          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
-      - name: Scan the history
-        run: |
-          "$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --log-opts="--full-history --diff-filter=tuxdb HEAD" --redact --no-banner --verbose .
+          cache: false
+      - *restore-cache
+      - *keep-cache
+      - name: govulncheck
+        run: sh scripts/check-go.sh vulnerabilities
