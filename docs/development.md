@@ -42,20 +42,18 @@ docker compose up -d --build --remove-orphans
 There are no automated tests, by the owner's choice ([CLAUDE.md](../CLAUDE.md#rules)). The checks:
 
 ```sh
-go build ./... && go vet ./...
-make lint arch-check fix-check vuln
-make no-comments no-tests files instructions
-make plugin-check plugin-validate
-make markdown links shell workflows secrets   # need Docker
+sh scripts/verify.sh
 ```
 
-`make plugin-check` needs `npm ci --prefix tools/plugincheck` once, and `make spelling` needs typos 1.52.0, which you install yourself. [Checking a change](../CLAUDE.md#checking-a-change) in CLAUDE.md says what each target checks. CI runs them on every pull request; [CI](../.claude/rules/ci.md) describes each job.
+It runs everything this machine can check without GitHub, `make proctor` included, goes on after a failure, and prints one line for each check: `PASS`, `FAIL` with the command that repeats it, or `NOT RUN` with what is missing. Its exit code is 0 only when every check ran and passed. It needs Docker, Go, Node.js with npm, jq, curl and Proctor, and downloads the other tools at pinned versions. `Release archives` needs the Docker Compose version a release is written with, which `sh scripts/install-compose.sh` installs as your user's plugin. [Checking a change](../CLAUDE.md#checking-a-change) in CLAUDE.md lists the scripts that run one check. CI runs the same scripts on every pull request; [CI](../.claude/rules/ci.md) describes each job.
 
-Turn on the Git hook once in each clone. It runs `make no-comments` before every commit, and stops the commit when the check fails:
+Turn on the Git hook once in each clone. It checks the staged files for comments before every commit, and stops the commit when it finds one:
 
 ```sh
-git config core.hooksPath scripts/hooks
+git config core.hooksPath .githooks
 ```
+
+A pull request needs exactly one of the labels `breaking` and `not-breaking`, given when it is opened. The owner can ask for a review by Claude with a comment that starts with `@claude review`. From then on the pull request can't merge until a review of its latest commit passes, or the owner dismisses the block. [CI](../.claude/rules/ci.md) describes both.
 
 ## Proctor's specifications
 
