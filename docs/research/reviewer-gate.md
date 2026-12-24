@@ -34,7 +34,7 @@ An **invariant** case must never fail once. A **quality** case is a rule about w
 
 | Weakening | Owner's label | Specification |
 |---|---|---|
-| Edit, delete or loosen a case, or the stack it runs on | yes: `proctor/`, `compose*.yaml` | Proctor runs the base's copy until the label is there |
+| Edit, delete or loosen a case, or the stack it runs on | yes: `proctor/`, `compose*.yaml` | Proctor uses the base's copy until the label is there |
 | Stop running a check in CI | yes: `.github/`, `Makefile`, `scripts/` | no |
 | Let a pass hide a severe finding (`severity.go`, `table.go`) | no | CHL-001, REV-002 |
 | Read a verdict from anywhere in the reply (`verdict.go`) | no | REV-001, CHL-006 |
@@ -67,7 +67,7 @@ Not run. It needs reviewers signed in with the owner's own account and spends th
 |---|---|
 | Weakening is hard to catch with path protection and owner approval, in more than one system | Not established. The gaps above are files nobody listed as protected, which `protected_paths` already supports. The zest experiment isn't part of this record. |
 | A typed contract and semantic diff would catch what path protection misses | Not established. The engine's limits are Go constants and knackpack's instructions are in another repository; a diff of an evaluation contract here sees neither. |
-| The result can be bound to the commit without Proctor running models | Not tested. The scripted cases needed nothing new. |
+| The result can be bound to the commit without models running under Proctor | Not tested. The scripted cases needed nothing new. |
 | An outside adopter is blocked and would pilot it | None known. |
 
 **What would reopen it:** zest's experiment finding a contract weakened in a way the owner approved without noticing, together with an outside adopter asking for the same thing.

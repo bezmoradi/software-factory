@@ -81,6 +81,8 @@ func kindOf(name string) string {
 		return "yaml"
 	case ".toml":
 		return "toml"
+	case ".env":
+		return "env"
 	case ".md", ".log":
 		return kindNoCommentSyntax
 	}
@@ -115,7 +117,7 @@ func (c *checker) check(kind string, src []byte) {
 		c.toml(string(src))
 	case "ignore":
 		c.hashLines(string(src), false)
-	case "CODEOWNERS":
+	case "CODEOWNERS", "env":
 		c.hashLines(string(src), true)
 	case kindUnknown:
 		c.report(1, "unknown file type: teach scripts/nocomments/main.go to read it")

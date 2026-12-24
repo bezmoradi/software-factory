@@ -13,7 +13,7 @@ concurrency:
 
 defaults:
   run:
-    shell: bash --noprofile --norc -euo pipefail {0}
+    shell: bash
 
 env:
   PROCTOR_SERIES: "0.25"
@@ -21,7 +21,7 @@ env:
 
 jobs:
   approval:
-    name: Proctor approval
+    name: approval
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -47,6 +47,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           PROCTOR_BIN: ${{ steps.proctor.outputs.bin }}
         run: |
+          set -u
           case "$GITHUB_EVENT_NAME" in
             pull_request)
               "$PROCTOR_BIN/proctor" ci approval --config proctor/proctor.yaml --label review-override --owner "$OWNER" > "$RUNNER_TEMP/approval.json"
@@ -66,14 +67,11 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
   build:
-    name: Proctor build
+    name: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
-    env:
-      COMPOSE_VERSION: v5.7.1
-      COMPOSE_SHA256: af426722a8af5de812fcee30cc1c39f0639f5f723cbadefb25e5d4db054064cf
     outputs:
       dev: ${{ steps.images.outputs.dev }}
       local: ${{ steps.images.outputs.local }}
@@ -82,21 +80,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Install Compose
+      - name: Install the pinned Docker Compose
         run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/docker-compose" "https://github.com/docker/compose/releases/download/$COMPOSE_VERSION/docker-compose-linux-x86_64"
-          echo "$COMPOSE_SHA256  $RUNNER_TEMP/docker-compose" | sha256sum --check --strict
-          mkdir -p "$HOME/.docker/cli-plugins"
-          install -m 0755 "$RUNNER_TEMP/docker-compose" "$HOME/.docker/cli-plugins/docker-compose"
-          compose=$(env -i PATH="$PATH" HOME="$HOME" docker compose version --short)
-          if [ "v${compose#v}" != "$COMPOSE_VERSION" ]; then
-            echo "::error::docker compose is version $compose, not the $COMPOSE_VERSION just installed, so the build would use another Compose."
-            exit 1
-          fi
-          echo "Docker Compose $compose"
+          set -u
+          sh scripts/install-compose.sh
       - name: Build the dev, runtime and gitserver images from the tested commit with Compose, as make proctor does
         id: images
         run: |
+          set -u
           env -i PATH="$PATH" HOME="$HOME" docker compose -p sf-proctor --project-directory "$GITHUB_WORKSPACE" \
             -f "$GITHUB_WORKSPACE/compose.yaml" -f "$GITHUB_WORKSPACE/compose.dev.yaml" -f "$GITHUB_WORKSPACE/proctor/environments/compose.proctor.yaml" build
           ok=1
@@ -127,7 +118,7 @@ jobs:
           if-no-files-found: error
 
   verify:
-    name: Proctor run
+    name: verify
     needs: [approval, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 75
@@ -153,6 +144,7 @@ jobs:
     steps:
       - name: Check that the runner can run the stack's VM
         run: |
+          set -u
           ok=1
           [ "$(uname -m)" = x86_64 ] || { echo "::error::The stack's images and Proctor's archive here are amd64; this runner is $(uname -m)."; ok=0; }
           [ -e /dev/kvm ] || { echo "::error::This runner has no /dev/kvm, so the stack's VM can't run with hardware virtualization."; ok=0; }
@@ -177,6 +169,7 @@ jobs:
           version: ${{ env.PROCTOR_SERIES }}
       - name: Open /dev/kvm to the runner user and install QEMU
         run: |
+          set -u
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
@@ -186,6 +179,7 @@ jobs:
           qemu-system-x86_64 --version | sed -n 1p
       - name: Download the VM's Ubuntu image and Docker, each checked by SHA-256
         run: |
+          set -u
           vm="$RUNNER_TEMP/vm"
           rm -rf "$vm"
           mkdir -p "$vm"
@@ -195,6 +189,7 @@ jobs:
           echo "$VM_DOCKER_SHA256  $vm/docker.tgz" | sha256sum --check --strict
       - name: Boot the VM
         run: |
+          set -u
           vm="$RUNNER_TEMP/vm"
           cd "$vm"
           ssh-keygen -q -t ed25519 -N '' -C runner -f client-key
@@ -262,6 +257,7 @@ jobs:
           echo "the VM answered SSH after $(( $(date +%s) - start )) s: $(ssh -F "$vm/ssh_config" vm 'uname -sr')"
       - name: Start Docker in the VM, and forward its socket and each instance's ports to the runner
         run: |
+          set -u
           vm="$RUNNER_TEMP/vm"
           cd "$vm"
           scp -q -F "$vm/ssh_config" docker.tgz vm:/tmp/docker.tgz
@@ -314,6 +310,7 @@ jobs:
           LOCAL: ${{ needs.build.outputs.local }}
           GITSERVER: ${{ needs.build.outputs.gitserver }}
         run: |
+          set -u
           docker load -i "$RUNNER_TEMP/subject/images.tar"
           rm -f "$RUNNER_TEMP/subject/images.tar"
           test "$(docker image inspect --format '{{.Id}}' software-factory-proctor:dev)" = "$DEV"
@@ -324,6 +321,7 @@ jobs:
         env:
           DOCKER_HOST: unix://${{ runner.temp }}/vm/docker.sock
         run: |
+          set -u
           guard="$RUNNER_TEMP/runner-docker-guard.sh"
           cat > "$guard" <<'EOF'
           #!/bin/sh
@@ -372,6 +370,7 @@ jobs:
           PROCTOR_SF_BUILT_LOCAL_DIGEST: ${{ needs.build.outputs.local }}
           PROCTOR_SF_BUILT_GITSERVER_DIGEST: ${{ needs.build.outputs.gitserver }}
         run: |
+          set -u
           set --
           if [ -n "$APPROVED_HEAD" ]; then
             set -- --approved-head "$APPROVED_HEAD"
@@ -385,6 +384,7 @@ jobs:
         env:
           DOCKER_HOST: unix://${{ runner.temp }}/vm/docker.sock
         run: |
+          set -u
           if [ ! -f "$RUNNER_TEMP/runner-docker-guard.sh" ]; then
             echo "::error::The check wasn't written, so this job can't show that the runner's own Docker ran nothing."
             exit 1
@@ -401,6 +401,7 @@ jobs:
       - name: Stop the VM
         if: always()
         run: |
+          set -u
           vm="$RUNNER_TEMP/vm"
           if sudo test -f "$VM_DIR/vm.pid"; then
             sudo kill "$(sudo cat "$VM_DIR/vm.pid")" 2>/dev/null || true
@@ -408,7 +409,7 @@ jobs:
           pkill -f "ssh -F $vm/ssh_config" 2>/dev/null || true
 
   verdict:
-    name: Proctor verdict
+    name: verdict
     needs: [approval, build, verify]
     if: always()
     runs-on: ubuntu-24.04
@@ -433,6 +434,7 @@ jobs:
           VERSION: ${{ steps.proctor.outputs.version }}
           CHANGES: ${{ needs.approval.outputs.changes }}
         run: |
+          set -u
           set --
           if [ -n "$CHANGES" ]; then
             set -- --protected-changes "$CHANGES"

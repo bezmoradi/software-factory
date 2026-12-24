@@ -1,5 +1,5 @@
 rules:
   dangerous-triggers:
     ignore:
-      - claude.yml
+      - claude-code-review.yml
       - workflow-guard.yml

@@ -3,7 +3,7 @@ cd "$(dirname -- "$0")/.." || exit 1
 max=$1
 case $max in
 '' | *[!0-9]*)
-	echo "scripts/check-instructions.sh: give CLAUDE.md's byte budget as a whole number, as make instructions does"
+	echo "scripts/check-instructions.sh: give CLAUDE.md's byte budget as a whole number, as scripts/lint.sh instructions does"
 	exit 1
 	;;
 esac
@@ -25,7 +25,7 @@ done
 count=0
 if [ -f "$root" ]; then
 	size=$(wc -c <"$root" | tr -d ' ')
-	[ "$size" -le "$max" ] || problem "$root" "$size bytes, over its budget of $max (INSTRUCTIONS_MAX_BYTES in the Makefile); move scoped rules to $rules/"
+	[ "$size" -le "$max" ] || problem "$root" "$size bytes, over its budget of $max (claude_md_max_bytes in scripts/lint.sh); move scoped rules to $rules/"
 	grep -oE '\]\(\.claude/rules/[^)#[:space:]]*' "$root" | sed 's/^](//' | LC_ALL=C sort -u >"$tmp/linked"
 	while IFS= read -r l; do
 		[ -f "$l" ] || problem "$root" "links $l, which doesn't exist"
