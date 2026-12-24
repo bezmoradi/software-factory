@@ -10,9 +10,48 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
+  ci:
+    name: CI passed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: CI passed on the push of the tagged commit to main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/require-ci.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA"
+
+  patch:
+    name: Patch release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: A patch release holds only pull requests labelled not-breaking
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: sh scripts/check-patch-release.sh "$GITHUB_REPOSITORY" "$TAG"
+
   release:
     name: Release
+    needs: [ci, patch]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: release
@@ -23,8 +62,6 @@ jobs:
       attestations: write
     env:
       IMAGE: ghcr.io/bezmoradi/software-factory
-      COMPOSE_VERSION: v5.7.1
-      COMPOSE_SHA256: af426722a8af5de812fcee30cc1c39f0639f5f723cbadefb25e5d4db054064cf
       COSIGN_VERSION: v3.1.4
       COSIGN_SHA256: 424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa
       ISSUER: https://token.actions.githubusercontent.com
@@ -66,20 +103,18 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Install Compose
-        run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/docker-compose" "https://github.com/docker/compose/releases/download/$COMPOSE_VERSION/docker-compose-linux-x86_64"
-          echo "$COMPOSE_SHA256  $RUNNER_TEMP/docker-compose" | sha256sum --check --strict
-          mkdir -p "$HOME/.docker/cli-plugins"
-          install -m 0755 "$RUNNER_TEMP/docker-compose" "$HOME/.docker/cli-plugins/docker-compose"
+      - name: Install the pinned Docker Compose
+        run: sh scripts/install-compose.sh
+      - name: Load the pinned versions
+        run: cat scripts/versions.env >> "$GITHUB_ENV"
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
         with:
-          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          image: ${{ env.QEMU_IMAGE }}
           platforms: arm64
           cache-image: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
         with:
-          driver-opts: image=docker.io/moby/buildkit:v0.34.2@sha256:c5f8862f52499773af85bc07695b2379ef08e8002352b0df2c4864c91d78dabe
+          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
           cache-binary: false
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
         with:
@@ -160,15 +195,7 @@ jobs:
           IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
         run: |
           files="$RUNNER_TEMP/release"
-          mkdir "$files"
-          cp compose.yaml "$files/compose.yaml"
-          sh scripts/release-compose.sh "$IMAGE" "$IMAGE_DIGEST" "$files/compose.release.yaml"
-          (cd "$files" && docker compose -f compose.yaml -f compose.release.yaml config --format json) > "$RUNNER_TEMP/release.json"
-          if ! sh scripts/release-check.sh "$IMAGE@$IMAGE_DIGEST" "$RUNNER_TEMP/release.json"; then
-            echo "::error::The release's compose.yaml and compose.release.yaml aren't exactly egress, engine and helper on $IMAGE@$IMAGE_DIGEST with pull_policy missing, each with only the Compose keys, user, cap_drop [ALL], security_opt [no-new-privileges:true] and read_only the release allows, only volume and tmpfs mounts, ports on 127.0.0.1 only, default bridge networks and local volumes with no external one and no host folder, no SF_BOX_LIVE, no SF_DEV_ setting and the helper on helpernet alone; scripts/release-check.sh names what differs."
-            exit 1
-          fi
-          sh scripts/release-install.sh "$VERSION" "$files/compose.yaml" "$files/compose.release.yaml" "$files/install.sh"
+          sh scripts/release-files.sh "$VERSION" "$IMAGE_DIGEST" "$files"
           echo "install-sha256=$(sha256sum "$files/install.sh" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Sign the image
         env:
