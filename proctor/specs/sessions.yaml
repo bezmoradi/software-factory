@@ -4412,6 +4412,12 @@ scenarios:
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
+      - id: ordinary-stopped-past-wake-gap
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        consistently: { for: 6s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: on-again
         do: http.request
         identity: page
