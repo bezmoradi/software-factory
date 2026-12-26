@@ -10,6 +10,7 @@ checkout=${PROCTOR_SF_CHECKOUT:-$repo}
 say() { printf 'sf-proctor: %s\n' "$*" >&2; }
 
 keep=0
+as_pipeline=0
 instances=""
 n=$#
 while [ "$n" -gt 0 ]; do
@@ -18,6 +19,7 @@ while [ "$n" -gt 0 ]; do
 	n=$((n - 1))
 	case "$a" in
 		--keep) keep=1 ;;
+		--as-pipeline) as_pipeline=1 ;;
 		--instances)
 			[ "$n" -gt 0 ] || {
 				say "--instances needs a number"
@@ -33,7 +35,7 @@ while [ "$n" -gt 0 ]; do
 			exit 2
 			;;
 		--authoritative | --authoritative=*)
-			say "$a isn't for this script, which runs locally; CI's authoritative run is proctor run --authoritative (.claude/rules/ci.md)"
+			say "$a isn't for this script, which runs locally; --as-pipeline runs the suite the way CI does, as far as this machine can"
 			exit 2
 			;;
 		*) set -- "$@" "$a" ;;
@@ -59,6 +61,21 @@ esac
 	exit 2
 }
 export PROCTOR_SF_CHECKOUT="$checkout"
+if [ "$as_pipeline" -eq 1 ]; then
+	[ "$keep" -eq 0 ] || {
+		say "--keep can't go with --as-pipeline: proctor run stops every instance it started"
+		exit 2
+	}
+	[ "$checkout" = "$repo" ] || {
+		say "PROCTOR_SF_CHECKOUT can't go with --as-pipeline, which tests this repository's commit"
+		exit 2
+	}
+	[ -z "$(git -C "$repo" status --porcelain)" ] || {
+		say "--as-pipeline tests a commit, as CI does, and this folder has changes that aren't in one; commit them first"
+		exit 2
+	}
+	instances=${instances:-3}
+fi
 if [ -n "$instances" ]; then
 	case "$instances" in
 		'' | *[!0-9]*)
@@ -120,6 +137,34 @@ scrub_dir=$state/scrub
 rm -rf "$scrub_dir"
 mkdir -m 700 "$scrub_dir"
 export PROCTOR_SF_SCRUB_DIR="$scrub_dir"
+
+if [ "$as_pipeline" -eq 1 ]; then
+	base=$(git -C "$repo" merge-base origin/main HEAD) || {
+		say "couldn't find the commit this branch left origin/main at"
+		exit 2
+	}
+	n=1
+	while [ "$n" -le "$instances" ]; do
+		volume=sf-proctor-$(printf %02d "$n")_agents
+		if docker volume inspect "$volume" >/dev/null 2>&1; then
+			docker volume rm "$volume" >/dev/null || {
+				say "couldn't remove $volume, which holds the agents an earlier run installed; CI's engine installs them anew"
+				exit 2
+			}
+			say "removed $volume, so the engine installs the agents anew, as in CI"
+		fi
+		n=$((n + 1))
+	done
+	PROCTOR_INSTANCES=$instances sh "$here/prepare.sh"
+	image_id() { docker image inspect --format '{{.Id}}' "software-factory-proctor:$1"; }
+	id_dev=$(image_id dev)
+	id_local=$(image_id local)
+	id_gitserver=$(image_id gitserver)
+	set -- --authoritative --rehearse --base "$base" \
+		--environment-var PROCTOR_SF_AUTHORITATIVE=1 --environment-var PROCTOR_SF_REHEARSAL=1 \
+		--environment-var "PROCTOR_SF_BUILT_DEV_DIGEST=$id_dev" --environment-var "PROCTOR_SF_BUILT_LOCAL_DIGEST=$id_local" \
+		--environment-var "PROCTOR_SF_BUILT_GITSERVER_DIGEST=$id_gitserver" --environment-var PROCTOR_SF_SCRUB_DIR "$@"
+fi
 
 started=0
 instance=""

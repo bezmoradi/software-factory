@@ -65,6 +65,14 @@ make proctor
 
 It needs Docker and a Proctor of the 0.28 series, on `PATH` or named by `PROCTOR=<path to proctor>`. It builds its own images and runs its own stack, the Compose project `sf-proctor-01` on `127.0.0.1:17799`, and refuses to start while `software-factory` or `software-factory-dev` runs. CI runs the same specifications on every pull request to `main`. A change that alters the API's behavior on purpose changes the specifications in the same pull request: [Proctor's specifications](../.claude/rules/proctor.md#changing-the-api) says how.
 
+To run a commit the way CI does, as far as your machine can:
+
+```sh
+sh proctor/env/run.sh --as-pipeline
+```
+
+[Running as the pipeline does](../.claude/rules/proctor.md#running-as-the-pipeline-does) says what it adds and what only CI can show.
+
 ## Releasing
 
 A release publishes the image `ghcr.io/bezmoradi/software-factory` for linux/amd64 and linux/arm64, and three files: `install.sh`, `compose.yaml` and `compose.release.yaml`. Only the owner can release.

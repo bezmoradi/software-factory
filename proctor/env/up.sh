@@ -13,6 +13,7 @@ demo_path=/workspace/base/demo
 knackpack_url=https://gitserver.test:8443/public/knackpack.git
 gid=""
 authoritative=${PROCTOR_SF_AUTHORITATIVE:-0}
+rehearsal=${PROCTOR_SF_REHEARSAL:-0}
 checkout=${PROCTOR_SF_CHECKOUT:-${PROCTOR_CHECKOUT:-$repo}}
 instance_dir=${PROCTOR_INSTANCE_DIR:-}
 
@@ -47,6 +48,10 @@ esac
 case "$authoritative" in
 	0 | 1) ;;
 	*) fail "PROCTOR_SF_AUTHORITATIVE must be 0 or 1, got $authoritative" ;;
+esac
+case "$rehearsal" in
+	0 | 1) ;;
+	*) fail "PROCTOR_SF_REHEARSAL must be 0 or 1, got $rehearsal" ;;
 esac
 case "$checkout" in
 	/*) [ -d "$checkout" ] || fail "PROCTOR_SF_CHECKOUT isn't a folder: $checkout" ;;
@@ -358,7 +363,9 @@ fi
 chmod 600 "$env_file" "$binding_file.part" "$state/auth-header" "$state/scrub-patterns"
 mv -f "$binding_file.part" "$binding_file"
 
-if [ "$authoritative" -eq 1 ]; then
+if [ "$rehearsal" -eq 1 ]; then
+	say "a rehearsal: skipping the runner's own Docker check, since this stack runs in this machine's own Docker"
+elif [ "$authoritative" -eq 1 ]; then
 	sh "$here/runner-docker-guard.sh" || fail "the runner's own Docker check failed, so no scenario runs against this stack"
 fi
 
