@@ -263,6 +263,20 @@ until [ "$(post /api/projects '{}')" = 200 ] && grep -qF "\"path\":\"$demo_path\
 	waited=$((waited + 1))
 	sleep 1
 done
+
+say "waiting until the engine has installed Claude Code, which REP-001 to REP-004 read"
+waited=0
+until grep -qF '"id":"claude","name":"Claude Code","method":"plugin","enabled":true' "$state/answer.json"; do
+	why=$(sed -nE 's/.*"id":"claude",[^[]*"off":"(([^"\\]|\\.)*)".*/\1/p' "$state/answer.json" | cut -c1-600)
+	case "$why" in
+		"The engine is installing "* | *" isn't installed yet. "*) ;;
+		*) fail "Claude Code can't start in this stack, so no scenario runs: ${why:-the project list gives no reason}" ;;
+	esac
+	[ "$waited" -lt 600 ] || fail "Claude Code wasn't installed within 600 seconds: $why"
+	waited=$((waited + 1))
+	sleep 1
+	expect /api/projects '{}' 200
+done
 rm -f "$state/answer.json"
 
 unknown=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')
