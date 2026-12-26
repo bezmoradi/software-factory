@@ -1,12 +1,12 @@
 # The lessons loop and the factory's other findings
 
-The record for [issue #89](https://github.com/bezmoradi/software-factory/issues/89), which lists eight findings, each with an experiment and a reason to stop. This says what was tried, what it showed and what wasn't built.
+The record for [issue #89](https://github.com/bezmoradi/software-factory/issues/89), which lists eight findings, each with an experiment and a reason to stop. That issue is closed, and its open ideas continue in [issue #90](https://github.com/bezmoradi/software-factory/issues/90). This says what was tried, what it showed and what wasn't built.
 
 | Finding | Outcome |
 |---|---|
 | 1. Does an approved lesson stop the failure? | **Recording added.** It couldn't be answered before. |
-| 2. Order waiting cards by what they block | Not built: needs the owner's session data |
-| 3. Try the merge before a push | Not built: needs two weeks of parallel sessions |
+| 2. Order waiting cards by what they block | Not built: the engine doesn't record how long a card waits, so its measure needs recording first |
+| 3. Try the merge before a push | Not built: nothing logs merges that would conflict, so its measure needs that log first, then two weeks of parallel sessions |
 | 4. Calibrate risk tiers | Not built: needs the owner's review history |
 | 5. Classify CI failures | **Not built: the problem is real, but there are too few failures to test a classifier** |
 | 6. Health ratios | Not built: needs the owner's data first |
@@ -46,10 +46,10 @@ The engine offers a line for the project's instruction file once a finding has b
 
 ## The others
 
-Findings 2, 3, 4, 6 and 7 each say to measure first and to build nothing if the measure is low. The measures come from the engine's own records of real sessions, on the owner's computer, or from weeks of new ones. Neither was available here, so none was judged true or false. What each needs:
+Findings 2, 3, 4, 6 and 7 each say to measure first and to build nothing if the measure is low. The measures for 4 and 6 come from the engine's own records of real sessions. Those for 2 and 3 can't: the engine doesn't record them, so more sessions alone won't answer either. The one for 7 needs weeks of new sessions. None was available here, so none was judged true or false. What each needs:
 
-- **2:** how long cards waited, as a share of each session's time. Under 15%, build nothing.
-- **3:** two weeks of logging merges that would have conflicted. No real conflict in 50 days with several sessions, stop.
+- **2:** how long cards waited, as a share of each session's time. Under 15%, build nothing. The audit file has an answered permission card, but not when it opened, and has no line for an answered question card. Record both kinds: permission cards alone would make the share look too low.
+- **3:** a log of merges that would have conflicted, which the engine can't make yet (it warns only when sessions change the same files), and two weeks of it. No real conflict in 50 days with several sessions, stop.
 - **4:** pushed commits labelled with today's tiers, against blocks and reverts.
 - **6:** `/api/metrics` for each project already holds the counts for cost per push, review rounds per push, block rate and override rate. Work them out by hand once; if over 30% of sessions lack a field, fix the recording first.
 - **7:** half of new sessions without Define and Plan started from a frozen goal, compared on review rounds.
