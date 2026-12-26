@@ -234,7 +234,7 @@ func (l *Limits) KeepProjects(names []string) {
 func (l *Limits) SetProject(name string, c Caps) (bool, error) {
 	clean, ok := CheckCaps(c)
 	if !ok || name == "" || len(name) > 400 {
-		return false, invalid("caps", "A cap is a number from 0 (off) up to $100,000, 43,200 minutes, 10,000 turns or 4,096 GiB.")
+		return false, invalid("caps", "A cap is 0 for off, or a number up to $100,000 (at least $0.01), 43,200 minutes, 10,000 turns or 4,096 GiB.")
 	}
 	l.mu.Lock()
 	was, had := l.projects[name]
@@ -270,7 +270,7 @@ func (l *Limits) SetSession(sid string, c Caps) (bool, error) {
 	}
 	clean, ok := CheckCaps(c)
 	if !ok {
-		return false, invalid("caps", "A cap is a number from 0 (off) up to $100,000, 43,200 minutes, 10,000 turns or 4,096 GiB.")
+		return false, invalid("caps", "A cap is 0 for off, or a number up to $100,000 (at least $0.01), 43,200 minutes, 10,000 turns or 4,096 GiB.")
 	}
 	l.mu.Lock()
 	k, known := l.known[sid]
