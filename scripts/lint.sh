@@ -125,6 +125,7 @@ files)
 	bad=0
 	sh scripts/check-files.sh || bad=1
 	sh scripts/check-refusals.sh || bad=1
+	sh scripts/check-specifications.sh || bad=1
 	exit "$bad"
 	;;
 spelling) spelling ;;

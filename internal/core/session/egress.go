@@ -16,6 +16,7 @@ import (
 const (
 	AuditEgress     = "egress-allow"
 	ExpireWatch     = 15 * time.Second
+	EgressDialFor   = 10 * time.Second
 	egressSetFor    = 10 * time.Second
 	maxRefusalsShow = 200
 )

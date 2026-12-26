@@ -1873,6 +1873,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: again-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped-past-wake-gap
         do: docker.container
         with: { name: "${instance.name}-box-${box}" }
@@ -1979,6 +1985,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: third-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped-past-registration-limit
         do: docker.container
         with: { name: "${instance.name}-box-${box}" }
@@ -3974,6 +3986,13 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+      - id: unlisted
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, json.sessions: [] }
       - id: listed-docker
         do: http.frames
         on: events
@@ -4405,6 +4424,12 @@ scenarios:
         eventually: { within: 30s, every: 1s }
         expect:
           equal: { "$.found": false }
+      - id: ordinary-stopped-past-wake-gap
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        consistently: { for: 6s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: on-again
         do: http.request
         identity: page
@@ -4616,6 +4641,13 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+      - id: ordinary-unlisted
+        do: http.frames
+        on: ordinary
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, json.sessions: [] }
       - id: ordinary-listed
         do: http.frames
         on: ordinary
@@ -4626,6 +4658,13 @@ scenarios:
             "$.frames[0].json.sessions[0].box": "${box}"
             "$.frames[0].json.sessions[0].running": true
           absent: ["$.frames[0].json.sessions[0].docker", "$.frames[0].json.sessions[1]"]
+      - id: unlisted
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, json.sessions: [] }
       - id: docker-listed
         do: http.frames
         on: events

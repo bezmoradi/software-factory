@@ -16,7 +16,7 @@ defaults:
     shell: bash
 
 env:
-  PROCTOR_SERIES: "0.25"
+  PROCTOR_SERIES: "0.28"
   OWNER: bezmoradi
 
 jobs:
@@ -317,6 +317,35 @@ jobs:
           test "$(docker image inspect --format '{{.Id}}' software-factory-proctor:local)" = "$LOCAL"
           test "$(docker image inspect --format '{{.Id}}' software-factory-proctor:gitserver)" = "$GITSERVER"
           echo "loaded dev $DEV, local $LOCAL, gitserver $GITSERVER"
+      - name: Check that names resolve in the VM's containers, as the stack needs
+        env:
+          DOCKER_HOST: unix://${{ runner.temp }}/vm/docker.sock
+        run: |
+          set -u
+          vm="$RUNNER_TEMP/vm"
+          name=registry.npmjs.org
+          docker network create sf-proctor-names > /dev/null
+          resolves() {
+            timeout 30 docker run --rm --network sf-proctor-names --entrypoint getent software-factory-proctor:dev ahostsv4 "$name"
+          }
+          start=$(date +%s)
+          until resolves > /dev/null; do
+            if [ $(( $(date +%s) - start )) -ge 90 ]; then
+              echo "::error::Infrastructure, not this change: no container in the VM resolved $name within 90 seconds, so the engine can't install Claude Code and each session's start and wake waits for lookups. No scenario ran. Run the failed job again."
+              echo "On the runner, as the VM's user, through the runner's resolver:"
+              sudo -u "$VM_USER" timeout 10 getent ahostsv4 "$name" || echo "no answer"
+              echo "In the VM, outside a container:"
+              ssh -F "$vm/ssh_config" vm "timeout 10 getent ahostsv4 $name || echo 'no answer'; resolvectl status --no-pager; cat /run/systemd/resolve/resolv.conf" || true
+              echo "The runner's resolver and the VM user's rules:"
+              cat /etc/resolv.conf
+              resolvectl status --no-pager || true
+              sudo iptables -L OUTPUT -v -n
+              exit 1
+            fi
+            sleep 3
+          done
+          docker network rm sf-proctor-names > /dev/null
+          echo "$name resolves in a container in the VM, $(( $(date +%s) - start )) s after the first try"
       - name: Write the check that the runner's own Docker runs nothing, and run it before Proctor starts the stack
         env:
           DOCKER_HOST: unix://${{ runner.temp }}/vm/docker.sock

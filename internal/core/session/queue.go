@@ -89,9 +89,7 @@ func (w *SessionWork) saveQueues() {
 	w.mu.Lock()
 	snapshot := make(map[string]QueueState, len(w.queues))
 	for sid, q := range w.queues {
-		if len(q.items) > 0 {
-			snapshot[sid] = QueueState{Items: slices.Clone(q.items), Stopped: q.stopped}
-		}
+		snapshot[sid] = QueueState{Items: slices.Clone(q.items), Stopped: q.stopped}
 	}
 	w.mu.Unlock()
 	err := w.cfg.Queues.Save(snapshot)
@@ -121,15 +119,6 @@ func (w *SessionWork) Queue(sid string) QueueView {
 		v.Waiting = queueSetupWaiting
 	}
 	return v
-}
-
-func (w *SessionWork) queueOf(sid string) *sessionQueue {
-	q := w.queues[sid]
-	if q == nil {
-		q = &sessionQueue{}
-		w.queues[sid] = q
-	}
-	return q
 }
 
 func (w *SessionWork) admitted(sid string) error {
@@ -184,14 +173,18 @@ func (w *SessionWork) QueueAdd(sid, text string) error {
 
 func (w *SessionWork) push(sid, text string, typed bool) error {
 	w.mu.Lock()
-	q := w.queueOf(sid)
+	q := w.queues[sid]
+	if q == nil {
+		if len(w.queues) >= maxQueueSessions {
+			w.mu.Unlock()
+			return limited("queue", "The engine keeps queues for at most 1,000 sessions.")
+		}
+		q = &sessionQueue{}
+		w.queues[sid] = q
+	}
 	if full := QueueFull(len(q.items)); full != "" {
 		w.mu.Unlock()
 		return limited("queue", full)
-	}
-	if _, ok := w.queues[sid]; !ok && len(w.queues) >= maxQueueSessions {
-		w.mu.Unlock()
-		return limited("queue", "The engine keeps queues for at most 1,000 sessions.")
 	}
 	q.items = append(q.items, QueuedMessage{ID: randomHex(16), Text: text, At: w.cfg.Now(), Typed: typed})
 	w.mu.Unlock()
@@ -254,13 +247,17 @@ func (w *SessionWork) queueChange(sid, id string, change func(q *sessionQueue, i
 		w.mu.Unlock()
 		return false, nil
 	}
-	if len(q.items) == 0 {
-		q.stopped = ""
-	}
+	w.dropEmptyQueue(sid, q)
 	w.mu.Unlock()
 	w.saveQueues()
 	w.changed(sid)
 	return true, nil
+}
+
+func (w *SessionWork) dropEmptyQueue(sid string, q *sessionQueue) {
+	if len(q.items) == 0 && w.queues[sid] == q {
+		delete(w.queues, sid)
+	}
 }
 
 func (w *SessionWork) QueueResume(sid string) error {
@@ -373,6 +370,7 @@ func (w *SessionWork) pump(sid, ended string) {
 	default:
 		q.stopped = why
 	}
+	w.dropEmptyQueue(sid, q)
 	w.mu.Unlock()
 	if why == queueWait {
 		return

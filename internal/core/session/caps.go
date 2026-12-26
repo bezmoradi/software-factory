@@ -65,7 +65,11 @@ func CheckCapsFault(c Caps) (Caps, string) {
 	if c.DiskGiB < 0 || c.DiskGiB > MaxCapDiskGiB {
 		return Caps{}, CapDisk
 	}
-	c.MoneyUSD = math.Round(c.MoneyUSD*100) / 100
+	cents := math.Round(c.MoneyUSD * 100)
+	if c.MoneyUSD > 0 && cents == 0 {
+		return Caps{}, CapMoney
+	}
+	c.MoneyUSD = cents / 100
 	return c, ""
 }
 
@@ -74,7 +78,7 @@ func ValidCapKind(k string) bool { return slices.Contains(capKinds, k) }
 func CapRefusal(kind string) string {
 	switch kind {
 	case CapMoney:
-		return "Needs 0 to 100,000 US dollars; 0 or empty is off."
+		return "Needs 0.01 to 100,000 US dollars; 0 or empty is off."
 	case CapTime:
 		return "Needs whole minutes, 0 to 43,200; 0 or empty is off."
 	case CapTurns:
@@ -82,7 +86,7 @@ func CapRefusal(kind string) string {
 	case CapDisk:
 		return "Needs whole GiB, 0 to 4,096; 0 or empty is off."
 	}
-	return "Each cap is a number from 0 up to $100,000, 43,200 minutes, 10,000 turns or 4,096 GiB; minutes, turns and GiB are whole numbers."
+	return "Each cap is 0 for off, or a number up to $100,000 (at least $0.01), 43,200 minutes, 10,000 turns or 4,096 GiB; minutes, turns and GiB are whole numbers."
 }
 
 var capKinds = []string{CapMoney, CapTime, CapTurns, CapDisk}

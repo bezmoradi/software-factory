@@ -45,7 +45,7 @@ There are no automated tests, by the owner's choice ([CLAUDE.md](../CLAUDE.md#ru
 sh scripts/verify.sh
 ```
 
-It runs everything this machine can check without GitHub, `make proctor` included, goes on after a failure, and prints one line for each check: `PASS`, `FAIL` with the command that repeats it, or `NOT RUN` with what is missing. Its exit code is 0 only when every check ran and passed. It needs Docker, Go, Node.js with npm, jq, curl and Proctor, and downloads the other tools at pinned versions. `Release archives` needs the Docker Compose version a release is written with, which `sh scripts/install-compose.sh` installs as your user's plugin. [Checking a change](../CLAUDE.md#checking-a-change) in CLAUDE.md lists the scripts that run one check. CI runs the same scripts on every pull request; [CI](../.claude/rules/ci.md) describes each job.
+It runs everything this machine can check without GitHub, `make proctor` included, goes on after a failure, and prints one line for each check: `PASS`, `FAIL` with the command that repeats it, or `NOT RUN` with what is missing. After a failure it keeps what the failed checks left, such as the engine's log, and says where. Its exit code is 0 only when every check ran and passed. It needs Docker, Go, Node.js with npm, jq, curl and Proctor, and downloads the other tools at pinned versions. `Release archives` needs the Docker Compose version a release is written with, which `sh scripts/install-compose.sh` installs as your user's plugin. [Checking a change](../CLAUDE.md#checking-a-change) in CLAUDE.md lists the scripts that run one check. CI runs the same scripts on every pull request; [CI](../.claude/rules/ci.md) describes each job.
 
 Turn on the Git hook once in each clone. It checks the staged files for comments before every commit, and stops the commit when it finds one:
 
@@ -63,7 +63,15 @@ A pull request needs exactly one of the labels `breaking` and `not-breaking`, gi
 make proctor
 ```
 
-It needs Docker and a Proctor of the 0.25 series, on `PATH` or named by `PROCTOR=<path to proctor>`. It builds its own images and runs its own stack, the Compose project `sf-proctor-01` on `127.0.0.1:17799`, and refuses to start while `software-factory` or `software-factory-dev` runs. CI runs the same specifications on every pull request to `main`. A change that alters the API's behavior on purpose changes the specifications in the same pull request: [Proctor's specifications](../.claude/rules/proctor.md#changing-the-api) says how.
+It needs Docker and a Proctor of the 0.28 series, on `PATH` or named by `PROCTOR=<path to proctor>`. It builds its own images and runs its own stack, the Compose project `sf-proctor-01` on `127.0.0.1:17799`, and refuses to start while `software-factory` or `software-factory-dev` runs. CI runs the same specifications on every pull request to `main`. A change that alters the API's behavior on purpose changes the specifications in the same pull request: [Proctor's specifications](../.claude/rules/proctor.md#changing-the-api) says how.
+
+To run a commit the way CI does, as far as your machine can:
+
+```sh
+sh proctor/env/run.sh --as-pipeline
+```
+
+[Running as the pipeline does](../.claude/rules/proctor.md#running-as-the-pipeline-does) says what it adds and what only CI can show.
 
 ## Releasing
 

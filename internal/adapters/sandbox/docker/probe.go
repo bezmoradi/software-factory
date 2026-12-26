@@ -17,13 +17,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/bezmoradi/software-factory/internal/core/session"
 	"github.com/bezmoradi/software-factory/internal/core/shared"
 )
 
 const (
 	ReportVersion = 2
 	dialFor       = 3 * time.Second
-	answerFor     = 10 * time.Second
+	answerFor     = session.EgressDialFor + 5*time.Second
 	maxReason     = 64
 	MarkerHeader  = "Software-Factory-Probe"
 	RequestHeader = "Software-Factory-Request"

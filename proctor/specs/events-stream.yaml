@@ -265,6 +265,7 @@ scenarios:
       - id: first-still-open
         do: http.frames
         on: first
+        consistently: { for: 1s, every: 100ms }
         expect:
           equal: { "$.frames[0].json.type": hello, "$.frames[0].json.stream": "${first_stream}", "$.closed": false }
 
@@ -504,6 +505,13 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+      - id: unlisted
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, json.sessions: [] }
       - id: received
         do: http.frames
         on: events
@@ -542,13 +550,6 @@ scenarios:
               - { json.type: tool, json.sid: "${sid}", json.tool: edit, json.fold: { verb: read, one: file, many: files } }
               - { json.type: tool, json.sid: "${sid}", json.tool: edit, json.fold: { verb: searched, one: time, many: times } }
               - { json.type: tool_done, json.sid: "${sid}", json.ok: true, json.unfold: true }
-      - id: unlisted
-        do: http.frames
-        on: events
-        eventually: { within: 10s, every: 200ms }
-        expect:
-          any:
-            "$.frames": { json.type: sessions, json.sessions: [] }
     cleanup:
       - id: stop-fallback
         unless_passed: box-gone
@@ -832,6 +833,13 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+      - id: unlisted
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, json.sessions: [] }
       - id: lines
         do: http.frames
         on: events
@@ -862,13 +870,6 @@ scenarios:
               - { json.type: tool, json.sid: "${sid}", json.line.kept: "Runs with sudo", json.line.edit: true }
               - { json.type: tool, json.sid: "${sid}", json.tool: execute, json.line.said: "Print the date ${run.id}" }
               - { json.type: tool_done, json.sid: "${sid}", json.ok: false, json.line.result: Done }
-      - id: unlisted
-        do: http.frames
-        on: events
-        eventually: { within: 10s, every: 200ms }
-        expect:
-          any:
-            "$.frames": { json.type: sessions, json.sessions: [] }
     cleanup:
       - id: stop-fallback
         unless_passed: box-gone
@@ -1158,6 +1159,13 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+      - id: unlisted
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, json.sessions: [] }
       - id: rows
         do: http.frames
         on: events
@@ -1473,6 +1481,13 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+      - id: unlisted
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, json.sessions: [] }
       - id: rows
         do: http.frames
         on: events
@@ -1777,6 +1792,13 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+      - id: unlisted
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, json.sessions: [] }
       - id: labelled
         do: http.frames
         on: events
@@ -2054,6 +2076,13 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+      - id: unlisted
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, json.sessions: [] }
       - id: labelled
         do: http.frames
         on: events
@@ -2357,6 +2386,13 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+      - id: unlisted
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, json.sessions: [] }
       - id: labelled
         do: http.frames
         on: events
@@ -4046,6 +4082,13 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+      - id: unlisted
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, json.sessions: [] }
       - id: stop-offers
         do: http.frames
         on: events
@@ -4315,6 +4358,13 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+      - id: unlisted
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, json.sessions: [] }
       - id: lines
         do: http.frames
         on: events
@@ -4573,6 +4623,13 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+      - id: unlisted
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, json.sessions: [] }
       - id: lines
         do: http.frames
         on: events
@@ -5309,6 +5366,13 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+      - id: unlisted
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, json.sessions: [] }
       - id: received
         do: http.frames
         on: events
@@ -5317,6 +5381,8 @@ scenarios:
           any:
             "$.frames":
               - { json.type: prompt, json.sid: "${sid}", json.from: page, json.text: "say: after ${run.id}" }
+          count:
+            "$.frames": { where: { json.type: prompt, json.sid: "${sid}" }, is: 3 }
     cleanup:
       - id: stop-fallback
         unless_passed: box-gone
@@ -5708,6 +5774,13 @@ scenarios:
           equal:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
+      - id: unlisted
+        do: http.frames
+        on: events
+        eventually: { within: 10s, every: 200ms }
+        expect:
+          any:
+            "$.frames": { json.type: sessions, json.sessions: [] }
       - id: received
         do: http.frames
         on: events
@@ -5716,6 +5789,8 @@ scenarios:
           any:
             "$.frames":
               - { json.type: prompt, json.sid: "${sid}", json.from: page, json.text: "[Software Factory] The person allowed proctor-busy-${sid}.example.org for this session, until taken back, on Software Factory's page, so you can reach it over HTTPS through the proxy now. Carry on with your task.\n\nsay: after ${run.id}" }
+          count:
+            "$.frames": { where: { json.type: prompt, json.sid: "${sid}" }, is: 4 }
     cleanup:
       - id: stop-fallback
         unless_passed: box-gone
