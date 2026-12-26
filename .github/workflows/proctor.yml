@@ -16,7 +16,7 @@ defaults:
     shell: bash
 
 env:
-  PROCTOR_SERIES: "0.25"
+  PROCTOR_SERIES: "0.28"
   OWNER: bezmoradi
 
 jobs:
