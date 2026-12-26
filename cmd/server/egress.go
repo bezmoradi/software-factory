@@ -261,7 +261,7 @@ func ParseEgressConfig(args []string, getenv func(string) string) (EgressConfig,
 			Idle:     idleTimeout,
 			Total:    maxDuration,
 			Header:   10 * time.Second,
-			Dial:     10 * time.Second,
+			Dial:     session.EgressDialFor,
 		},
 	}, nil
 }
