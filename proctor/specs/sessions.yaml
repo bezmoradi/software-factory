@@ -1873,6 +1873,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: again-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped-past-wake-gap
         do: docker.container
         with: { name: "${instance.name}-box-${box}" }
@@ -1979,6 +1985,12 @@ scenarios:
           equal:
             "$.status": 202
             "$.body": { ok: true }
+      - id: third-gone
+        do: docker.container
+        with: { name: "${instance.name}-box-${box}" }
+        eventually: { within: 30s, every: 1s }
+        expect:
+          equal: { "$.found": false }
       - id: stopped-past-registration-limit
         do: docker.container
         with: { name: "${instance.name}-box-${box}" }
