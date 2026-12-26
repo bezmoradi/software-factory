@@ -5,7 +5,15 @@ cd "$(dirname -- "$0")/.." || exit 2
 	exit 2
 }
 work=$(mktemp -d "${TMPDIR:-/tmp}/verify.XXXXXX") || exit 2
-trap 'rm -rf "$work"' EXIT
+failed=0
+clean() {
+	if [ "$failed" = 0 ]; then
+		rm -rf "$work"
+	else
+		echo "verify: what the failed checks left is in $work"
+	fi
+}
+trap clean EXIT
 trap 'echo "verify: interrupted"; exit 1' HUP INT TERM
 
 checkout_state() {
@@ -25,7 +33,6 @@ start="verify: checking $(git rev-parse HEAD)"
 [ -z "$changes" ] || start="$start, with uncommitted changes"
 
 passed=0
-failed=0
 not_run=0
 
 result() {
@@ -47,6 +54,7 @@ check() {
 	began=$(date +%s)
 	if TMPDIR=$folder sh -c "$command" >"$folder.log" 2>&1 </dev/null; then
 		passed=$((passed + 1))
+		rm -rf "$folder"
 		result "PASS     $name ($(($(date +%s) - began))s)"
 	else
 		seconds=$(($(date +%s) - began))
