@@ -19,7 +19,7 @@ done
 grep -rn --include='*.go' 'json:"' internal/core
 case $? in
 0)
-	echo "check-arch: internal/core holds a json:\" tag; wire formats belong to the adapters (.claude/rules/dependency-rule.md)"
+	echo "check-arch: internal/core holds a json:\" tag; wire formats belong to the adapters (docs/agents/dependency-rule.md)"
 	bad=1
 	;;
 1) ;;

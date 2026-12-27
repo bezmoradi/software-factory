@@ -1,6 +1,6 @@
 # Development
 
-This page is for working on the engine. [CLAUDE.md](../CLAUDE.md) holds the rules every change follows, the code layout and the full list of checks; the rule files it links in `.claude/rules/` hold the rules for each area.
+This page is for working on the engine. [AGENTS.md](../AGENTS.md) holds the rules every change follows, the code layout and the full list of checks; the rule files it links in `docs/agents/` hold the rules for each area.
 
 ## Build from source
 
@@ -35,17 +35,17 @@ export COMPOSE_FILE=compose.yaml:compose.dev.yaml
 docker compose up -d --build --remove-orphans
 ```
 
-[Hand checks with Compose](../.claude/rules/compose-hand-checks.md) says what each fake does and which checks run by hand.
+[Hand checks with Compose](agents/compose-hand-checks.md) says what each fake does and which checks run by hand.
 
 ## Check a change
 
-There are no automated tests, by the owner's choice ([CLAUDE.md](../CLAUDE.md#rules)). The checks:
+There are no automated tests, by the owner's choice ([AGENTS.md](../AGENTS.md#rules)). The checks:
 
 ```sh
 sh scripts/verify.sh
 ```
 
-It runs everything this machine can check without GitHub, `make proctor` included, goes on after a failure, and prints one line for each check: `PASS`, `FAIL` with the command that repeats it, or `NOT RUN` with what is missing. After a failure it keeps what the failed checks left, such as the engine's log, and says where. Its exit code is 0 only when every check ran and passed. It needs Docker, Go, Node.js with npm, jq, curl and Proctor, and downloads the other tools at pinned versions. `Release archives` needs the Docker Compose version a release is written with, which `sh scripts/install-compose.sh` installs as your user's plugin. [Checking a change](../CLAUDE.md#checking-a-change) in CLAUDE.md lists the scripts that run one check. CI runs the same scripts on every pull request; [CI](../.claude/rules/ci.md) describes each job.
+It runs everything this machine can check without GitHub, `make proctor` included, goes on after a failure, and prints one line for each check: `PASS`, `FAIL` with the command that repeats it, or `NOT RUN` with what is missing. After a failure it keeps what the failed checks left, such as the engine's log, and says where. Its exit code is 0 only when every check ran and passed. It needs Docker, Go, Node.js with npm, jq, curl and Proctor, and downloads the other tools at pinned versions. `Release archives` needs the Docker Compose version a release is written with, which `sh scripts/install-compose.sh` installs as your user's plugin. [Checking a change](../AGENTS.md#checking-a-change) in AGENTS.md lists the scripts that run one check. CI runs the same scripts on every pull request; [CI](agents/ci.md) describes each job.
 
 Turn on the Git hook once in each clone. It checks the staged files for comments before every commit, and stops the commit when it finds one:
 
@@ -53,7 +53,7 @@ Turn on the Git hook once in each clone. It checks the staged files for comments
 git config core.hooksPath .githooks
 ```
 
-A pull request needs exactly one of the labels `breaking` and `not-breaking`, given when it is opened. The owner can ask for a review by Claude with a comment that starts with `@claude review`. From then on the pull request can't merge until a review of its latest commit passes, or the owner dismisses the block. [CI](../.claude/rules/ci.md) describes both.
+A pull request needs exactly one of the labels `breaking` and `not-breaking`, given when it is opened. The owner can ask for a review by Claude with a comment that starts with `@claude review`. From then on the pull request can't merge until a review of its latest commit passes, or the owner dismisses the block. [CI](agents/ci.md) describes both.
 
 ## Proctor's specifications
 
@@ -63,7 +63,7 @@ A pull request needs exactly one of the labels `breaking` and `not-breaking`, gi
 make proctor
 ```
 
-It needs Docker and a Proctor of the 0.28 series, on `PATH` or named by `PROCTOR=<path to proctor>`. It builds its own images and runs its own stack, the Compose project `sf-proctor-01` on `127.0.0.1:17799`, and refuses to start while `software-factory` or `software-factory-dev` runs. CI runs the same specifications on every pull request to `main`. A change that alters the API's behavior on purpose changes the specifications in the same pull request: [Proctor's specifications](../.claude/rules/proctor.md#changing-the-api) says how.
+It needs Docker and a Proctor of the 0.28 series, on `PATH` or named by `PROCTOR=<path to proctor>`. It builds its own images and runs its own stack, the Compose project `sf-proctor-01` on `127.0.0.1:17799`, and refuses to start while `software-factory` or `software-factory-dev` runs. CI runs the same specifications on every pull request to `main`. A change that alters the API's behavior on purpose changes the specifications in the same pull request: [Proctor's specifications](agents/proctor.md#changing-the-api) says how.
 
 To run a commit the way CI does, as far as your machine can:
 
@@ -71,7 +71,7 @@ To run a commit the way CI does, as far as your machine can:
 sh proctor/env/run.sh --as-pipeline
 ```
 
-[Running as the pipeline does](../.claude/rules/proctor.md#running-as-the-pipeline-does) says what it adds and what only CI can show.
+[Running as the pipeline does](agents/proctor.md#running-as-the-pipeline-does) says what it adds and what only CI can show.
 
 ## Releasing
 
@@ -82,4 +82,4 @@ A release publishes the image `ghcr.io/bezmoradi/software-factory` for linux/amd
 3. Approve the `release` deployment of the Release workflow.
 4. Pin the new release in software-factory-client (`engine.json`), and update its `docs.md` for what ships.
 
-The workflow doesn't run Proctor again: the commit passed it in its pull request. It refuses a tag the owner didn't push, a commit that isn't on `main`, a tag that isn't `v` plus `Version`, and a version already published. [CI](../.claude/rules/ci.md) describes each step of the release, its checks and what the owner sets on GitHub once.
+The workflow doesn't run Proctor again: the commit passed it in its pull request. It refuses a tag the owner didn't push, a commit that isn't on `main`, a tag that isn't `v` plus `Version`, and a version already published. [CI](agents/ci.md) describes each step of the release, its checks and what the owner sets on GitHub once.

@@ -226,7 +226,7 @@ if [ -f "$state/report.json" ] && [ -n "$(grep -oE 'code=[0-9a-f]{64}' "$state/r
 	shown=" $state/report.json"
 fi
 if [ -n "$shown" ]; then
-	say "a preview code the engine issued is in:$shown; save it with secret: true in the step that answers it (.claude/rules/proctor.md, Preview)"
+	say "a preview code the engine issued is in:$shown; save it with secret: true in the step that answers it (docs/agents/proctor.md, Preview)"
 	[ "$code" -ne 0 ] || code=1
 else
 	say "scrub check passed: no preview code in $state/report.json"

@@ -2,4 +2,4 @@
 tools/plugincheck/node_modules/
 .sf-dev/
 /software-factory-findings-2026-11-17.md
-.claude/worktrees/
+/.worktrees/

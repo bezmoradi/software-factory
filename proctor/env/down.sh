@@ -99,7 +99,7 @@ if [ -n "${PROCTOR_INSTANCE_DIR:-}" ] && [ -f "$state/scrub-patterns" ] && [ ! -
 		say "scrub check passed: no credential of this run in $state/engine.log"
 	fi
 	if [ -n "$(grep -oE 'code=[0-9a-f]{64}' "$state/engine.log" | grep -vx 'code=0\{64\}')" ]; then
-		say "a preview code the engine issued is in $state/engine.log; save it with secret: true in the step that answers it (.claude/rules/proctor.md, Preview)"
+		say "a preview code the engine issued is in $state/engine.log; save it with secret: true in the step that answers it (docs/agents/proctor.md, Preview)"
 		leaked=1
 	fi
 	say "the engine logged $(grep -c 'level=ERROR' "$state/engine.log" || true) level=ERROR lines ($state/engine.log)"
