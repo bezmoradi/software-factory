@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -19,11 +18,7 @@ const (
 	helpersSweepRoute  = "/v1/helpers/sweep"
 	maxHelpersListed   = 256
 	helperGrace        = 2 * time.Minute
-	debrisFolder       = ".claude/worktrees"
-	claudeAgentLock    = "claude agent "
 )
-
-var claudeAgentTree = regexp.MustCompile(`^agent-a(?:[0-9a-f]{7}|[0-9a-f]{16})$`)
 
 type helperJSON struct {
 	Repo     string        `json:"repo"`
@@ -47,7 +42,6 @@ type sweepJSON struct {
 type sweepReply struct {
 	Removed []string `json:"removed"`
 	Kept    int      `json:"kept"`
-	Debris  int      `json:"debris"`
 }
 
 var _ session.HelperHost = (*Client)(nil)
@@ -243,37 +237,32 @@ func (s *Server) sweepHelpers(ctx context.Context, q sweepJSON) (sweepReply, *pr
 	if p != nil {
 		return out, p
 	}
-	debris := filepath.Join(repo, debrisFolder)
-	_, derr := os.Lstat(debris)
-	if !there && errors.Is(derr, os.ErrNotExist) {
+	if !there {
 		return out, nil
 	}
 	trees, p := s.listedTrees(ctx, repo)
 	if p != nil {
 		return out, p
 	}
-	if there {
-		root, err := openPlainFolder(s.helpersDir())
-		if err != nil {
-			return out, fail(http.StatusConflict, "helpers", "The helpers folder isn't a plain folder.")
+	root, err := openPlainFolder(s.helpersDir())
+	if err != nil {
+		return out, fail(http.StatusConflict, "helpers", "The helpers folder isn't a plain folder.")
+	}
+	entries, err := readDirCapped(root, ".", maxHelpersListed)
+	_ = root.Close()
+	if err != nil {
+		return out, fail(http.StatusConflict, "helpers", "agent-host couldn't read the helpers folder.")
+	}
+	for _, e := range entries {
+		if !session.HelperFolderName(e.Name()) || !e.IsDir() {
+			continue
 		}
-		entries, err := readDirCapped(root, ".", maxHelpersListed)
-		_ = root.Close()
-		if err != nil {
-			return out, fail(http.StatusConflict, "helpers", "agent-host couldn't read the helpers folder.")
-		}
-		for _, e := range entries {
-			if !session.HelperFolderName(e.Name()) || !e.IsDir() {
-				continue
-			}
-			if s.sweepOne(ctx, repo, head, e.Name(), trees) {
-				out.Removed = append(out.Removed, e.Name())
-			} else {
-				out.Kept++
-			}
+		if s.sweepOne(ctx, repo, head, e.Name(), trees) {
+			out.Removed = append(out.Removed, e.Name())
+		} else {
+			out.Kept++
 		}
 	}
-	out.Debris = s.sweepDebris(ctx, repo, debris, trees)
 	_, _ = s.git(ctx, repo, "worktree", "prune")
 	return out, nil
 }
@@ -297,64 +286,5 @@ func (s *Server) sweepOne(ctx context.Context, repo, head, name string, trees ma
 		return false
 	}
 	s.dropMergedBranch(ctx, repo, name, head)
-	return true
-}
-
-func (s *Server) sweepDebris(ctx context.Context, repo, debris string, trees map[string]listedTree) int {
-	info, err := os.Lstat(debris)
-	if err != nil || !info.IsDir() {
-		return 0
-	}
-	under := canonDir(debris) + string(filepath.Separator)
-	n := 0
-	for path, tree := range trees {
-		if !strings.HasPrefix(path, under) || strings.Contains(strings.TrimPrefix(path, under), string(filepath.Separator)) {
-			continue
-		}
-		if tree.locked && !s.staleLock(repo, path, tree.reason) {
-			continue
-		}
-		if !pointsBack(repo, path) || s.cleanTree(ctx, repo, path) != nil {
-			continue
-		}
-		if tree.locked {
-			if s.removeStale(ctx, repo, path, tree.reason) {
-				n++
-			}
-			continue
-		}
-		if _, err := s.git(ctx, repo, "worktree", "remove", "--", path); err == nil {
-			n++
-		}
-	}
-	return n
-}
-
-func (s *Server) staleLock(repo, path, reason string) bool {
-	name := filepath.Base(path)
-	if !claudeAgentTree.MatchString(name) || !strings.HasPrefix(reason, claudeAgentLock) {
-		return false
-	}
-	admin, err := openPlainFolder(filepath.Join(repo, ".git", worktreesFolder, name))
-	if err != nil {
-		return false
-	}
-	defer func() { _ = admin.Close() }()
-	_, info, err := readPlain(admin, "locked", maxGitFile)
-	return err == nil && info.ModTime().Before(s.started)
-}
-
-func (s *Server) removeStale(ctx context.Context, repo, path, reason string) bool {
-	if _, err := s.git(ctx, repo, "worktree", "unlock", "--", path); err != nil {
-		s.log.Warn("agent-host helper", "event", "unlock-failed")
-		return false
-	}
-	if _, err := s.git(ctx, repo, "worktree", "remove", "--", path); err != nil {
-		if _, lerr := s.git(ctx, repo, "worktree", "lock", "--reason="+reason, "--", path); lerr != nil {
-			s.log.Warn("agent-host helper", "event", "relock-failed")
-		}
-		return false
-	}
-	s.log.Info("agent-host helper", "event", "stale-lock-removed")
 	return true
 }

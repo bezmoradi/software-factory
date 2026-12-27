@@ -29,7 +29,6 @@ var (
 type HelperSweep struct {
 	Removed []string
 	Kept    int
-	Debris  int
 }
 
 type HelperHost interface {
@@ -273,8 +272,8 @@ func (w *SessionWork) SweepHelpers(sid string) {
 	for _, name := range out.Removed {
 		w.audit(AuditEntry{Time: w.cfg.Now(), Session: sid, Repository: t.repo, By: ByStart, Kind: AuditHelperCopy, Result: "swept", Path: name, Box: t.box})
 	}
-	if len(out.Removed) > 0 || out.Debris > 0 {
-		w.cfg.Logger.Info("helper copy", "event", "swept", "removed", len(out.Removed), "kept", out.Kept, "debris", out.Debris)
+	if len(out.Removed) > 0 {
+		w.cfg.Logger.Info("helper copy", "event", "swept", "removed", len(out.Removed), "kept", out.Kept)
 	}
 }
 

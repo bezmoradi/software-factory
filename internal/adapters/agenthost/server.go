@@ -85,7 +85,6 @@ type Server struct {
 	fwd      *forwards
 	outMu    sync.Mutex
 	outputs  map[string]*keptOutput
-	started  time.Time
 	docker   *dockerDaemon
 	nested   bool
 	pass     *BoxPass
@@ -195,7 +194,7 @@ func New(cfg Config) (*Server, error) {
 		start = id
 		cfg.StartSecret = ""
 	}
-	s := &Server{cfg: cfg, log: log, procs: map[string]*process{}, boot: randomID(), started: time.Now(), fwd: newForwards(cfg.EgressProxy, log, pass), pass: pass}
+	s := &Server{cfg: cfg, log: log, procs: map[string]*process{}, boot: randomID(), fwd: newForwards(cfg.EgressProxy, log, pass), pass: pass}
 	if start != nil {
 		s.key, s.secured = start.keyHash, start.tls
 	}
