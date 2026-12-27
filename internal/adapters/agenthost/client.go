@@ -317,7 +317,7 @@ func (c *Client) SweepHelpers(ctx context.Context, repo, branch string) (session
 			removed = append(removed, name)
 		}
 	}
-	return session.HelperSweep{Removed: removed, Kept: max(out.Kept, 0), Debris: max(out.Debris, 0)}, nil
+	return session.HelperSweep{Removed: removed, Kept: max(out.Kept, 0)}, nil
 }
 
 func (c *Client) Run(ctx context.Context, cmd session.Command) (session.RunResult, error) {

@@ -1,6 +1,9 @@
 version: 3
 workdir: .
 
+exclude:
+  - .worktrees
+
 allow:
   depOnAnyVendor: false
   deepScan: false

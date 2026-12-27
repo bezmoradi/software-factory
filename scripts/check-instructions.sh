@@ -3,30 +3,30 @@ cd "$(dirname -- "$0")/.." || exit 1
 max=$1
 case $max in
 '' | *[!0-9]*)
-	echo "scripts/check-instructions.sh: give CLAUDE.md's byte budget as a whole number, as scripts/lint.sh instructions does"
+	echo "scripts/check-instructions.sh: give AGENTS.md's byte budget as a whole number, as scripts/lint.sh instructions does"
 	exit 1
 	;;
 esac
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/instructions.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
-root=CLAUDE.md
-rules=.claude/rules
+root=AGENTS.md
+rules=docs/agents
 : >"$tmp/problems"
 problem() {
 	printf '%s: %s\n' "$1" "$2" >>"$tmp/problems"
 }
 
-for f in * .[!.]*; do
+git ls-files --cached --others --exclude-standard | grep -E '(^|/)CLAUDE\.md$|^\.claude/' >"$tmp/single"
+while IFS= read -r f; do
 	[ -e "$f" ] || continue
-	[ "$(printf '%s' "$f" | tr '[:upper:]' '[:lower:]')" = agents.md ] &&
-		problem "$f" "remove it: the rules are in CLAUDE.md and $rules/, and a second file would split them for other tools"
-done
+	problem "$f" "remove it: only one coding agent reads it; the rules are in $root and $rules/"
+done <"$tmp/single"
 
 count=0
 if [ -f "$root" ]; then
 	size=$(wc -c <"$root" | tr -d ' ')
-	[ "$size" -le "$max" ] || problem "$root" "$size bytes, over its budget of $max (claude_md_max_bytes in scripts/lint.sh); move scoped rules to $rules/"
-	grep -oE '\]\(\.claude/rules/[^)#[:space:]]*' "$root" | sed 's/^](//' | LC_ALL=C sort -u >"$tmp/linked"
+	[ "$size" -le "$max" ] || problem "$root" "$size bytes, over its budget of $max (agents_md_max_bytes in scripts/lint.sh); move scoped rules to $rules/"
+	grep -oE '\]\(docs/agents/[^)#[:space:]]*' "$root" | sed 's/^](//' | LC_ALL=C sort -u >"$tmp/linked"
 	while IFS= read -r l; do
 		[ -f "$l" ] || problem "$root" "links $l, which doesn't exist"
 	done <"$tmp/linked"
@@ -54,13 +54,13 @@ for f in "$rules"/*.md; do
 		{ inpaths = 0 }
 		END {
 			if (NR > 1 && !closed) bad("its frontmatter has no closing --- line")
-			else if (closed && !seen) bad("its frontmatter has no paths: list, so Claude Code would load it at every start")
+			else if (closed && !seen) bad("its frontmatter has no paths: list, so nobody could tell which files it covers")
 			else if (seen && items == 0) bad("its paths: list has no globs")
 		}' "$f"
 	if [ -f "$tmp/globs" ]; then
 		while IFS= read -r g; do
 			[ -n "$(git ls-files --cached --others --exclude-standard -- ":(glob)$g" | head -n 1)" ] ||
-				problem "$f" "the glob \"$g\" matches no file in the repository, so the file would never load"
+				problem "$f" "the glob \"$g\" matches no file in the repository, so nobody would read the page for it"
 		done <"$tmp/globs"
 		rm -f "$tmp/globs"
 	fi
@@ -72,4 +72,4 @@ if [ -s "$tmp/problems" ]; then
 	echo "$(wc -l <"$tmp/problems" | tr -d ' ') problem(s) in the instruction files."
 	exit 1
 fi
-echo "Instructions: $count rule files in $rules/, each with a paths: list of quoted globs that match files and linked from $root, which is $size of $max bytes; no AGENTS.md."
+echo "Instructions: $count rule files in $rules/, each with a paths: list of quoted globs that match files and linked from $root, which is $size of $max bytes; none for one coding agent only."

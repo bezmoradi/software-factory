@@ -12,4 +12,4 @@ Guides say how to do a task. Using Software Factory itself is documented in soft
 - [Why local and pipeline runs differ](research/local-and-pipeline.md): why Proctor's specifications could pass on one and fail on the other, what was fixed, and what is left.
 - [Development](development.md): build from source, run with the development fakes, check a change, run Proctor's specifications, and release.
 
-The rules for changing the code, for people and coding agents alike, are in [CLAUDE.md](../CLAUDE.md) and the rule files it links in [`.claude/rules/`](../.claude/rules/).
+The rules for changing the code, for people and coding agents alike, are in [AGENTS.md](../AGENTS.md) and the rule files it links in [`docs/agents/`](agents/).

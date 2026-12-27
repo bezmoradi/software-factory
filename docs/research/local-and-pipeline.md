@@ -42,7 +42,7 @@ EVS-010 looked once to see that a stream stays open. It now watches for a second
 | Names and ports pass through QEMU and SSH | Checked before any scenario runs |
 | GNU tools against macOS's | Explained. The scripts are POSIX `sh`, checked by shellcheck |
 
-The command, and what it can't reproduce, are in [Running as the pipeline does](../../.claude/rules/proctor.md#running-as-the-pipeline-does).
+The command, and what it can't reproduce, are in [Running as the pipeline does](../agents/proctor.md#running-as-the-pipeline-does).
 
 ## Runs
 

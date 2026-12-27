@@ -8,7 +8,7 @@ lychee=docker.io/lycheeverse/lychee:0.24.2@sha256:e2d19e57cf6ab037026f20b8e449a1
 typos=1.52.0
 gitleaks=8.30.1
 golangci_lint=v2.14.0
-claude_md_max_bytes=16700
+agents_md_max_bytes=16700
 
 usage() {
 	echo "usage: scripts/lint.sh tests|files|spelling|actionlint|zizmor|shell|markdown|links|secrets|comments|required|instructions|review-workflow|go" >&2
@@ -143,7 +143,7 @@ links) links ;;
 secrets) secrets ;;
 comments) comments ;;
 required) go run ./scripts/checkrequired ;;
-instructions) sh scripts/check-instructions.sh "$claude_md_max_bytes" ;;
+instructions) sh scripts/check-instructions.sh "$agents_md_max_bytes" ;;
 review-workflow) sh scripts/check-review-workflow.sh ;;
 go) golangci ;;
 *) usage ;;

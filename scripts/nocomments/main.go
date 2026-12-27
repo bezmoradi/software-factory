@@ -845,6 +845,6 @@ func main() {
 		fmt.Printf("No comments in the %d files checked.\n", checked)
 		return
 	}
-	fmt.Printf("Problems: %d, in the %d files checked: the repository has no comments and no suppressions (CLAUDE.md).\n", len(all), checked)
+	fmt.Printf("Problems: %d, in the %d files checked: the repository has no comments and no suppressions (AGENTS.md).\n", len(all), checked)
 	os.Exit(1)
 }

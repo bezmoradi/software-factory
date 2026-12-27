@@ -32,7 +32,7 @@ END {
 		exit 1
 	}
 	if (bad) {
-		printf "%d problem(s): .claude/rules/proctor.md, Streams, says how to read a stream\n", bad
+		printf "%d problem(s): docs/agents/proctor.md, Streams, says how to read a stream\n", bad
 		exit 1
 	}
 	printf "Each of the %d reads of an event stream samples it or follows a read that did.\n", reads

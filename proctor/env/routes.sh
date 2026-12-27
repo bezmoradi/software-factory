@@ -140,7 +140,7 @@ for r in $(comm -13 "$work/code" "$work/shown"); do
 done
 
 if [ "$failed" -ne 0 ]; then
-	say "proctor/dimensions.yaml or proctor/proctor.yaml doesn't match the page's $count routes; update them (.claude/rules/proctor.md)"
+	say "proctor/dimensions.yaml or proctor/proctor.yaml doesn't match the page's $count routes; update them (docs/agents/proctor.md)"
 	exit 1
 fi
 say "post_routes in proctor/dimensions.yaml lists every one of the page's $count routes but /api/events, and every declared path is one the page serves; proctor validate checks the tables against it"
