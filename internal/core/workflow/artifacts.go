@@ -125,6 +125,11 @@ func RequirementsReadiness(text string) BriefCheck {
 	return BriefCheck{Kind: BriefReady}
 }
 
+const (
+	codeIndent = 4
+	tabStop    = 4
+)
+
 type briefSection int
 
 const (
@@ -170,7 +175,7 @@ func (r *briefReader) line(l string) {
 		}
 		return
 	}
-	if n >= 3 {
+	if inlineCode := char == '`' && strings.Contains(rest, "`"); n >= 3 && !inlineCode {
 		r.fence, r.fenceLen = char, n
 		return
 	}
@@ -268,11 +273,16 @@ func hasText(s string) bool {
 }
 
 func fenceRun(l string) (byte, int, string) {
-	i := 0
-	for i < len(l) && i < 4 && (l[i] == ' ' || l[i] == '\t') {
+	i, column := 0, 0
+	for i < len(l) && column < codeIndent && (l[i] == ' ' || l[i] == '\t') {
+		if l[i] == '\t' {
+			column += tabStop - column%tabStop
+		} else {
+			column++
+		}
 		i++
 	}
-	if i > 3 || i == len(l) || (l[i] != '`' && l[i] != '~') {
+	if column >= codeIndent || i == len(l) || (l[i] != '`' && l[i] != '~') {
 		return 0, 0, ""
 	}
 	n := i

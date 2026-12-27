@@ -1,9 +1,0 @@
-{
-  "extraKnownMarketplaces": {
-    "proctor": {
-      "source": { "source": "github", "repo": "bezmoradi/proctor" },
-      "autoUpdate": true
-    }
-  },
-  "enabledPlugins": { "proctor@proctor": true }
-}

@@ -840,7 +840,7 @@ scenarios:
             "$.status": 409
             "$.body": { error: "not started here", message: "Only a session this engine started has an audit view here." }
   - id: GATE-007
-    name: "A Code change session's requirements brief in the checked format, knackpack-requirements/1, written by the fake as REQUIREMENTS.md in the session's documents folder and never committed (REQ-49): the engine reads it from there and refuses Approve requirements with the reason the gate's holds.approveRequirements showed before the press, for a blocking open question, including one after a fence line indented four spaces, which opens no fence, and for each invalid brief (a requirement without Acceptance, a question without exactly one Blocking marker, a duplicate requirement or question ID, a level-4 heading under the requirements that isn't a requirement, a Q- bullet that isn't a question, a section heading twice, the marker line twice, a missing section, no requirement, and no questions section, reported before no requirement), and approves a ready brief whose fenced examples don't count; no approval names a plan, since a Code change always gets one; the session's branch has no commit at all"
+    name: "A Code change session's requirements brief in the checked format, knackpack-requirements/1, written by the fake as REQUIREMENTS.md in the session's documents folder and never committed (REQ-49): the engine reads it from there and refuses Approve requirements with the reason the gate's holds.approveRequirements showed before the press, for a blocking open question, including one after a line that opens no fence (backticks indented four spaces or a tab, or inline code in three backticks), and for each invalid brief (a requirement without Acceptance, a question without exactly one Blocking marker, a duplicate requirement or question ID, a level-4 heading under the requirements that isn't a requirement, a Q- bullet that isn't a question, a section heading twice, the marker line twice, a missing section, no requirement, and no questions section, reported before no requirement), and approves a ready brief whose fenced examples don't count; no approval names a plan, since a Code change always gets one; the session's branch has no commit at all"
     steps:
       - id: start
         do: http.request
@@ -1451,6 +1451,82 @@ scenarios:
           path: "/api/approve-requirements"
           headers: { Origin: "${page.origin}" }
           body: { sid: "${sid}", hash: "3a1b3cd3a9ffd46e75d0fec24fb1089f59d51cc5fb1f12d6d1f5d4660cb545f6", text: "knackpack-requirements/1\n\n### Readiness\n- READY: nothing blocks.\n\n### Requirements and acceptance criteria\n\n#### REQ-01: Managers can export their own organization's orders\nAcceptance: Given a manager of org A, when they export, the file holds only org A's orders.\n\n#### REQ-02: An export over 10,000 rows is refused with a message\nAcceptance: Exporting 10,001 rows answers \"Too many rows; narrow the dates.\" and writes no file.\n\n### Open questions and risks\n- Q-01: Should exports include archived orders? Blocking: no\n- Q-02: May support staff export across organizations? Blocking: no\n\n    ```\n- Q-03: Four spaces before the backticks open no fence, so this question counts. Blocking: yes\n    ```\n" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: held, message: "Can't approve yet: Q-03 is a blocking open question. Answer it with Claude, then approve." }
+      - id: inline-code
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/message"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", text: "/knackpack:challenge-requirements\nknackpack-requirements/1\n\n### Readiness\n- READY: nothing blocks.\n\n### Requirements and acceptance criteria\n\n#### REQ-01: Managers can export their own organization's orders\nAcceptance: Given a manager of org A, when they export, the file holds only org A's orders.\n\n#### REQ-02: An export over 10,000 rows is refused with a message\nAcceptance: Exporting 10,001 rows answers \"Too many rows; narrow the dates.\" and writes no file.\n\n### Open questions and risks\n- Q-01: Should exports include archived orders? Blocking: no\n- Q-02: May support staff export across organizations? Blocking: no\n\n```inline``` code starts this line.\n- Q-03: Text behind the backticks holds a backtick, so they open no fence and this question counts. Blocking: yes\n" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: inline-code-written
+        do: http.request
+        identity: page
+        eventually: { within: 60s, every: 500ms }
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.requirements.path": "/workspace/s/${box}/docs/${sid}/REQUIREMENTS.md"
+            "$.body.gate.requirements.hash": "6530d1a28071b3b9b44e60d883be95f3e3a5806ea280a6437fe03955f47a02f8"
+      - id: inline-code-approve
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/approve-requirements"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", hash: "6530d1a28071b3b9b44e60d883be95f3e3a5806ea280a6437fe03955f47a02f8", text: "knackpack-requirements/1\n\n### Readiness\n- READY: nothing blocks.\n\n### Requirements and acceptance criteria\n\n#### REQ-01: Managers can export their own organization's orders\nAcceptance: Given a manager of org A, when they export, the file holds only org A's orders.\n\n#### REQ-02: An export over 10,000 rows is refused with a message\nAcceptance: Exporting 10,001 rows answers \"Too many rows; narrow the dates.\" and writes no file.\n\n### Open questions and risks\n- Q-01: Should exports include archived orders? Blocking: no\n- Q-02: May support staff export across organizations? Blocking: no\n\n```inline``` code starts this line.\n- Q-03: Text behind the backticks holds a backtick, so they open no fence and this question counts. Blocking: yes\n" }
+        expect:
+          equal:
+            "$.status": 409
+            "$.body": { error: held, message: "Can't approve yet: Q-03 is a blocking open question. Answer it with Claude, then approve." }
+      - id: tab-fence
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/message"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", text: "/knackpack:challenge-requirements\nknackpack-requirements/1\n\n### Readiness\n- READY: nothing blocks.\n\n### Requirements and acceptance criteria\n\n#### REQ-01: Managers can export their own organization's orders\nAcceptance: Given a manager of org A, when they export, the file holds only org A's orders.\n\n#### REQ-02: An export over 10,000 rows is refused with a message\nAcceptance: Exporting 10,001 rows answers \"Too many rows; narrow the dates.\" and writes no file.\n\n### Open questions and risks\n- Q-01: Should exports include archived orders? Blocking: no\n- Q-02: May support staff export across organizations? Blocking: no\n\n\t```\n- Q-03: A tab before the backticks indents them by four columns, so they open no fence and this question counts. Blocking: yes\n" }
+        expect:
+          equal:
+            "$.status": 202
+            "$.body": { ok: true }
+      - id: tab-fence-written
+        do: http.request
+        identity: page
+        eventually: { within: 60s, every: 500ms }
+        with:
+          method: POST
+          path: "/api/gate"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}" }
+        expect:
+          equal:
+            "$.status": 200
+            "$.body.gate.requirements.path": "/workspace/s/${box}/docs/${sid}/REQUIREMENTS.md"
+            "$.body.gate.requirements.hash": "51f6c0a5f8fc0bac0c6100ca527b379806f84adc8d7f78501bf37c84f872697d"
+      - id: tab-fence-approve
+        do: http.request
+        identity: page
+        with:
+          method: POST
+          path: "/api/approve-requirements"
+          headers: { Origin: "${page.origin}" }
+          body: { sid: "${sid}", hash: "51f6c0a5f8fc0bac0c6100ca527b379806f84adc8d7f78501bf37c84f872697d", text: "knackpack-requirements/1\n\n### Readiness\n- READY: nothing blocks.\n\n### Requirements and acceptance criteria\n\n#### REQ-01: Managers can export their own organization's orders\nAcceptance: Given a manager of org A, when they export, the file holds only org A's orders.\n\n#### REQ-02: An export over 10,000 rows is refused with a message\nAcceptance: Exporting 10,001 rows answers \"Too many rows; narrow the dates.\" and writes no file.\n\n### Open questions and risks\n- Q-01: Should exports include archived orders? Blocking: no\n- Q-02: May support staff export across organizations? Blocking: no\n\n\t```\n- Q-03: A tab before the backticks indents them by four columns, so they open no fence and this question counts. Blocking: yes\n" }
         expect:
           equal:
             "$.status": 409
